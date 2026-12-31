@@ -25,7 +25,8 @@ namespace engine {
 class Shapes {
 public:
     struct Programs {
-        CardPipeline still, cut, holed;  // what has holes is drawn twice: first how near it is, then its colour
+        CardPipeline ahead, cut;     // everything is drawn twice: first how near it is, whole or with holes,
+        CardPipeline still, holed;   // and then its colour, only where nothing hides it
         CardPipeline moving, holed_moving;  // only for smoothing over time
         CardPipeline clear;
     };
@@ -45,6 +46,7 @@ public:
     // `before`: the picture before has to do with this one, see OldPlaces.
     // From here on only what `camera` sees is drawn into its picture.
     void send(SDL_GPUCommandBuffer* buffer, const Camera& camera, bool before);
+    void draw_ahead(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);   // before the next two: how near all of them are
     void draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);         // while edges are smoothed over time only those that stand still
     void draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);  // and here the others. The third uniform is that of moved.glsl
     void draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);   // what light passes through, from far to near
@@ -109,7 +111,8 @@ private:
     SDL_GPUDevice* device_;
     void bind(SDL_GPURenderPass* pass, const Shown& shown) const;
     void draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving);
-    void draw_with(const CardPipeline& pipeline, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving, bool holed);
+    void draw_with(const CardPipeline& pipeline, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::optional<bool> moving, bool holed);  // `moving`: only those, or only the others, or all
+    bool any(std::optional<bool> moving, bool holed) const;
 
     Programs programs_;
     Textures textures_;

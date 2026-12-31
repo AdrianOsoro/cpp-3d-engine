@@ -21,6 +21,9 @@ constexpr std::uint32_t kShapeFrag[] =
 #include "shape.frag.inc"
     ;
 
+constexpr std::uint32_t kOnlyDepthFrag[] =
+#include "only_depth.frag.inc"
+    ;
 constexpr std::uint32_t kCutFrag[] =
 #include "shape_cut.frag.inc"
     ;
@@ -74,14 +77,15 @@ Shapes::Programs Shapes::programs(SDL_GPUDevice* device, SDL_GPUSampleCount samp
     const auto still = [&](const char* name, std::span<const std::uint32_t> code, Cover cover) {
         return make_scene_pipeline(device, name, corners, make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 12, .buffers = 2, .uniforms = 2}), cover, samples, over_time);
     };
-    Programs made{.still = still("shapes", kShapeFrag, Cover::whole), .cut = still("holes of shapes", kCutFrag, Cover::cut), .holed = still("shapes with holes", kHoledFrag, Cover::kept), .moving = {}, .holed_moving = {}, .clear = still("shapes of glass", kGlassFrag, Cover::clear)};
+    Programs made{.ahead = make_scene_pipeline(device, "how near shapes are", corners, make_shader(device, "how near shapes are", kOnlyDepthFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}), Cover::ahead, samples, over_time),
+                  .cut = still("holes of shapes", kCutFrag, Cover::cut), .still = still("shapes", kShapeFrag, Cover::meets), .holed = still("shapes with holes", kHoledFrag, Cover::kept), .moving = {}, .holed_moving = {}, .clear = still("shapes of glass", kGlassFrag, Cover::clear)};
     if (over_time) {
         const CardShader moving = make_shader(device, "shapes that move", kMovesVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 4, .uniforms = 2});
         const auto moves = [&](const char* name, std::span<const std::uint32_t> code, Cover cover) {
             return make_moving_pipeline(device, name, moving, make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 12, .buffers = 2, .uniforms = 3}), cover, samples);
         };
-        made.moving = moves("shapes that move", kMovesFrag, Cover::whole);
-        made.holed_moving = moves("shapes with holes that move", kHoledMovesFrag, Cover::holed);
+        made.moving = moves("shapes that move", kMovesFrag, Cover::meets);
+        made.holed_moving = moves("shapes with holes that move", kHoledMovesFrag, Cover::kept);
     }
     return made;
 }
@@ -296,10 +300,10 @@ void Shapes::bind(SDL_GPURenderPass* pass, const Shown& shown) const {
     textures_.bind_relief(pass, 9, shown.reliefs);
 }
 
-void Shapes::draw_with(const CardPipeline& pipeline, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving, bool holed) {
+void Shapes::draw_with(const CardPipeline& pipeline, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::optional<bool> moving, bool holed) {
     SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
     for (const Shown& shown : shown_) {
-        if (!shown.only_shadow && !shown.clear && shown.moves == moving && shown.holed == holed) {
+        if (!shown.only_shadow && !shown.clear && (!moving || shown.moves == *moving) && shown.holed == holed) {
             bind(pass, shown);
             const std::size_t drawn = draw(buffer, pass, shown, {}, [this](const Caster& ball) { return seen(ball); });
             triangles_ += drawn;
@@ -308,25 +312,27 @@ void Shapes::draw_with(const CardPipeline& pipeline, SDL_GPUCommandBuffer* buffe
     }
 }
 
-void Shapes::draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving) {
+bool Shapes::any(std::optional<bool> moving, bool holed) const {
+    return std::ranges::any_of(shown_, [&](const Shown& shown) { return !shown.only_shadow && !shown.clear && (!moving || shown.moves == *moving) && shown.holed == holed; });
+}
+
+void Shapes::draw_ahead(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
     // Those with holes last: the card can only leave out what is hidden by something whole.
+    if (any({}, false)) {
+        const NamedWork work(buffer, "how near shapes are");
+        draw_with(programs_.ahead, buffer, pass, {}, false);
+    }
+    if (any({}, true)) {
+        const NamedWork work(buffer, "holes of shapes");
+        draw_with(programs_.cut, buffer, pass, {}, true);
+    }
+}
+
+void Shapes::draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving) {
     for (const bool holed : {false, true}) {
-        if (std::ranges::none_of(shown_, [&](const Shown& shown) { return !shown.only_shadow && !shown.clear && shown.moves == moving && shown.holed == holed; })) {
-            continue;
-        }
-        if (moving) {
-            const NamedWork work(buffer, "shapes that move");
-            draw_with(holed ? programs_.holed_moving : programs_.moving, buffer, pass, moving, holed);
-        } else if (holed) {
-            {
-                const NamedWork work(buffer, "holes of shapes");
-                draw_with(programs_.cut, buffer, pass, moving, holed);
-            }
-            const NamedWork work(buffer, "shapes with holes");
-            draw_with(programs_.holed, buffer, pass, moving, holed);
-        } else {
-            const NamedWork work(buffer, "shapes");
-            draw_with(programs_.still, buffer, pass, moving, holed);
+        if (any(moving, holed)) {
+            const NamedWork work(buffer, moving ? (holed ? "moving shapes with holes" : "shapes that move") : (holed ? "shapes with holes" : "shapes"));
+            draw_with(moving ? (holed ? programs_.holed_moving : programs_.moving) : (holed ? programs_.holed : programs_.still), buffer, pass, moving, holed);
         }
     }
 }
