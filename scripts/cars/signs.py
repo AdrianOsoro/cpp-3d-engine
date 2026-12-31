@@ -22,6 +22,8 @@ from panels import MATERIALS, rounded
 
 TOWARDS = {"ahead": ((1, 0, 0), (0, -1, 0)), "behind": ((-1, 0, 0), (0, 1, 0)), "left": ((0, 1, 0), (1, 0, 0)), "right": ((0, -1, 0), (-1, 0, 0))}  # the reader's right, and out of the car
 
+SMALL = 0.05  # metres: lower letters get few steps to a bend, or those of four tyres weigh more than the car's body
+
 
 def flat_piece(layer, folder):
     """One layer as a mesh: x to the reader's right, y up, z out of the car."""
@@ -41,6 +43,7 @@ def flat_piece(layer, folder):
             spline.use_cyclic_u = True
     low, high = layer.get("low", 0.0), layer["high"]
     edge = min(layer.get("edge", 0.0004), (high - low) / 3)
+    curve.bevel_resolution = 0 if edge < 0.001 else 2  # nobody sees how round an edge of less than a millimetre is
     if "word" not in layer:
         curve.extrude, curve.bevel_depth, curve.offset = (high - low) / 2 - edge, edge, layer.get("grow", 0.0) - edge
     thing = bpy.data.objects.new("sign", curve)
@@ -51,6 +54,7 @@ def flat_piece(layer, folder):
         size = np.ptp(corners, 0)
         thing.to_mesh_clear()
         curve.size *= layer["tall"] / size[1]
+        curve.resolution_u = 2 if layer["tall"] < SMALL else 6
         across = layer["wide"] / (size[0] * layer["tall"] / size[1])
         curve.extrude, curve.bevel_depth, curve.offset = (high - low) / 2 - edge, edge, layer.get("grow", 0.0) - edge
     bpy.context.view_layer.update()
