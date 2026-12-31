@@ -5,7 +5,7 @@
 #include <string>
 
 #include "engine/base/maths.hpp"
-#include "engine/rigid/car.hpp"
+#include "engine/rigid/vehicles/car.hpp"
 
 namespace lab {
 

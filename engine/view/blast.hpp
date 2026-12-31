@@ -1,5 +1,5 @@
 // How an explosion looks: a flash, a ball of fire that cools to smoke while it rises, dust that is swept over the ground, burning pieces that draw
-// smoke behind them, and sparks. It only shows something; what it does to bodies is rigid/explosion.hpp.
+// smoke behind them, and sparks. It only shows something; what it does to bodies is rigid/effects/explosion.hpp.
 #pragma once
 
 #include <cstdint>

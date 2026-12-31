@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "engine/rigid/doll.hpp"
+#include "engine/rigid/people/doll.hpp"
 #include "engine/tools/lab/bodies.hpp"
 #include "engine/tools/lab/noises.hpp"
 #include "engine/tools/lab/scene.hpp"

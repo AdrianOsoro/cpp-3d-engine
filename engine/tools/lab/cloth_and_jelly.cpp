@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "engine/rigid/soft_plans.hpp"
+#include "engine/rigid/soft/soft_plans.hpp"
 #include "engine/tools/lab/bodies.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/tools/lab/triangles.hpp"

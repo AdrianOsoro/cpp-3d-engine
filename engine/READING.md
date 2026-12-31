@@ -36,19 +36,21 @@ A short guide for going through the code. You do not need to read all of it, nor
 
 ## Inside `rigid/`, the physics
 
-It has many files, but only two kinds: the world of bodies, and what is made with it. Whoever knows the first can read each of the second by itself.
+Three floors, and each knows only those below it: shapes, the world of bodies, and what is made with it. Whoever knows the first two can read each of
+the others by itself. `engine_layers` checks that.
 
-| | Files | What for |
+| Folder | Files | What for |
 |---|---|---|
-| The world | `world.hpp` | All that a game can ask of it. Its `.cpp` is split: `world` (one step), `world_contacts` (who touches whom), `world_joints`, `world_carry` (pushes), `world_walls` (nothing fast flies through), `world_whole` (several solids as one body), `world_ask` (questions such as "what is here?") |
-| | `touch`, `capsule`, `ground`, `ground_touch`, `outline` | Where two solids touch, or one touches the land |
-| | `joint`, `weight`, `ray`, `on_way` | Hinges and ropes; how heavy something is; what a line or something fast meets |
-| Made with it | `walker`, `zones` | Someone who walks, climbs and swims (`walker` says what they do, `walker_moves` how they get past what is near); places that notice who comes |
-| | `car`, `tyre`, `gearbox` | Vehicles |
-| | `doll` | People who fall |
-| | `pool`, `explosion` | Water that carries, blasts that push |
-| | `soft_body`, `soft_plans` | Cloth and jelly |
-| | `breakable`, `break_plans`, `stress`, `block_solver` | What breaks where it bears too much |
+| `shapes/` | `touch`, `capsule`, `ground`, `ground_touch`, `outline` | Where two solids touch, or one touches the land |
+| | `weight`, `ray`, `on_way` | How heavy something is; what a line or something fast meets |
+| `world/` | `world.hpp` | All that a game can ask of it. Its `.cpp` is split: `world` (one step), `world_contacts` (who touches whom), `world_joints`, `world_carry` (pushes), `world_walls` (nothing fast flies through), `world_whole` (several solids as one body), `world_awake` (who sleeps), `world_ask` (questions such as "what is here?") |
+| | `joint` | Hinges, sliders, welds and ropes |
+| | `box_tree`, `box_row` | Who is near whom: a tree for all that stands or sleeps, a sorted row for all that is awake. Good to read for how the layout of memory makes a program fast |
+| `people/` | `walker`, `walker_moves`, `way_map`, `doll` | Someone who walks, climbs and swims; how they find their way; people who fall |
+| `vehicles/` | `car`, `tyre`, `gearbox` | Anything on wheels |
+| `soft/` | `soft_body`, `soft_plans` | Cloth and jelly |
+| `breaking/` | `breakable`, `break_plans`, `stress`, `block_solver` | What breaks where it bears too much |
+| `effects/` | `pool`, `explosion`, `zones`, `knocks` | Water that carries, blasts that push, places that notice who comes, and what is to be heard when things hit |
 
 `tools/lab/pendulum_on_a_cart.cpp` is a good first scene to read beside it: one slider, one hinge and one motor.
 

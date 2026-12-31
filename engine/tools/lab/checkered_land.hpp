@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "engine/app/game.hpp"
-#include "engine/rigid/world.hpp"
+#include "engine/rigid/world/world.hpp"
 
 namespace lab {
 
