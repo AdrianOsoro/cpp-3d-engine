@@ -145,7 +145,7 @@ void Shapes::place(std::span<const ShapeGroup> groups) { groups_.assign(groups.b
 std::uint64_t Shapes::content() const {
     std::uint64_t sum = groups_.size();
     for (const ShapeGroup& group : groups_) {
-        sum = mixed(mixed(sum, static_cast<std::uint32_t>(group.shape)), (group.only_shadow ? 1U : 0U) + (group.no_shadow ? 2U : 0U));
+        sum = mixed(mixed(sum, static_cast<std::uint32_t>(group.shape)), (group.only_shadow ? 1U : 0U) + (group.no_shadow ? 2U : 0U) + (group.stays != 0 ? 4U : 0U));
         const Kept* const shape = kept_.find(group.shape);
         sum = mixed(sum, shape == nullptr ? 0 : shape->changes);
         sum = mixed_bytes(mixed(mixed(sum, static_cast<std::uint32_t>(group.textures)), mixed(static_cast<std::uint32_t>(group.reliefs), group.layer)), std::as_bytes(group.things));
@@ -164,6 +164,7 @@ void Shapes::list() {
     casters_.clear();
     panes_.clear();
     triangles_ = calls_ = 0;
+    staying_ = 0;
     for (const ShapeGroup& group : groups_) {
         const Kept* const shape = kept_.find(group.shape);
         if (!ENGINE_SHOULD(shape != nullptr) || shape->count == 0 || group.things.empty()) {
@@ -173,14 +174,17 @@ void Shapes::list() {
         const bool known = ENGINE_SHOULD(group.who.empty() || group.who.size() == group.things.size()) && !group.who.empty();
         const Shown shown{.shape = shape, .handle = group.shape, .first = static_cast<std::uint32_t>(casters_.size()), .things = static_cast<std::uint32_t>(group.things.size()), .only_shadow = group.only_shadow, .no_shadow = group.no_shadow, .clear = std::ranges::any_of(group.things, [](const ShapeThing& thing) { return thing.surface.clear > 0 && thing.surface.holes == 0; }),
                           .holed = std::ranges::any_of(group.things, [](const ShapeThing& thing) { return thing.surface.holes > 0; }),
-                          .textures = group.textures, .reliefs = group.reliefs, .layer = layer, .moves = programs_.moving && known, .surrounds = group.surrounds};
+                          .textures = group.textures, .reliefs = group.reliefs, .layer = layer, .moves = programs_.moving && known, .surrounds = group.surrounds, .stays = group.stays != 0 && !bends(*shape, group)};
         if (bends(*shape, group)) {
             list_bending(*shape, group, shown);
             continue;
         }
         shown_.push_back(shown);
+        if (shown.stays && !shown.no_shadow && !shown.clear) {
+            staying_ = mixed(mixed(mixed(staying_, group.stays), static_cast<std::uint32_t>(group.shape)), shape->changes);
+        }
         for (const ShapeThing& thing : group.things) {
-            casters_.push_back({thing.at.put(shape->around.middle), shape->around.radius * largest(thing.at)});
+            casters_.push_back({thing.at.put(shape->around.middle), shape->around.radius * largest(thing.at), shown.stays || shown.no_shadow});
         }
     }
     for (std::uint32_t i = 0; i < shown_.size(); ++i) {
@@ -343,16 +347,17 @@ void Shapes::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
     }
 }
 
-std::size_t Shapes::draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift, const Wanted& reaches) const {
+std::size_t Shapes::draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift, Which which, const Wanted& reaches) const {
+    const auto throws = [&](const Shown& shown) { return !shown.clear && !shown.no_shadow && (which == Which::all || shown.stays == (which == Which::staying)); };
     std::size_t triangles = 0;
     SDL_BindGPUGraphicsPipeline(pass, programs.shapes.get());
     for (const Shown& shown : shown_) {
-        triangles += shown.clear || shown.holed || shown.no_shadow ? 0 : draw(buffer, pass, shown, shift, reaches);
+        triangles += shown.holed || !throws(shown) ? 0 : draw(buffer, pass, shown, shift, reaches);
     }
     if (std::ranges::any_of(shown_, &Shown::holed)) {
         SDL_BindGPUGraphicsPipeline(pass, programs.shapes_holed.get());
         for (const Shown& shown : shown_) {
-            if (shown.holed && !shown.clear && !shown.no_shadow) {
+            if (shown.holed && throws(shown)) {
                 textures_.bind(pass, 0, shown.textures);
                 triangles += draw(buffer, pass, shown, shift, reaches);
             }

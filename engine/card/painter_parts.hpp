@@ -97,6 +97,7 @@ class Shapes;   // shapes.hpp
 struct Caster {  // a ball round something that may throw a shadow, from the eye
     Vec3 middle;
     float radius = 0;
+    bool stays = false;  // see ShapeGroup::stays: its shadow lies in the maps of the land
 };
 float largest(const Placement& at);  // by how much it makes things larger, the way in which it does so most
 class Shadows;  // shadows.hpp

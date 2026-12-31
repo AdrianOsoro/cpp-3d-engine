@@ -792,6 +792,11 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   people on top, took 1.06 ms for the copy alone. The first of the three reaches only 6 m from its middle and is four times as fine as the
   next (1/128 m): things stand at any angle, and an edge aslant of the map's rows shows its texels as teeth. It costs 0.14 ms of 3.1 in the
   lab's "House without cells", 0.02 ms in the city, and 4.5 MB. `engine_shadow_models_test` follows the edge of a board at 24 angles.
+- **What stands still says so.** Houses and trees of triangles used to be drawn into the three small maps for every picture. With a number in
+  `ShapeGroup::stays` they lie in the land's maps, which last until that number changes: 0.8 ms where it was 5.9 in the lab's "Street after rain".
+  `engine_shadow_staying_test` compares both ways.
+- **Leaves are drawn twice.** They lie many deep, and each layer used to be lit before the next one hid it. Now the first time leaves only its
+  depth (`shape_cut.frag`), and the second time the card lights only what is still seen.
 - **Ground of triangles pushes only where it sticks out.** Else a crate that slides over flat land would trip over every seam, because one
   triangle's edge looks like a step. So an edge or a corner may push only if the surface does not rise beyond it, as in Box2D and Jolt. Such
   ground has one side: what comes from below passes. Of many points of contact four stay, those far out and deep.

@@ -3,8 +3,11 @@
 
 // Of the samples of this pixel that lie on the shape only as many are kept as are covered: one, or up to eight where edges are smoothed that way.
 void cut_holes() {
+    // Leaves lie many deep. Had all of them the same limit at a pixel, all would have their hole there, and one saw the sky through a thick crown. So it is
+    // another for each quarter of a metre further away. The golden ratio keeps those evenly apart.
+    const float limit = fract(limit_of(gl_FragCoord.xy) + 0.618034 * floor(4.0 / gl_FragCoord.w));
     const int all = gl_SampleMaskIn[0], count = bitCount(all);
-    int kept = int(covered_part(pictures, vec3(on_image, layer), over.w) * float(count) + limit_of(gl_FragCoord.xy));
+    int kept = int(covered_part(pictures, vec3(on_image, layer), over.w) * float(count) + limit);
     if (kept <= 0) {
         discard;
     }

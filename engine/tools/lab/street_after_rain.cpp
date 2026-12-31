@@ -23,6 +23,7 @@ namespace {
 constexpr float kPi = std::numbers::pi_v<float>;
 constexpr float kFronts = 7.6F;     // from the middle of the road to the houses
 constexpr float kLong = 47;         // half the street
+constexpr float kCrossing = 74;     // where another street crosses this one, and houses close it
 constexpr float kKerb = 0.13F;      // high
 constexpr float kHouses = 11.7F;    // from one to the next
 constexpr int kInRow = 8;
@@ -100,6 +101,9 @@ public:
         for (TreeKind& tree : trees_) {
             show_trees(tree, eye);
         }
+        for (ShapeGroup& group : groups_) {  // all but the cars, which one may drive one day
+            group.stays = 1;
+        }
         for (const auto& model : models_) {
             model->begin();
         }
@@ -157,6 +161,10 @@ private:
         };
         constexpr std::array<Look, 6> kLooks{{{{1, 1, 1}, false}, {{0.95F, 0.9F, 0.8F}, true}, {{0.6F, 0.6F, 0.62F}, false}, {{0.66F, 0.72F, 0.72F}, true}, {{1.35F, 1.5F, 1.5F}, false}, {{0.92F, 0.76F, 0.55F}, true}}};
         constexpr std::array<Vec3, 4> kDoors{{{0.02F, 0.09F, 0.07F}, {0.25F, 0.02F, 0.02F}, {0.02F, 0.04F, 0.14F}, {0.3F, 0.2F, 0.05F}}};
+        for (int i = 0; i < 5; ++i) {  // across the end of the street. The sun still shines over them
+            const auto number = static_cast<std::size_t>(i);
+            houses_.push_back({.at = {{-kCrossing, kKerb, (static_cast<float>(i) - 2) * kHouses}, turn_about({0, 1, 0}, kPi / 2)}, .walls = kLooks[(number + 1) % kLooks.size()].walls, .door = kDoors[number % kDoors.size()], .plastered = kLooks[(number + 1) % kLooks.size()].plastered, .lit = i % 2 == 0 ? 1.0F : 0.0F});
+        }
         for (int row = 0; row < 2; ++row) {
             for (int i = 0; i < kInRow; ++i) {
                 const auto number = static_cast<std::size_t>(row * 5 + i);
@@ -169,6 +177,7 @@ private:
     std::array<Shape, kStuffs> make_street() {
         std::array<Shape, kStuffs> shapes;
         beam(shapes[kGrass], {-160, -0.6F, -160}, {160, -0.03F, 160});
+        beam(shapes[kFlags], {-kCrossing - 0.4F, -0.2F, -40}, {-kCrossing + 3.2F, kKerb, 40});
         for (const float side : {-1.0F, 1.0F}) {
             beam(shapes[kFlags], {-kLong, -0.2F, side * (kWetRoadHalf + 0.16F)}, {kLong, kKerb, side * (kFronts + 0.4F)});
             for (float x = -kLong; x < kLong; x += 1) {  // the kerb is made of stones a metre long
@@ -234,9 +243,9 @@ private:
             const float side = i % 2 == 0 ? -1.0F : 1.0F, x = 19 - static_cast<float>(i / 2) * 11.7F - (side > 0 ? 5.0F : 0.0F);
             trees_[static_cast<std::size_t>(i) * 2 % trees_.size()].at.push_back({{x, kKerb, side * (kWetRoadHalf + 0.75F)}, turn_about({0, 1, 0}, static_cast<float>(i) * 2.4F)});
         }
-        for (int i = 0; i < 26; ++i) {  // and a wood where the street ends
-            const float round = static_cast<float>(i) * 2.399F, far = 62 + static_cast<float>(i) * 1.7F;
-            trees_[static_cast<std::size_t>(i) % trees_.size()].at.push_back({{-far, -0.05, 26 * std::sin(round) + (i % 3 == 0 ? 0.0F : std::sin(round) > 0 ? 7.0F : -7.0F)}, turn_about({0, 1, 0}, round)});
+        for (int i = 0; i < 26; ++i) {  // and a wood behind the last houses
+            const float round = static_cast<float>(i) * 2.399F, far = kCrossing + 14 + static_cast<float>(i) * 1.7F;
+            trees_[static_cast<std::size_t>(i) % trees_.size()].at.push_back({{-far, -0.05, 30 * std::sin(round)}, turn_about({0, 1, 0}, round)});
         }
         Shape fallen = scatter_leaves({-40, kKerb, kWetRoadHalf + 0.1F}, {27, kKerb, kFronts - 0.1F}, 2600, 5);
         const auto add = [&](const Shape& more) {

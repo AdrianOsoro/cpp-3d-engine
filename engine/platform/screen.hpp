@@ -75,6 +75,9 @@ struct ShapeGroup {
     std::span<const Placement> bones{};
     bool no_shadow = false;  // in the picture only. With a simpler shape at the same place that is only_shadow, fine detail costs nothing in the shadow maps
     bool surrounds = false;  // smooth things mirror it even where the picture does not show it, see Painter::mirror_around(). For what stands still: walls, ground
+    // Not 0: all of it stands where it stood in the picture before, for as long as this number stays the same; so the card keeps its shadow instead of drawing
+    // it for each picture. Another number whenever any of it moves, changes, comes or goes. Houses and trees; not what bends.
+    std::uint64_t stays = 0;
 };
 
 // The free value of a Side. In a word that says how a surface looks it means: this belongs to a model, and faces anywhere.
