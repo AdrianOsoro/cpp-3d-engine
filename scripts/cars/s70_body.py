@@ -94,25 +94,40 @@ def rubber_flap(line, inner, outer, low):
     panel("mud flap", "black plastic", hind, shape, (0, 1, 0), roll=0.003, deep=0.022, cell=0.03, mirror=True)
 
 
-def flare(arch, middle, skin=side, foot=0.485, behind=0.485):
-    """The black rubber over a wheel. `arch`: the opening in the side, from its foot at the back over the top to the front; `middle`: roughly the hub;
-    `skin`: what it lies on; `foot`: how far down it reaches at the front, `behind`: and at the back."""
-    edge = rounded([*arch, (arch[-1][0], 0.30), (arch[0][0] + 0.02, 0.30)], [0.03, *[0.13] * (len(arch) - 2), 0.02, 0, 0], 0.02)
-    edge = edge[edge[:, 1] > np.where(edge[:, 0] < middle[0], foot, behind)]
-    edge = np.roll(edge, -int(np.argmax(np.linalg.norm(np.roll(edge, 1, 0) - edge, axis=1))), 0)
-    out = edge - np.array(middle)
-    out = np.column_stack([np.zeros(len(out)), out / np.linalg.norm(out, axis=1)[:, None]])
-    path = skin(edge)
-    if np.cross(np.gradient(path, axis=0)[5], out[5])[0] < 0:
-        path, out = path[::-1], out[::-1]
-    square = out.copy()  # at the front it is cut off level, and stays as wide as it was
-    out[:, 2] *= np.where(path[:, 1] < middle[0], np.clip((path[:, 2] - foot) / 0.10, 0, 1), 1)
-    out /= np.sum(out * square, axis=1)[:, None]
-    sweep("flare", "black plastic", path, [(-0.030, -0.078), (0.028, -0.078), (0.036, -0.070), (0.044, -0.030), (0.043, -0.020), (0.006, 0.033), (0.002, 0.035), (-0.012, 0.035)], out, mirror=True, slanted=True)
+def flare(name, line, middle, skin=side, cuts=()):
+    """The black rubber over a wheel. `line`: where its outer edge meets the paint, from its foot behind over the top to the front; `middle`: roughly the hub;
+    `skin`: what it lies on. `cuts`: pairs of places between which it is parted, one on its outer edge and one nearer the hub: where a door opens."""
+    line = np.array(line, float)
+    edge = np.concatenate([[p + (q - p) * k / 6 for k in range(6)] for p, q in zip(line, line[1:])] + [[line[-1]]])
+    for _ in range(14):
+        edge[1:-1] = (edge[:-2] + 2 * edge[1:-1] + edge[2:]) / 4
+    way = np.gradient(edge, axis=0)
+    out = np.column_stack([way[:, 1], -way[:, 0]]) / np.linalg.norm(way, axis=1)[:, None]
+    out *= np.where(np.sum(out * (edge - middle), axis=1) < 0, -1, 1)[:, None]
+    # Its section, (out of the car, away from the hub): from the paint a broad face to a soft corner, and from there back in under it.
+    section = rounded([(-0.012, 0.0), (0.0035, 0.0), (0.0075, -0.0035), (0.0400, -0.0440), (0.0330, -0.0620), (-0.0300, -0.1060), (-0.0300, -0.060)], [0, 0.0015, 0.004, 0.012, 0.012, 0.004, 0.0], 0.004)
+    far = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(edge, axis=0), axis=1))])
+    ends = sorted([0, far[-1], *[far[int(np.argmin(np.linalg.norm(edge - outer, axis=1)))] for outer, _ in cuts]])
+    slants = {far[int(np.argmin(np.linalg.norm(edge - outer, axis=1)))]: np.subtract(inner, outer) for outer, inner in cuts}
+    for start, end in zip(ends, ends[1:]):  # 3 mm between two pieces
+        at = np.linspace(start + 0.0015, end - 0.0015, max(int((end - start) / 0.012), 4))
+        line, up = (np.column_stack([np.interp(at, far, what[:, k]) for k in (0, 1)]) for what in (edge, out))
+        for place, one in ((start, 0), (end, -1)):
+            if place in slants:  # parted along the line that was asked for, not square to the edge; the next few sections turn with it
+                slant = -slants[place] / np.linalg.norm(slants[place])
+                for k in range(6):
+                    i, part = (k if one == 0 else -1 - k), 1 - k / 6
+                    mixed = up[i] * (1 - part) + slant / (slant @ up[i]) * part
+                    up[i] = mixed
+        path, up = skin(line), np.column_stack([np.zeros(len(at)), up])
+        if np.cross(np.gradient(path, axis=0)[1], up[1])[0] < 0:
+            path, up = path[::-1], up[::-1]
+        sweep(name, "black plastic", path, section, up, mirror=True, slanted=True)
 
 
 def front_arches():
-    flare([(0.548, 0.34), (0.528, 0.47), *ARCH[1:]], (0.02, 0.45), wing, 0.802, 0.40)
+    line = [(0.583, 0.395), (0.566, 0.480), (0.549, 0.555), (0.530, 0.622), (0.451, 0.842), (0.402, 0.944), (0.360, 0.984), (0.300, 1.002), (0.233, 1.010), (0.065, 1.013), (-0.102, 1.010), (-0.219, 1.005), (-0.268, 0.995), (-0.317, 0.958), (-0.370, 0.891), (-0.424, 0.812)]
+    flare("front flare", line, (0.02, 0.45), wing, [((0.5525, 0.543), (0.444, 0.543))])
     rubber_flap([(0.29, 0.575), (0.365, 0.583), (0.438, 0.573), (0.54, 0.550)], 0.62, 0.914, 0.295)
     box("wheel house front", "dark", (0.40, -0.36, 0.955), (0.84, 0.47, 0.985), 0.01, True)
     box("wheel house within", "dark", (0.40, -0.60, 0.55), (0.45, 0.52, 1.10), 0.01, True)

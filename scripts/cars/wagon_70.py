@@ -1,7 +1,7 @@
 """The wagon of the 70 series: the nose, windscreen and doors of ute_70.py, and behind them a closed body with two back doors, the narrow one on the car's
 left. Built from its outer measurements and from what photographs show; no part of it is taken from anybody's model, and it wears no maker's name or sign.
 
-  blender -b --factory-startup -P scripts/cars/wagon_70.py -- FOLDER [colour=0.80,0.80,0.77] [name=WORD] [picture=1]
+  blender -b --factory-startup -P scripts/cars/wagon_70.py -- FOLDER [colour=0.80,0.80,0.77] [signs=FOLDER] [picture=1]
 
 Makes FOLDER/wagon_70.glb, for scripts/prepare_car.py. As sold in Australia. Measures: 4.91 m long without the spare wheel, 1.87 m wide, 1.94 m high, 2.73 m between the axles."""
 import os
@@ -17,11 +17,13 @@ from s70_nose import nose  # noqa: E402
 from s70_outside import antenna, broad_mirrors, snorkel, steps, wheels  # noqa: E402
 from s70_skin import CREASES, GAP, LEFT, RAKE  # noqa: E402
 from studio import build, stand_raked  # noqa: E402
-from wagon_70_back import BACK, SPLIT, back, back_doors, bumper, door_end, on_side, quarter, spare_wheel, up_to  # noqa: E402
+from wagon_70_back import BACK, SPLIT, back, back_doors, door_end, on_side, quarter, spare_wheel, up_to  # noqa: E402
+from wagon_70_bumper import bumper, exhaust  # noqa: E402
 from wagon_70_lamps import FORE, HIGH, lamps  # noqa: E402
 
 AXLES = 2.73  # y of the rear axle
 REAR_ARCH = [(3.205, 0.55), (3.152, 0.690), (3.055, 0.845), (2.945, 0.922), (2.480, 0.921), (2.365, 0.855), (2.265, 0.695), (2.180, 0.475)]
+FLARE = [(3.290, 0.375), (3.262, 0.480), (3.236, 0.580), (3.206, 0.650), (3.157, 0.739), (3.125, 0.807), (3.093, 0.863), (3.060, 0.900), (2.991, 0.937), (2.915, 0.956), (2.733, 0.967), (2.622, 0.968), (2.493, 0.963), (2.423, 0.947), (2.365, 0.922), (2.315, 0.880), (2.263, 0.800), (2.221, 0.688), (2.170, 0.562), (2.148, 0.475)]  # the outer edge of the rubber round it
 ABOVE_THE_WHEEL = [(2.657, 0.9215), (2.661, 1.070), (2.657, 1.144), (2.653, 1.238), (2.610, 1.250), (2.5515, 1.792)]
 HIND = [*REAR_ARCH[:3:-1], *ABOVE_THE_WHEEL]  # the rear door: the rubber over the wheel lies on its corner
 
@@ -40,11 +42,13 @@ def body():
     window("quarter window", quarter, hole, LEFT, True, "dark glass", frame=0.008)
     for y, z in ((2.752, 1.692), (2.822, 1.357)):  # what holds it
         turned("quarter glass screw", "dark", quarter(on_side([(y, z)]))[0] + (0.0025, 0, 0), LEFT, [(0, 0.006), (0.003, 0.006), (0.003, 0.0)], 16, True)
-    panel("vent", "black plastic", quarter, grown(vent, -0.002), LEFT, roll=0.003, sunk=0.006, mirror=True)
-    for z in (1.042, 1.065, 1.088):
-        sweep("vent bar", "black plastic", quarter(np.stack([np.linspace(3.205, 3.389, 6), np.full(6, z)], 1)), [(-0.004, -0.006), (0.004, -0.006), (0.004, 0.006), (-0.004, 0.006)], LEFT, mirror=True)
-    block = rounded([(3.156, 1.026), (3.199, 1.026), (3.199, 1.104), (3.156, 1.104)], 0.008)
-    panel("vent's fore part", "black plastic", quarter, block, LEFT, roll=0.004, sunk=-0.002, mirror=True)
+    # The vent: a frame with round edges, in it four openings, and across them thin slats.
+    rim, xs = grown(vent, -0.0015), np.linspace(3.1665, 3.3900, 5)
+    holes = [rounded([(a + 0.0036, 1.0330), (b - 0.0036, 1.0330), (b - 0.0036, 1.0985), (a + 0.0036, 1.0985)], 0.003) for a, b in zip(xs, xs[1:])]
+    panel("vent", "satin black", quarter, rim, LEFT, holes, roll=0.0030, deep=0.012, sunk=-0.0050, cell=0.02, mirror=True)
+    panel("behind the vent", "dark", quarter, vent, LEFT, sunk=0.016, mirror=True)
+    for z in np.linspace(1.0405, 1.0910, 6):
+        sweep("vent slat", "black plastic", quarter(np.stack([np.linspace(3.168, 3.389, 6), np.full(6, z)], 1)) - (0.004, 0, 0), [(-0.0012, -0.007), (0.0022, -0.007), (0.0012, 0.005), (-0.0022, 0.005)], LEFT, mirror=True)
     lid = rounded([(3.165, 0.8225), (3.321, 0.8225), (3.321, 0.981), (3.136, 0.981), (3.135, 0.847)], [0.004, 0.018, 0.018, 0.018, 0.004])  # the fuel's, on the right
     right = lambda uv: quarter(uv) * (-1, 1, 1)  # noqa: E731
     panel("fuel lid rim", "dark", right, grown(lid, 0.003), (-1, 0, 0), roll=0.0005, sunk=-0.0006)
@@ -70,9 +74,9 @@ def lining():
     box("wheel house rear within", "dark", (0.40, AXLES - 0.48, 0.50), (0.45, AXLES + 0.46, 0.92), 0.01, True)
 
 
-def parts(name):
+def parts():
     doors(HIND)
-    nose(name)
+    nose()
     windscreen()
     top(BACK - 0.155)
     body()
@@ -87,13 +91,13 @@ def parts(name):
     snorkel()
     antenna()
     broad_mirrors()
-    flare([(3.262, 0.36), (3.215, 0.545), *REAR_ARCH[1:]], (AXLES, 0.45), behind=0.385)
-    rubber_flap([(0.16, 3.296), (0.214, 3.293), (0.386, 3.275), (0.460, 3.253)], 0.597, 0.905, 0.166)
+    flare("rear flare", FLARE, (AXLES, 0.45), cuts=[((3.190, 0.688), (3.10, 0.69)), ((2.660, 0.967), (2.620, 0.926))])
+    rubber_flap([(0.16, 3.318), (0.214, 3.314), (0.386, 3.292), (0.440, 3.278)], 0.597, 0.874, 0.166)
+    exhaust()
     stand_raked(RAKE)
     below(AXLES, 3.78, (2.2, 3.25, 3.7), (FRONT_TRACK, REAR_TRACK), TYRE)
     box("fuel tank", "dark", (-0.36, 3.05, 0.48), (0.36, 3.65, 0.72), 0.05)
     box("exhaust box", "dark metal", (0.45, 1.55, 0.50), (0.62, 2.10, 0.62), 0.05)
-    sweep("exhaust", "dark metal", [(0.53, 2.05, 0.56), (0.53, 2.35, 0.64), (0.50, 2.75, 0.76), (0.52, 3.20, 0.60), (0.62, 3.52, 0.50), (0.70, 3.75, 0.445)], ring(0.030, 16))
     wheels(AXLES)
 
 

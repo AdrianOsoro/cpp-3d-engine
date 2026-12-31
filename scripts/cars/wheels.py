@@ -4,20 +4,15 @@ import numpy as np
 from mathutils import Matrix
 
 from panels import circle, grown, panel, rounded, turned
-
+from tyres import all_terrain, tyre as tyre_with_blocks
 
 RIM = 0.2135  # what all measures here are for: a rim of 16 inches
 
 
-def tyre_on_rim(at, side_, tyre, wide, rim, road=False, lip="rim silver"):
-    """Tyre with tread, its rim without spokes, the brake. `road`: straight ribs in place of blocks. `lip`: what the ring before the spokes is of;
-    without one the wheel's face itself reaches the tyre. Gives the shallow bowl on which the spokes lie, a surface for panel(), and how far out that is."""
-    grows = rim / RIM
-
+def plain_tyre(at, side_, tyre, wide, rim, road):
     def wall_at(radius):  # a larger rim leaves less of the tyre's wall
         return rim + (radius - RIM) * (tyre - rim) / (0.389 - RIM)
 
-    out = np.array([side_, 0, 0])
     half = wide / 2
     grooves = (-0.052, 0.0, 0.052)
     blocks, deep, gap = (72, 0.003, 0.10) if road else (60, 0.008, 0.16)
@@ -35,7 +30,20 @@ def tyre_on_rim(at, side_, tyre, wide, rim, road=False, lip="rim silver"):
     shoulder = lambda a: tyre - 0.0045 * (abs(a) / half) ** 2 - 0.010 * max(0, (abs(a) - 0.098) / 0.016) ** 2  # noqa: E731
     wall = [(-half + 0.022, wall_at(0.206)), (-half + 0.012, wall_at(0.222)), (-half + 0.001, wall_at(0.262)), (-half, wall_at(0.300)), (-half + 0.004, wall_at(0.338)), (-half + 0.013, wall_at(0.366))]
     outer = [(half - 0.013, wall_at(0.366)), (half - 0.004, wall_at(0.338)), (half - 0.003, wall_at(0.332)), (half, wall_at(0.330)), (half, wall_at(0.300)), (half - 0.001, wall_at(0.270)), (half - 0.004, wall_at(0.267)), (half - 0.006, wall_at(0.240)), (half - 0.012, wall_at(0.222)), (half - 0.022, wall_at(0.206))]
-    turned("tyre", "tyre rubber", at, out, [*wall, *[(a, shoulder(a)) for a in across], *outer], 480, wavy=tread)
+    turned("tyre", "tyre rubber", at, (side_, 0, 0), [*wall, *[(a, shoulder(a)) for a in across], *outer], 480, wavy=tread)
+
+
+def tyre_on_rim(at, side_, tyre, wide, rim, road=False, lip="rim silver", design=None):
+    """Tyre with tread, its rim without spokes, the brake. `design`: its tread, from tyres.py. `road`: straight ribs in place of blocks. `lip`: what the ring before the spokes is of;
+    without one the wheel's face itself reaches the tyre. Gives the shallow bowl on which the spokes lie, a surface for panel(), and how far out that is."""
+    grows = rim / RIM
+
+    out = np.array([side_, 0, 0])
+    half = wide / 2
+    if design:
+        tyre_with_blocks(at, side_, tyre, wide, rim, design)
+    else:
+        plain_tyre(at, side_, tyre, wide, rim, road)
     edge = [(half - 0.008, 0.210 * grows), (half - 0.010, 0.204 * grows)] if lip else [(half - 0.008, 0.2125 * grows), (half - 0.013, 0.2108 * grows)]
     # The rim: its lip, the barrel within, and the black disc behind the spokes.
     turned("rim", "rim black", at, out, [(half - 0.030, 0.212 * grows), (half - 0.012, 0.2135 * grows), *edge, (half - 0.030, 0.199 * grows), (half - 0.060, 0.190 * grows), (-half + 0.05, 0.182 * grows), (-half + 0.03, 0.150 * grows)], 96)
@@ -123,7 +131,7 @@ def five_windows(at, side_, tyre, wide, rim=RIM, nuts=range(5)):
     """A dark grey wheel with five deep windows, and on each broad spoke between them a sunk wedge that runs into its nut. Traced from a photograph taken
     straight at a spare wheel. It comes without a hub; what it gives is how far out its face is. `nuts`: which of its five are there; a spare wheel hangs on three."""
     out = (side_, 0, 0)
-    disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim, lip=None)
+    disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim, lip=None, design=all_terrain)
     window = with_other_half([(0.445, 0.0), (0.480, 0.106), (0.577, 0.203), (0.718, 0.325), (0.828, 0.352), (0.900, 0.325), (0.926, 0.190)][1:]) * rim
     wedge = with_other_half([(0.330, 0.092), (0.640, 0.038)]) * rim
     holes = []

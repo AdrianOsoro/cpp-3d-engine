@@ -1,7 +1,7 @@
 """A square-nosed ute with two rows of seats and a tub, the one that Australians now buy most. Built from its outer measures and from what photographs
 show, see ute_6_skin.py; no part of it is taken from anybody's model, and it wears no maker's name or sign.
 
-  blender -b --factory-startup -P scripts/cars/ute_6.py -- FOLDER [colour=0.80,0.80,0.77] [name=WORD] [picture=1]
+  blender -b --factory-startup -P scripts/cars/ute_6.py -- FOLDER [colour=0.80,0.80,0.77] [signs=FOLDER] [picture=1]
 
 Makes FOLDER/ute_6.glb, for scripts/prepare_car.py. y is counted from the front axle, z from the road.
 Measures: 3.270 m between the axles, 1.620 m between the wheels, 1.918 m wide with its arches, 5.370 m long, tyres 255/70 R17."""
@@ -23,10 +23,10 @@ from wheels import six_broad_spokes  # noqa: E402
 TRACKS = (1.620, 1.620)
 
 
-def parts(name):
+def parts():
     front()
     body()
-    tray(name)
+    tray()
     moved((0, 0.0, -0.055), inside_cab)
     below(AXLES, 4.30, (2.3, 3.6, 4.2), TRACKS, TYRE)
     box("engine room", "dark", (-0.56, -0.60, 0.68), (0.56, 0.64, 1.04), 0.03)

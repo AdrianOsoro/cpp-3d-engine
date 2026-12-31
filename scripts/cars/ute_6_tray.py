@@ -2,7 +2,6 @@
 import numpy as np
 
 from cab import LEFT, wheel_house
-from lettering import word
 from panels import box, circle, grown, loft, panel, rounded, smooth, sweep, turned
 from s70_skin import table
 from tub import inner_tub, tow_ball
@@ -63,7 +62,7 @@ def pressed(back=0.0):
     return skin
 
 
-def tailgate(name):
+def tailgate():
     gate = rounded([(-GATE, 0.792), (GATE, 0.792), (GATE, 1.362), (-GATE, 1.362)], 0.014, 0.02)
     grip = rounded([(-0.186, 1.366), (0.186, 1.366), (0.186, 1.290), (0.155, 1.247), (-0.155, 1.247), (-0.186, 1.290)], [0.003, 0.003, 0.02, 0.015, 0.015, 0.02], 0.015)
     cut = rounded([(GATE, 0.792), (GATE, 1.362), (0.188, 1.362), (0.188, 1.290), (0.156, 1.245), (-0.156, 1.245), (-0.188, 1.290), (-0.188, 1.362), (-GATE, 1.362), (-GATE, 0.792)], [0.014, 0.014, 0.003, 0.02, 0.015, 0.015, 0.02, 0.003, 0.014, 0.014], 0.02)
@@ -80,8 +79,6 @@ def tailgate(name):
     oval = (oval - (0, 1.138)) * (0.122, 0.054) + (0, 1.138)
     panel("rear badge", "gloss black", tail(), oval, HIND, roll=0.006, deep=0.012, sunk=-0.010, cell=0.02)
     sweep("rear badge ring", "chrome", tail(0.012)((oval - (0, 1.138)) * 0.90 + (0, 1.138)), [(-0.006, -0.004), (0.006, -0.004), (0.004, 0.004), (-0.004, 0.004)], HIND, closed=True)
-    if name:
-        word(name, 0.048, (0.40, float(pressed()(np.array([(0.40, 0.940)]))[0, 1]) + 0.004, 0.940), behind=True)
 
 
 def lamps():
@@ -128,9 +125,9 @@ def bumper():
         panel("rear flap", "black rubber", lambda uv, back=back: np.stack([uv[:, 0], back + 0.10 * (0.5 - uv[:, 1]), uv[:, 1]], 1), rounded([(0.655, 0.24), (0.930, 0.24), (0.920, 0.50), (0.655, 0.54)], 0.02), (0, -way, 0), deep=0.006, mirror=True)
 
 
-def tray(name):
+def tray():
     sides()
     inner_tub(FRONT, 4.31, FLOOR, HIGH, AXLES)
-    tailgate(name)
+    tailgate()
     lamps()
     bumper()

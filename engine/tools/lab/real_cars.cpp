@@ -30,8 +30,10 @@ constexpr float kPark = 46;                  // half of the paved square
 constexpr float kRound = 24, kPace = 9;      // metres from the middle to the ring on which they drive, and metres a second there
 constexpr float kApart = 3.4F;               // from one parked car to the next
 
-// Of real cars, in linear light: dark red, sand, silver, deep blue, graphite, white.
-constexpr std::array<Vec3, 6> kPaints{{{0.17F, 0.012F, 0.015F}, {0.36F, 0.28F, 0.18F}, {0.42F, 0.43F, 0.44F}, {0.015F, 0.035F, 0.12F}, {0.06F, 0.063F, 0.068F}, {0.8F, 0.8F, 0.77F}}};
+// Of real cars, all under clear varnish. A plain colour is as smooth as its varnish; in the others lie flakes of metal, which spread what they mirror.
+constexpr Surface plain(float red, float green, float blue) { return {.red = red, .green = green, .blue = blue, .rough = 0.08F, .varnish = 1, .varnish_rough = 0.01F}; }
+constexpr Surface with_flakes(float red, float green, float blue) { return {.red = red, .green = green, .blue = blue, .rough = 0.32F, .metal = 0.75F, .varnish = 1, .varnish_rough = 0.01F}; }
+constexpr std::array kPaints{plain(0.30F, 0.010F, 0.013F), with_flakes(0.46F, 0.36F, 0.23F), with_flakes(0.62F, 0.63F, 0.65F), with_flakes(0.020F, 0.060F, 0.24F), with_flakes(0.10F, 0.105F, 0.115F), plain(0.8F, 0.8F, 0.77F)};
 
 enum Kind : std::size_t { kGrass, kTar, kPaint, kKinds };
 
@@ -186,7 +188,7 @@ private:
         rigid::Car car;
         std::size_t model;
         bool drives;
-        std::optional<Vec3> paint;
+        std::optional<Surface> paint;
         Transform before{};
         std::array<Transform, 4> hubs{};
         float gas = 0;

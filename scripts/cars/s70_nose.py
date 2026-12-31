@@ -52,6 +52,6 @@ def hood():
     panel("bonnet", "paint", bonnet, grown(line, -GAP), (0, -0.5, 1), deep=0.045, cell=0.018, folds=bonnet_bends())
 
 
-def nose(name=""):
-    for build in (wings, hood, lambda: face(name), bumper):
+def nose():
+    for build in (wings, hood, face, bumper):
         build()

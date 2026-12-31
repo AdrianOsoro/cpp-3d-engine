@@ -1,4 +1,4 @@
-"""The back of the 70 series' wagon: two doors of unequal width, the spare wheel on the wide one, and a bumper with bright parts and a step.
+"""The back of the 70 series' wagon: two doors of unequal width, the spare wheel on the wide one, and what is on them.
 Measured in three photographs of one Australian car: from behind, from the side and from between, whose cameras were worked out together."""
 import numpy as np
 
@@ -99,46 +99,3 @@ def spare_wheel():
     turned("spare carrier", "dark metal", (at[0], BACK - 0.005, at[2]), HINDWARDS, [(0, 0.150), (0.030, 0.150), (0.045, 0.095), (0.213, 0.095), (0.213, 0.0)], 48)
     for x, z in ((-0.085, -0.17), (0.085, -0.17), (-0.085, 0.10), (0.085, 0.10)):
         box("spare foot", "dark metal", (at[0] + x - 0.03, BACK - 0.005, at[2] + z - 0.035), (at[0] + x + 0.03, BACK + 0.030, at[2] + z + 0.035), 0.006)
-
-
-def bumper():
-    """Two ends that reach round to the wheels, bright beside the middle, and in the middle a deep part with a step."""
-    last = 3.874
-    line = np.array([(0.842, 3.205), (0.848, 3.32), (0.843, 3.62), (0.833, 3.735), (0.795, 3.825), (0.70, last - 0.004), (0.55, last), (0.310, last)])
-    dense = np.concatenate([[p + (q - p) * k / 4 for k in range(4)] for p, q in zip(line, line[1:])] + [[line[-1]]])
-    for _ in range(4):
-        dense[1:-1] = (dense[:-2] + 2 * dense[1:-1] + dense[2:]) / 4
-    path = np.column_stack([dense, np.full(len(dense), 0.560)])
-    sweep("rear bumper", "black plastic", path, [(0.0, -0.074), (-0.018, -0.092), (-0.135, -0.092), (-0.135, 0.092), (-0.024, 0.092), (-0.007, 0.085), (0.0, 0.068)], mirror=True)
-    box("bumper deck", "black plastic", (-0.80, BACK - 0.10, 0.610), (0.80, BACK + 0.055, 0.643), 0.008)
-    for side in (1, -1):  # beside the middle its top is bright as well
-        ends = sorted((side * 0.327, side * 0.704))
-        box("bumper's bright top", "chrome", (ends[0], BACK + 0.030, 0.636), (ends[1], last - 0.004, 0.6525), 0.005)
-        for x in (0.40, 0.575):
-            turned("bumper top bolt", "satin", (side * x, BACK + 0.085, 0.6525), (0, 0, 1), [(-0.002, 0.011), (0.003, 0.010), (0.005, 0.006), (0.005, 0.0)], 16)
-    box("under the bumper", "dark", (-0.77, 3.34, 0.425), (0.77, last - 0.110, 0.490), 0.02)
-    skin = lambda uv: np.column_stack([uv[:, 0], np.interp(uv[:, 0], dense[::-1, 0], dense[::-1, 1]), uv[:, 1]])  # noqa: E731
-    frame = rounded([(0.458, 0.500), (0.690, 0.503), (0.690, 0.604), (0.458, 0.601)], 0.014)
-    bright = rounded([(0.327, 0.477), (0.714, 0.483), (0.716, 0.600), (0.706, 0.645), (0.327, 0.641)], 0.006)
-    panel("bright bumper", "chrome", skin, bright, HINDWARDS, [frame], roll=0.006, deep=0.030, sunk=-0.008, cell=0.02, mirror=True)
-    panel("bumper lamp frame", "black plastic", skin, grown(frame, -0.001), HINDWARDS, [grown(frame, -0.011)], roll=0.003, sunk=-0.013, mirror=True)
-    for stuff, a, b in (("red lamp", 0.4825, 0.5790), ("amber", 0.5805, 0.6770)):
-        panel("bumper lamp", stuff, skin, rounded([(a, 0.513), (b, 0.514), (b, 0.591), (a, 0.590)], 0.006), HINDWARDS, roll=0.004, deep=0.02, sunk=-0.010, mirror=True)
-    for side in (1, -1):  # reflectors on the black ends
-        look = np.array([side * 0.30, 0.95, 0])
-        spot = np.array([side * 0.771, 3.846, 0.548])
-        turned("reflector rim", "black plastic", spot, look, [(-0.02, 0.036), (0.006, 0.036), (0.009, 0.033), (0.007, 0.030)], 36)
-        turned("reflector", "red reflector", spot, look, [(0.004, 0.030), (0.009, 0.027), (0.010, 0.0)], 32)
-    # The middle: two uprights, a plate with holes, a step of aluminium.
-    for x in (0.3065, -0.3065):
-        box("bumper upright", "black plastic", (x - 0.021, BACK + 0.02, 0.479), (x + 0.021, last + 0.012, 0.645), 0.010)
-    box("bumper middle", "black plastic", (-0.30, BACK + 0.005, 0.480), (0.30, BACK + 0.060, 0.640), 0.010)
-    for x, z, size in ((0.270, 0.561, 0.017), (0.173, 0.563, 0.017), (0.137, 0.564, 0.008), (0.043, 0.578, 0.007), (0.043, 0.535, 0.007)):
-        for side in (1, -1):
-            turned("bumper hole", "dark", (side * x, BACK + 0.0605, z), HINDWARDS, [(0, size), (0.0008, size), (0.0008, 0)], 24)
-    box("back step", "alloy", (-0.286, BACK + 0.045, 0.482), (0.286, last + 0.004, 0.514), 0.006)
-    for k in range(5):
-        box("back step rib", "alloy", (-0.280, BACK + 0.062 + 0.014 * k, 0.512), (0.280, BACK + 0.069 + 0.014 * k, 0.5165), 0.0015)
-    box("tow hitch", "black plastic", (-0.045, BACK - 0.10, 0.319), (0.045, last - 0.010, 0.417), 0.008)
-    box("tow hitch cap", "gloss black", (-0.036, last - 0.016, 0.332), (0.036, last - 0.004, 0.402), 0.006)
-    sweep("tow pin", "chrome", [(-0.075, last - 0.05, 0.355), (0.075, last - 0.05, 0.355)], ring(0.007, 10))

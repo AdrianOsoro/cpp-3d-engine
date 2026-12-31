@@ -1,7 +1,7 @@
 """A big square Japanese four-wheel drive with four doors and an alloy tray, as farms and mines in Australia drive them. Built from its outer measurements
 and from what photographs show; no part of it is taken from anybody's model, and it wears no maker's name or sign.
 
-  blender -b --factory-startup -P scripts/cars/ute_70.py -- FOLDER [colour=0.80,0.80,0.77] [name=WORD] [picture=1]
+  blender -b --factory-startup -P scripts/cars/ute_70.py -- FOLDER [colour=0.80,0.80,0.77] [signs=FOLDER] [picture=1]
 
 Makes FOLDER/ute_70.glb, for scripts/prepare_car.py. y is counted from the front axle, z from the road.
 As sold in Australia. Measures: 3.18 m between the axles, 1.555 and 1.46 m between the wheels, 1.945 m high, tyres 265/70 R16."""
@@ -51,9 +51,9 @@ def cab():
     panel("liner within", "trim", side, shell, (-1, 0, 0), holes, sunk=-0.024, mirror=True)
 
 
-def parts(name):
+def parts():
     doors()
-    nose(name)
+    nose()
     windscreen()
     top(2.785)
     cab()

@@ -2,7 +2,6 @@
 import numpy as np
 
 from cab import LEFT, wheel_house
-from lettering import word
 from panels import box, grown, loft, panel, ring, rounded, smooth, sweep, turned
 from tub import inner_tub, tow_ball
 from ute_8_skin import AXLES, GAP, side, tail, u_behind
@@ -32,7 +31,7 @@ def sides():
     sweep("tub rail", "black plastic", at - (0.030, 0, -0.004), [(-0.032, -0.012), (0.032, -0.012), (0.032, 0.002), (0.024, 0.009), (-0.024, 0.009), (-0.032, 0.002)], mirror=True)
 
 
-def tailgate(name):
+def tailgate():
     gate = rounded([(-GATE, 0.838), (GATE, 0.838), (GATE, 1.322), (-GATE, 1.322)], 0.018, 0.02)
     grip = rounded([(-0.215, 1.196), (0.215, 1.196), (0.165, 1.098), (-0.165, 1.098)], 0.022, 0.015)
     panel("tailgate", "paint", tail(), grown(gate, -GAP), HIND, [grip], cell=0.03, deep=0.04)
@@ -43,12 +42,6 @@ def tailgate(name):
     xs = np.linspace(-GATE + 0.01, GATE - 0.01, 30)
     sweep("gate rail", "black plastic", tail(-0.022)(np.column_stack([xs, np.full(30, 1.324)])), [(-0.024, -0.008), (0.024, -0.008), (0.022, 0.006), (-0.022, 0.006)])
     box("gate within", "black plastic", (-0.64, 4.105, FLOOR), (0.64, 4.125, 1.315), 0.006)
-    if name:
-        letters(name)
-
-
-def letters(name):
-    word(name, 0.048, (0.46, float(tail()(np.array([(0.46, 1.185)]))[0, 1]) + 0.004, 1.185), behind=True)
 
 
 def lamps():
@@ -124,9 +117,9 @@ def bar():
     box("bar foot", "gloss black", (x - 0.040, 2.59, z - 0.006), (x + 0.040, 3.46, z + 0.012), 0.008, True)
 
 
-def tray(name):
+def tray():
     sides()
     inner_tub(FRONT, 4.12, FLOOR, HIGH, AXLES)
-    tailgate(name)
+    tailgate()
     for build in (lamps, bumper, bar):
         build()

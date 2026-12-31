@@ -83,14 +83,13 @@ void CarModel::begin() {
     }
 }
 
-void CarModel::add(const Camera& camera, const Transform& stands, std::span<const Transform> hubs, std::uint64_t who, const std::optional<Vec3>& paint) {
-    const std::optional<Surface> wears = paint ? std::optional(Surface{.red = paint->x, .green = paint->y, .blue = paint->z, .rough = 0.35F, .varnish = 1}) : std::nullopt;
+void CarModel::add(const Camera& camera, const Transform& stands, std::span<const Transform> hubs, std::uint64_t who, const std::optional<Surface>& paint) {
     const Vec3 way = stands.at - camera.eye;
     const std::size_t far = dot(way, way) > kFar * kFar ? 1 : 0;
     for (std::size_t i = 0; i < parts_.size(); ++i) {
         parts_[i].places[far].push_back(placement(i == 0 ? on_road(stands) : hubs[i - 1], camera.eye));
         parts_[i].who[far].push_back(who + i);
-        parts_[i].paints[far].push_back(wears);
+        parts_[i].paints[far].push_back(paint);
     }
 }
 

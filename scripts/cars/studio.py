@@ -7,25 +7,30 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 from panels import material
+from signs import put_on
 
 
 def materials(colour):
-    material("paint", colour, 0, 0.35, coat=1)
-    material("black plastic", (0.018, 0.018, 0.019), 0, 0.55)
-    material("gloss black", (0.012, 0.012, 0.013), 0, 0.22)
+    material("paint", colour, 0, 0.08, coat=1)  # as smooth as polished paint is: a rough one looks like primer even under varnish
+    material("black plastic", (0.0095, 0.0095, 0.0105), 0, 0.46)
+    material("satin black", (0.0085, 0.0085, 0.0095), 0, 0.34)
+    material("gloss black", (0.006, 0.006, 0.007), 0, 0.05)
     material("black rubber", (0.012, 0.012, 0.012), 0, 0.75)
-    material("tyre rubber", (0.016, 0.016, 0.017), 0, 0.85)
+    material("tyre rubber", (0.0115, 0.0115, 0.0120), 0, 0.62)
     material("dark", (0.008, 0.008, 0.009), 0, 0.9)
     material("dark metal", (0.03, 0.03, 0.032), 0.4, 0.6)
     material("alloy", (0.62, 0.63, 0.65), 1, 0.42)
-    material("rim silver", (0.72, 0.73, 0.75), 1, 0.28)
+    material("rim silver", (0.62, 0.63, 0.65), 1, 0.30)
     material("rim black", (0.02, 0.02, 0.022), 0, 0.35)
     material("rim grey", (0.115, 0.118, 0.122), 0.35, 0.42)
-    material("rim graphite", (0.085, 0.090, 0.100), 0.65, 0.24, coat=1)
+    material("rim graphite", (0.085, 0.090, 0.100), 0.65, 0.12, coat=1)
+    material("bright alloy", (0.74, 0.75, 0.76), 1, 0.27)
+    material("exhaust steel", (0.30, 0.225, 0.145), 1, 0.36)
+    material("soot", (0.012, 0.010, 0.009), 0, 0.9)
     material("satin", (0.20, 0.20, 0.21), 0.8, 0.35)
     material("bumper silver", (0.20, 0.19, 0.18), 0.7, 0.45)
     material("slate", (0.075, 0.076, 0.082), 0.3, 0.40)
-    material("chrome", (0.80, 0.81, 0.83), 1, 0.10)
+    material("chrome", (0.86, 0.87, 0.88), 1, 0.03)
     material("mirror", (0.85, 0.87, 0.90), 1, 0.02)
     material("glass", (0.76, 0.80, 0.78), 0, 0.02, clear=1)
     material("dark glass", (0.36, 0.38, 0.38), 0, 0.02, clear=1)
@@ -33,10 +38,11 @@ def materials(colour):
     material("trim", (0.035, 0.035, 0.037), 0, 0.7)
     material("trim light", (0.32, 0.31, 0.29), 0, 0.85)
     material("cloth", (0.055, 0.056, 0.060), 0, 0.9)
-    material("amber", (0.80, 0.17, 0.002), 0, 0.38, glow=0.10)
-    material("red lamp", (0.38, 0.0005, 0.007), 0, 0.38, glow=0.10)  # not as smooth as it is: the sky in it would make it pink, where the real one is ribbed within
-    material("dark red lamp", (0.13, 0.001, 0.003), 0, 0.30, glow=0.05)
-    material("red reflector", (0.60, 0.0005, 0.010), 0, 0.42, glow=0.16)
+    material("amber", (0.80, 0.17, 0.002), 0, 0.06, glow=0.10)
+    material("red lamp", (0.38, 0.0005, 0.007), 0, 0.06, glow=0.10)
+    material("dark red lamp", (0.13, 0.001, 0.003), 0, 0.06, glow=0.05)
+    material("red reflector", (0.60, 0.0005, 0.010), 0, 0.10, glow=0.16)
+    material("reflector red", (0.62, 0.0008, 0.006), 0, 0.06)
     material("lamp prisms", (0.40, 0.41, 0.43), 0.75, 0.30)
     material("white lamp", (0.75, 0.75, 0.75), 0, 0.12, coat=1)
     material("day light", (0.95, 0.97, 1.0), 0, 0.2, glow=0.3)
@@ -86,12 +92,14 @@ def stand_raked(slope):
 
 
 def build(name, parts):
-    """`parts`: gets the word for the grille, and builds the car. What follows -- is FOLDER [colour=R,G,B] [name=WORD] [picture=1]."""
+    """`parts`: builds the car. What follows -- is FOLDER [colour=R,G,B] [signs=FOLDER] [picture=1]; for the signs see signs.py."""
     words = sys.argv[sys.argv.index("--") + 1:]
     folder, more = words[0], dict(word.split("=") for word in words[1:])
     bpy.ops.wm.read_factory_settings(use_empty=True)
     materials(tuple(float(c) for c in more.get("colour", "0.80,0.80,0.77").split(",")))
-    parts(more.get("name", ""))
+    parts()
+    if more.get("signs"):
+        put_on(name, more["signs"])
     os.makedirs(folder, exist_ok=True)
     places = np.array([o.matrix_world @ v.co for o in bpy.context.scene.objects for v in o.data.vertices])
     print("metres long:", round(float(np.ptp(places[:, 1])), 3))

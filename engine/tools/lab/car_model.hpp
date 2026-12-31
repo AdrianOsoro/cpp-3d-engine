@@ -25,7 +25,7 @@ public:
     engine::Transform on_road(const engine::Transform& stands) const;
 
     void begin();
-    void add(const engine::Camera& camera, const engine::Transform& stands, std::span<const engine::Transform> hubs, std::uint64_t who, const std::optional<engine::Vec3>& paint = {});  // takes 5 numbers from there on. `paint`: in linear light, or as its file has it
+    void add(const engine::Camera& camera, const engine::Transform& stands, std::span<const engine::Transform> hubs, std::uint64_t who, const std::optional<engine::Surface>& paint = {});  // takes 5 numbers from there on. `paint`: or as its file has it
     void show(std::vector<engine::ShapeGroup>& out);  // see ShownModel::show()
 
     const CarFacts& facts() const { return facts_; }

@@ -1,7 +1,6 @@
 """The upright face of the 70 series' nose: the painted chin with its slots, the black frame with the net, and the holes for the round headlamps."""
 import numpy as np
 
-from lettering import word
 from panels import box, circle, grown, panel, rounded, sweep, wedge
 from s70_lamp import EYE, EYE_HIGH, HOLE, headlamp
 from s70_skin import GAP, NOSE, NOSE_ROUND, NOSE_WIDE, front
@@ -29,7 +28,7 @@ def creased(back):
     return skin
 
 
-def face(name):
+def face():
     wide = NOSE_WIDE - NOSE_ROUND + NOSE_ROUND * np.pi / 2  # along the skin to where the wing begins
     low = [(-0.655, FACE_LOW), (0.655, FACE_LOW), (wide - 0.004, FACE_CORNER)]
     black = rounded([*low, (wide - 0.004, FACE_HIGH), (HUMP_LOW, FACE_HIGH), (HUMP_WIDE, HUMP), (-HUMP_WIDE, HUMP), (-HUMP_LOW, FACE_HIGH), (0.004 - wide, FACE_HIGH), (0.004 - wide, FACE_CORNER)], [0.05, 0.05, 0.02, 0.01, 0.015, 0.02, 0.02, 0.015, 0.01, 0.02])
@@ -56,11 +55,5 @@ def face(name):
                 sweep("net", "gloss black", front(0.010)(line), [(-0.0042, -0.007), (0.0042, -0.007), (0.0030, 0.007), (-0.0030, 0.007)], AHEAD)
     box("camera", "black plastic", (-0.081, NOSE + 0.004, 0.882), (0.081, NOSE + 0.04, 0.941), 0.008)
     wedge("post by the net", "black plastic", [(x, -0.702, z) for x, z in ((0.432, 0.906), (0.471, 0.906), (0.471, 1.033), (0.432, 1.033))], [(x, -0.655, z) for x, z in ((0.406, 0.862), (0.483, 0.862), (0.483, 1.054), (0.409, 1.054))], mirror=True)
-    if name:
-        letters(name)
     for s in (1, -1):
         headlamp(s)
-
-
-def letters(name):
-    word(name, 0.066, (0, NOSE - 0.002, 0.970))
