@@ -46,7 +46,10 @@ float lit_in_map(sampler2DArray maps, int i, vec3 at, vec2 steep, vec2 next, boo
     // The rounding of the numbers in the map (16 bits) has to be allowed for. And each rectangle of a block is drawn a hair larger (kGrow in
     // shadows.cpp), so at an edge the next side stands out before this one by that hair, and is nearer to the sun by as much as it is steep.
     const float hair = one_face ? 0.0 : 0.04 * max(abs(steep.x), abs(steep.y));
-    const float here = at.z - 2.0 * deep / 65535.0 - (0.02 + hair) * metres;
+    // Something finely made and round, like the side of a car, has several triangles within these texels, and where it is hollow the third stands out
+    // before the planes of the first two. That is a matter of millimetres, but more the steeper it is. What is flat needs none of it.
+    const float hollow = one_face ? 0.35 * length(steep) * smoothstep(0.0, 0.01, length(next - steep)) : 0.0;
+    const float here = at.z - 2.0 * deep / 65535.0 - (0.02 + hair + hollow) * metres;
     // Sixteen depths, four at once: blocks[0] is lower left, [1] lower right, [2] upper left, [3] upper right. The card gives the
     // four going round; `wzxy` puts them row by row.
     vec4 blocks[4];
