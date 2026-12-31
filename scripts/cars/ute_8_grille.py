@@ -15,7 +15,7 @@ BADGE = (0, 0.961)
 def face(uv):
     """The frame's own face: from the band it falls back upwards to the comb, and downwards to the opening."""
     z, wide = uv[:, 1], np.clip((0.40 - np.abs(uv[:, 0])) / 0.06, 0, 1)
-    out = np.interp(z, [0.722, 0.745, BAND - 0.006, BAND + 0.006, 0.895, 1.045], [0.002, 0.006, 0.020, 0.020, 0.004, 0.0])
+    out = np.interp(z, [0.722, 0.745, BAND - 0.009, BAND + 0.009, 0.895, 1.045], [0.002, 0.006, 0.020, 0.020, 0.004, 0.0])
     return nose()(uv) - np.outer(out * (0.45 + 0.55 * wide), (0, 1, 0))
 
 
@@ -56,7 +56,7 @@ def frame():
     opening = rounded(both([(0.310, 0.829), (0.397, 0.741), (0.389, 0.734)]), [0.012, 0.008, 0.006, 0.006, 0.008, 0.012], 0.02)
     combs = cells()
     holes = [opening, *combs, *[c[::-1] * (-1, 1) for c in combs]]
-    folds = [((-0.40, z), (0.40, z)) for z in (BAND - 0.006, BAND + 0.006, 0.895)] + [((s * 0.34, 0.862), (s * 0.398, 0.745)) for s in (1, -1)]
+    folds = [((-0.40, z), (0.40, z)) for z in (BAND - 0.009, BAND + 0.009, 0.895)] + [((s * 0.34, 0.862), (s * 0.398, 0.745)) for s in (1, -1)]
     panel("grille frame", "black plastic", face, line, FORE, holes, roll=0.0010, deep=0.022, sunk=0.003, cell=0.010, folds=folds)
     panel("behind the grille", "dark", nose(0.075), grown(line, 0.01), FORE, cell=0.05)
 
@@ -89,4 +89,4 @@ def in_the_opening():
 def grille():
     for build in (frame, bar, in_the_opening):
         build()
-    badge(nose(-0.014), BADGE, (0.1062, 0.0733), (0.0889, 0.0582), (0.006, 0.006), rim=(0.0952, 0.0643))
+    badge(nose(-0.014), BADGE, (0.1062, 0.0733), (0.0889, 0.0582), (0.006, 0.006), rim=(0.0952, 0.0643), bulge=0.016)

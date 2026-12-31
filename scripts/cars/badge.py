@@ -20,13 +20,19 @@ def stiff(skin, middle, half, domed=0.003):
     return face
 
 
-def badge(skin, middle, half, ring, bar, deep=0.03, roll=0.006, rim=None, stuff="gloss black"):
-    """`stuff`: of the bed. `rim`: how wide and high the bed is that lies deeper within a black rim.
+def badge(skin, middle, half, ring, bar, deep=0.03, roll=0.006, rim=None, stuff="gloss black", bulge=0.003):
+    """`stuff`: of the bed. `rim`: how wide and high the bed is that lies deeper within a black rim, and `bulge` how far its middle
+    swells out like a lens.
     `skin`: what it stands on. `ring`: half width and height of the bright oval on it, and `bar`: half of that one's thickness and its height."""
     face, oval = stiff(skin, middle, half), circle((0, 0), 1, 96)
     if rim:
         panel("badge rim", "satin black", face, oval * half + middle, FORE, [oval * rim + middle], roll=0.0032, deep=deep, cell=0.012)
-        panel("badge", "gloss black", face, oval * np.add(rim, 0.001) + middle, FORE, roll=0.001, deep=0.01, sunk=0.004, cell=0.012)
+
+        def lens(uv):
+            far = (((uv - middle) / rim) ** 2).sum(1)
+            return face(uv) - np.outer((bulge - 0.003) * np.clip(1 - far, 0, 1), (0, 1, 0))
+
+        panel("badge", "gloss black", lens, oval * np.add(rim, 0.001) + middle, FORE, roll=0.001, deep=0.01, sunk=0.004, cell=0.007)
     else:
         panel("badge bed", stuff, face, oval * half + middle, FORE, roll=roll, deep=deep, cell=0.012)
     wide, high = bar
