@@ -716,7 +716,7 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   high its neighbours stand before the sky (`shaders/occlusion.frag`, GTAO). Only light from around gets less, never the sun's: each surface
   notes how much of its light that was. Beside a ball on a floor it comes within 0.04 of the exact share (`engine_card_occlusion_test`). It takes
   0.95 ms at 1920 x 1080 where near things fill the picture, for it is worked out for each second pixel and far looks take smaller depth
-  pictures; the budget is 1.5. It needs edges that are smoothed over time (`AppRules::smooth_over_time`), as the lab has them.
+  pictures; the budget is 1.5. It needs edges that are smoothed over time (`AppRules::smooth_over_time`), as the lab has them. What a game asks for and does not get, because one thing needs another or the card refuses, its log says once (`app/effects.hpp`).
 - **What is neither smooth nor dull mirrors a blurred sky.** `soften()` in `view/daylight.cpp` works out the sky with land under it as surfaces
   of six roughnesses show it, each direction as the mean of 96 looks, spread as GGX says. The sky is the same on both sides of the sun, so 16 x 24
   directions are enough, and all lies in the sky's own small picture on the card. It takes 5 ms for each new place of the sun.
