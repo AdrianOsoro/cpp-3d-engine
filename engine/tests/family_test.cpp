@@ -45,6 +45,31 @@ void test_car() {
     CHECK(near(things.get<Pose>(wheel)->at, {300002, 5.3, -19}) && near(things.get<Pose>(bolt)->at, {300002, 5.1, -19}));
 }
 
+void test_sizes() {
+    Jobs jobs(1);
+    Things things;
+    Family family;
+    const Thing car = things.make(posed({100, 0, 0}, 0), Sized{{2, 2, 2}}), wheel = things.make(Pose{}, Sized{{3, 3, 3}}), bolt = things.make(Pose{}, Sized{{1, 4, 1}});
+    CHECK(hang(things, wheel, car, {{1, 0, 0}, {}}) && hang(things, bolt, wheel, {{0, 1, 0}, {}}));
+    CHECK(near(things.get<Pose>(wheel)->at, {102, 0, 0}) && near(things.get<Pose>(bolt)->at, {102, 6, 0}));
+    CHECK(carried_size(things, things.get<Hangs>(bolt)->on) == 6);
+    things.get<Sized>(car)->by = {4, 4, 4};
+    family.follow(things, jobs);
+    CHECK(near(things.get<Pose>(wheel)->at, {104, 0, 0}) && near(things.get<Pose>(bolt)->at, {104, 12, 0}));
+
+    // Another parent, and it is where it was and as large as it was.
+    const Thing tree = things.make(posed({0, 0, 50}, 1), Sized{{0.5F, 0.5F, 0.5F}});
+    CHECK(hang_as_it_is(things, wheel, tree) && things.get<Sized>(wheel)->by.x == 24);
+    family.follow(things, jobs);
+    CHECK(near(things.get<Pose>(wheel)->at, {104, 0, 0}) && near(things.get<Pose>(bolt)->at, {104, 12, 0}, 1e-4) && carried_size(things, wheel) == 12);
+
+    // Wider than high: only for what carries nothing.
+    const Thing plank = things.make(Pose{}, Sized{{4, 1, 1}}), nail = things.make(Pose{});
+    CHECK(!hang(things, nail, plank, {}) && !hang_as_it_is(things, nail, plank) && hang(things, plank, nail, {}));
+    things.get<Sized>(tree)->by.y = 1;
+    CHECK(throws<std::logic_error>([&] { family.follow(things, jobs); }));
+}
+
 // Three thousand chains of one to six, all turning, for a thousand steps: every one where joining the turns by hand puts it.
 void test_many() {
     std::vector<Pose> first;
@@ -108,6 +133,7 @@ void test_ring() {
 
 int main() {
     test_car();
+    test_sizes();
     test_many();
     test_ring();
     std::println("family: all good");

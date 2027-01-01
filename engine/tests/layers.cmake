@@ -16,6 +16,7 @@
 #   engine/view, platform, draw      other parts of engine/, but never the adapter
 #                                    Who draws without cells gets no header of engine/voxel, not even by way of another: `with_cells` below names those that may
 #   engine/render                    base, animation, itself, and the headers of view/ without cells: what a picture shows, for any kind of game
+#   engine/scene                     base, things, render and itself: things in files, and from there into a picture. Not a part of things, which has to do without render
 #   engine/menu                      base, voxel, platform, view, draw and itself: it decides nothing about blocks
 #   engine/card                      the parts above and SDL, which nobody else may know. card_renderer.hpp brings no header of engine/voxel along, and its library
 #                                    engine_card_core links nothing with cells
@@ -148,6 +149,7 @@ set(free_of_cells ${drawing})
 list(FILTER free_of_cells INCLUDE REGEX "^view/")
 list(JOIN free_of_cells "|" free_of_cells)
 check("^engine/((base|animation|render)/|(${free_of_cells})\\.hpp$)" ${ROOT}/engine/render)
+check("^engine/(base|things|render|scene)/" ${ROOT}/engine/scene)
 # The lab shows the engine alone. Its main file also keeps the driver loaded, as the tests do.
 check("^engine/(base|animation|sound|minds|voxel|physics|rigid|change|hands|things|creatures|view|platform|draw|app|tools/lab)/" ${ROOT}/engine/tools/lab)
 find_strangers(${ROOT}/engine/tools/lab.cpp "^engine/(app/run|panel/panel|tools/lab/lab|tests/card_leaks)\\.hpp$" found)
@@ -201,7 +203,7 @@ if(NOT noticed MATCHES "core/grid.hpp" OR noticed MATCHES "ints.hpp")
   message(FATAL_ERROR "the check does not notice a wrong include")
 endif()
 
-# The libraries say the same: none links anything of the generator, and engine_core, engine_rigid and engine_render nothing of engine. What keeps the same steps
+# The libraries say the same: none links anything of the generator, and engine_core, engine_rigid, engine_render and engine_scene nothing of engine. What keeps the same steps
 # the same on every computer has to reach whoever links any of them, so it is PUBLIC on engine_core. (stdc++exp is GCC's own, for std::stacktrace.)
 file(READ ${ROOT}/engine/CMakeLists.txt engine_lists)
 foreach(said
@@ -214,16 +216,17 @@ foreach(said
     "target_link_libraries(engine_core PUBLIC Threads::Threads stdc++exp)"
     "target_link_libraries(engine PUBLIC engine_render)"
     "target_link_libraries(engine_rigid PUBLIC engine_core)"
-    "target_link_libraries(engine_render PUBLIC engine_core)")
+    "target_link_libraries(engine_render PUBLIC engine_core)"
+    "target_link_libraries(engine_scene PUBLIC engine_core engine_render)")
   string(FIND "${engine_lists}" "\n${said}" place)
   if(place EQUAL -1)
     message(FATAL_ERROR "engine/CMakeLists.txt no longer says: ${said}")
   endif()
 endforeach()
-string(REGEX MATCHALL "\n *target_link_libraries\\((engine|engine_core|engine_rigid|engine_render) " links "${engine_lists}")
+string(REGEX MATCHALL "\n *target_link_libraries\\((engine|engine_core|engine_rigid|engine_render|engine_scene) " links "${engine_lists}")
 list(LENGTH links links)
-if(NOT links EQUAL 4)
-  message(FATAL_ERROR "engine, engine_core, engine_rigid or engine_render links more than layers.cmake knows")
+if(NOT links EQUAL 5)
+  message(FATAL_ERROR "engine, engine_core, engine_rigid, engine_render or engine_scene links more than layers.cmake knows")
 endif()
 if(EXISTS ${ROOT}/engine/card)
   file(READ ${ROOT}/engine/card/card.cmake card_lists)

@@ -74,8 +74,10 @@ void test_make() {
     CHECK(things.get<Pose>(lamp)->at == (Place{1, 2, 3}) && things.get<Before>(lamp)->pose.at == things.get<Pose>(lamp)->at);
 
     // Turned to the east: what is to its right is in the south then.
-    const Thing post = prefabs.make(things, "post", posed({10, 0, 0}, 1.5707963F));
+    std::vector<Thing> made_now;
+    const Thing post = prefabs.make(things, "post", posed({10, 0, 0}, 1.5707963F), {}, &made_now);
     const std::vector<Thing> parts = prefabs.parts(things, post);
+    CHECK(made_now == parts);
     CHECK(parts.size() == 3 && parts[0] == post && things.get<Glow>(post)->reach == 12 && things.get<Glow>(post)->colour.y == 0.8F && things.get<Weight>(post) == nullptr);
     CHECK(things.get<Glow>(parts[1])->reach == 3 && things.get<Weight>(parts[1]) != nullptr && things.get<Hangs>(parts[1])->on == parts[2] && things.get<Hangs>(parts[2])->on == post && things.get<Aims>(parts[2])->at == parts[1]);
     CHECK(near(things.get<Pose>(parts[2])->at, {10, 3, 0}) && near(things.get<Pose>(parts[1])->at, {9.5, 3, 0}));  // two quarter turns: to the west
@@ -118,6 +120,21 @@ void test_own() {
         CHECK(throws<std::invalid_argument>([&] { prefabs.make(things, "post", {}, wrong); }));
     }
     CHECK(throws<std::invalid_argument>([&] { prefabs.make(things, "tree"); }) && things.size() == before);
+}
+
+void test_sizes() {
+    const Descriptions kinds = make_kinds();
+    const std::string tree = "prefab tree\n pose\n size by=2,2,2\n part branch\n  pose\n  hangs on=@root at=0,3,0\n part leaf\n  pose\n  size by=1,0.1,1\n  hangs on=@branch at=1,0,0\n";
+    const Prefabs prefabs(kinds, tree);
+    Things things;
+    const std::vector<Thing> parts = prefabs.parts(things, prefabs.make(things, "tree"));
+    CHECK(near(things.get<Pose>(parts[1])->at, {0, 6, 0}) && near(things.get<Pose>(parts[2])->at, {2, 6, 0}));
+    // What could not be made is no prefab, and no change.
+    for (const std::string_view wrong : {"size by=1,2,1", "part branch\nsize by=1,2,1", "part branch\nhangs on=@leaf", "part branch\nhangs on=@branch", "size by=0,0,0", "size by=-1,-1,-1"}) {
+        CHECK(throws<std::invalid_argument>([&] { prefabs.make(things, "tree", {}, wrong); }));
+        CHECK(throws<std::invalid_argument>([&] { Prefabs(kinds, tree + "prefab other from tree\n" + std::string(wrong)); }));
+    }
+    CHECK(things.size() == 3);
 }
 
 // The text says which line is wrong, whatever is wrong with it.
@@ -216,6 +233,7 @@ void test_cost() {
 int main() {
     test_make();
     test_own();
+    test_sizes();
     test_mistakes();
     test_renew();
     test_cost();

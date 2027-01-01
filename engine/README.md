@@ -84,6 +84,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
 | `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `material` (what a surface is made of), `surface` (how much light a rough, smooth or metal surface throws back), `sun_view` (what the sun sees: where its shadow maps lie and when each is drawn anew), `water` (what a game says of its waters, and their waves), `puff` (smoke, fire and sparks), `blast` (how an explosion looks), `soft_look` (a fine surface over what bends), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games; nine files, and `world_loader_parts.hpp` says what each does), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
 | `render/` | What a picture shows, for games of any kind; of `view/` it uses only headers without cells. `snapshot`: all things, lamps, smoke and water of one moment, copied out of the game, with places in the world as doubles. `order`: in which order they are drawn, whichever way they were added. `from_eye`: from the world to what the card needs. `surface_material`, `view` (one look at a snapshot), `ids`, and `renderer`, the interface that the card will fulfil; nobody does yet. |
+| `scene/` | `scene`: things in a file that people can read, each with an id, a name and a model that stay the same from file to file, and from there into a `Snapshot`. It knows no renderer and no glTF: what the path of a model means it asks the game. |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. It is `painter` and `window` together with the meshes of cells; who draws without cells includes those two. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. `stick`: what a push of a gamepad's stick means. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
@@ -134,6 +135,7 @@ What a program can link, each with all that it needs:
 | `engine_rigid` | `rigid`, on `engine_core` alone. A server or a tool that only reckons needs no more than these two (`engine_core_alone_test`) |
 | `engine_render` | `render` and what of `view` knows no cells, on `engine_core` alone: what a picture shows |
 | `engine_card_core` | `CardRenderer`, on those and SDL: the graphics card for games without cells (`engine_card_alone_test`) |
+| `engine_scene` | `scene`, on `engine_core` and `engine_render`: things in files, and from there into a picture |
 | `engine` | all the rest that needs no graphics card: cells, and what is to be drawn |
 | `engine_card`, `engine_app` | the graphics card with the window, and the whole frame round a game |
 
@@ -483,6 +485,32 @@ kinds.add<Glow>("glow", engine::field("colour", &Glow::colour).as_colour(), engi
 - **Whoever forgets a field is told**, for then there is a gap between the others.
 
 Try it: `scripts/lab.sh --scene "Square from a text"`, then Tab.
+
+**Scenes** (`scene/scene.hpp`) are things in a file. Each gets an id that it keeps for ever, a name in any language, and the path of a model:
+
+```
+scene 1 last=12
+thing 7 name="Großvaters Käfer" model="cars/beetle.shape"
+  pose at=3,0,8
+thing 9 model="cars/beetle.shape" part="left door"
+  pose
+  hangs on=@7 at=0.8,0.5,0
+thing 12 prefab=post
+  glow reach=20
+end
+```
+
+```cpp
+engine::Scene scene(kinds, &prefabs);
+scene.load("square.scene");                        // or an error with file, line and reason, and the scene is as it was
+scene.fill(snapshot, clock.part(), models);        // `models` says which meshes a path means: SceneModels
+scene.save("square.scene");                        // survives a power cut; the same things give the same bytes
+```
+
+- **Only what is different is saved:** from a fresh one of its kind, or from the prefab. Things name each other by `@` and an id.
+- **Sizes** (`Sized`) go on to whoever hangs on a thing. One that is not the same each way is only for what carries nothing, or its children would be skewed.
+- 10,000 things in families five deep: 20 ms to save to the disk, 16 ms to load, 0.7 ms for `fill()` in each picture (`engine_scene_test`, `engine_scene_fill_test`).
+- Lamps and bodies are not in the files yet: their units are about to change.
 
 `Creatures` are the first to live there. All of them move at once, so none can know where the others will be. But two boxes that do not
 touch have a gap between them, and if each goes no further than to the middle of the widest one, they cannot meet. So before every step

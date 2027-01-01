@@ -128,7 +128,7 @@ public:
         static_assert(std::is_empty_v<Data>, "name its fields");
         return add(std::move(name), things_detail::kind_of<Data>(), sizeof(Data), alignof(Data), {}, nullptr);
     }
-    // Pose, Drives, Before, Hangs: what the engine itself has for things.
+    // Pose, Drives, Before, Hangs, Sized: what the engine itself has for things.
     void add_engine_kinds();
     template <ThingData Data>
     void follows() { change(things_detail::kind_of<Data>()).follows = true; }
@@ -146,7 +146,8 @@ private:
 };
 
 // Values as people write them: 3, 0.25, on, off, north, 1,2.5,-3; a Quat as four numbers or as the degrees on the compass that it is turned by. Several
-// in a row have ; between them. A thing is "none": only a prefab can name one.
+// in a row have ; between them. A thing is "none": its number is another one in each run, so only whoever
+// knows names for things can say more. A prefab has those of its parts, and scene/scene.hpp has ids.
 std::string to_words(const Field& field, const std::byte* data);  // `data`: of the whole struct. Reading it gives the same bytes again
 // Throws std::invalid_argument and says what is wrong: no such value, or not within the field's limits. Then nothing is changed.
 void from_words(const Field& field, std::string_view words, std::byte* data);
