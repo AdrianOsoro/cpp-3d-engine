@@ -23,15 +23,15 @@ public:
     };
     explicit Skins(SDL_GPUDevice* device);
 
-    Kept keep(const Shape& shape) const;
+    Kept keep(const Shape& shape) const;  // throws std::invalid_argument if the shape has more corners than can be moved
     // The ball round a thing whose bones are so.
     static Caster around(const Kept& kept, std::span<const Placement> bones);
 
     // For each picture, in this order. `before`: as for OldPlaces.
     void begin(bool before);
     // Things of one shape. `bones`: those of the first, then those of the next; what moves each from how it was modelled. `who`: each thing's number, or
-    // nothing. Returns where the corners of the first will begin; those of the next follow.
-    std::uint32_t add(const Kept& kept, SDL_GPUBuffer* corners, std::uint32_t many, std::span<const Placement> bones, std::size_t things, std::span<const std::uint64_t> who, std::uint32_t kind);
+    // nothing. Returns where the corners of the first will begin; those of the next follow. Nothing if there is no room for them any more: the log tells it once.
+    std::optional<std::uint32_t> add(const Kept& kept, SDL_GPUBuffer* corners, std::uint32_t many, std::span<const Placement> bones, std::size_t things, std::span<const std::uint64_t> who, std::uint32_t kind);
     void send(SDL_GPUCommandBuffer* buffer);
     void handed_in();
 
@@ -55,6 +55,7 @@ private:
     CardComputer program_;
     std::vector<Job> jobs_;
     std::vector<Placement> bones_;
+    bool told_ = false;                     // that there is no room
     std::vector<Seen> seen_, seen_before_;  // the second by key()
     std::array<CardBuffer, 2> bent_;
     std::array<std::size_t, 2> room_{};

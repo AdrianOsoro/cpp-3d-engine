@@ -32,7 +32,7 @@ struct CardPainter::Parts::WorldPass {
 };
 
 // The picture of the world, still as light: colours are made of it by finish_picture(). The order matters; each step says why it comes where it does.
-void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera) {
+SDL_GPUTexture* CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera) {
     take_surroundings(buffer, camera);
     Frames frames = frames_of(camera);
     puffs->remember(frames.leaning, frames.frame);
@@ -41,19 +41,62 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     shadows->tell_where(buffer, camera.eye);
     waters->draw_beds(buffer, *this, static_cast<std::uint32_t>(numbers.commands - waters->commands().size()));
 
-    const std::array<SDL_GPUColorTargetInfo, 2> targets = world_targets();
-    const SDL_GPUDepthStencilTargetInfo deep = world_depth();
-    const RenderPass world(buffer, "world", std::span(targets).first(moved ? 2 : 1), &deep);
-    WorldPass to{buffer, world.get()};
+    // The soft shade falls on what hides everything behind it. So water and glass come after it, into the light that it has left.
+    const bool shades = occlusion && smoother && !smoother->rests();
+    std::uint32_t next = 0;
     numbers.calls = 0;
-    bind_corners(to.pass);
-    bind_light(to.pass);
-    lamps->bind(to.pass);
-    bind_patterns(to.pass);
-    draw_land(to);
-    draw_models_and_shapes(to, camera);
-    draw_things(to);
-    draw_sky(to, frames);
+    {
+        const std::array<SDL_GPUColorTargetInfo, 2> targets = world_targets(nullptr);
+        const SDL_GPUDepthStencilTargetInfo deep = world_depth(nullptr);
+        const RenderPass world(buffer, "world", std::span(targets).first(moved ? 2 : 1), &deep);
+        WorldPass to{buffer, world.get()};
+        bind_world(to.pass);
+        draw_land(to);
+        draw_models_and_shapes(to, camera);
+        draw_things(to);
+        draw_sky(to, frames);
+        if (!shades) {
+            draw_after_solid(to, frames, camera);
+        }
+        next = to.next;
+    }
+    SDL_GPUTexture* lit = light.get();
+    if (shades) {
+        lit = occlusion->run(buffer, camera, smoother->shift(), lit, depth.get(), nearest);
+        if (any_after_solid()) {
+            SDL_PushGPUFragmentUniformData(buffer, 0, &frames.frame, sizeof(frames.frame));  // the shade had its own there
+            {
+                const std::array<SDL_GPUColorTargetInfo, 2> targets = world_targets(lit);
+                const SDL_GPUDepthStencilTargetInfo deep = world_depth(lit);
+                const RenderPass world(buffer, "water and glass", targets, &deep);
+                WorldPass to{buffer, world.get(), next};
+                bind_world(to.pass);
+                surroundings->bind(to.pass, 10);
+                probes->bind(to.pass, 11);
+                draw_after_solid(to, frames, camera);
+            }
+            if (waters->any_in_view()) {
+                occlusion->look_again(buffer, depth.get(), nearest);
+            }
+        }
+    }
+    numbers.triangles += models->triangles() + shapes->triangles();
+    numbers.depth_triangles = shapes->ahead();
+    numbers.calls += models->calls() + shapes->calls();
+    return lit;
+}
+
+void CardPainter::Parts::bind_world(SDL_GPURenderPass* pass) const {
+    bind_corners(pass);
+    bind_light(pass);
+    lamps->bind(pass);
+    bind_patterns(pass);
+}
+
+bool CardPainter::Parts::any_after_solid() const { return waters->any_in_view() || framed || !line_ends.empty() || !glass_runs.empty() || models->any_clear() || shapes->any_clear(); }
+
+void CardPainter::Parts::draw_after_solid(WorldPass& to, Frames& frames, const Camera& camera) {
+    SDL_GPUCommandBuffer* const buffer = to.buffer;
     numbers.calls += waters->draw(buffer, to.pass, *this, camera.eye);
     if (framed) {
         draw_outline(buffer, to.pass, camera);
@@ -69,9 +112,6 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     if (!smoother) {
         puffs->draw_in_scene(buffer, to.pass, *this, camera.eye);
     }
-    numbers.triangles += models->triangles() + shapes->triangles();
-    numbers.depth_triangles = shapes->ahead();
-    numbers.calls += models->calls() + shapes->calls();
 }
 
 // Lit as the world is, but for the lamps: which of them reach where is only known for what the eye sees.
@@ -138,7 +178,7 @@ CardPainter::Parts::Frames CardPainter::Parts::frames_of(const Camera& camera) {
     return out;
 }
 
-std::array<SDL_GPUColorTargetInfo, 2> CardPainter::Parts::world_targets() const {
+std::array<SDL_GPUColorTargetInfo, 2> CardPainter::Parts::world_targets(SDL_GPUTexture* onto) const {
     std::array<SDL_GPUColorTargetInfo, 2> targets{};
     SDL_GPUColorTargetInfo& target = targets[0];
     targets[1].texture = moved.get();
@@ -156,10 +196,14 @@ std::array<SDL_GPUColorTargetInfo, 2> CardPainter::Parts::world_targets() const 
         target.texture = light.get();
         target.store_op = SDL_GPU_STOREOP_STORE;
     }
+    if (onto != nullptr) {
+        target.texture = onto;
+        target.load_op = targets[1].load_op = SDL_GPU_LOADOP_LOAD;
+    }
     return targets;
 }
 
-SDL_GPUDepthStencilTargetInfo CardPainter::Parts::world_depth() const {
+SDL_GPUDepthStencilTargetInfo CardPainter::Parts::world_depth(SDL_GPUTexture* onto) const {
     SDL_GPUDepthStencilTargetInfo deep{};
     deep.texture = depth.get();
     deep.clear_depth = 0;
@@ -168,6 +212,9 @@ SDL_GPUDepthStencilTargetInfo CardPainter::Parts::world_depth() const {
     deep.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     deep.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
     deep.cycle = false;
+    if (onto != nullptr) {
+        deep.load_op = SDL_GPU_LOADOP_LOAD;
+    }
     return deep;
 }
 

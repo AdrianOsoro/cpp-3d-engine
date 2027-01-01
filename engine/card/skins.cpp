@@ -4,6 +4,10 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <stdexcept>
+#include <string>
+
+#include "engine/base/log.hpp"
 
 namespace engine {
 
@@ -13,6 +17,10 @@ constexpr std::uint32_t kSkinComp[] =
 #include "skin.comp.inc"
     ;
 constexpr std::uint32_t kAtOnce = 64;  // corners, as skin.comp says
+constexpr std::size_t kMostGroups = 65'535;  // each way, in one call: every card can do that many, and SDL does not tell of more
+// In one buffer: twice as many, and its size in bytes would not fit SDL's 32 bits any more and begin again from 0.
+constexpr std::size_t kMostCorners = std::size_t{1} << 26, kMostBones = kMostCorners;
+static_assert(kMostCorners * sizeof(ShapeCorner) <= 0xffffffffU && kMostBones * sizeof(Placement) <= 0xffffffffU);
 
 }  // namespace
 
@@ -30,6 +38,9 @@ Skins::Skins(SDL_GPUDevice* device) : device_(device) {
 }
 
 Skins::Kept Skins::keep(const Shape& shape) const {
+    if (shape.corners.size() > kMostGroups * kAtOnce) {
+        throw std::invalid_argument("a shape that bends with bones has " + std::to_string(shape.corners.size()) + " corners, and the graphics card can move " + std::to_string(kMostGroups * kAtOnce));
+    }
     Kept kept;
     kept.corners = filled(device_, "skin of a shape", SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ, std::as_bytes(std::span(shape.skin)));
     std::vector<std::pair<Vec3, Vec3>> boxes;
@@ -78,9 +89,19 @@ void Skins::begin(bool before) {
     }
 }
 
-std::uint32_t Skins::add(const Kept& kept, SDL_GPUBuffer* corners, std::uint32_t many, std::span<const Placement> bones, std::size_t things, std::span<const std::uint64_t> who, std::uint32_t kind) {
-    const auto to = static_cast<std::uint32_t>(corners_);
-    jobs_.push_back({corners, kept.corners.get(), static_cast<std::uint32_t>(things), {many, static_cast<std::uint32_t>(bones.size() / things), static_cast<std::uint32_t>(bones_.size()), to}});
+std::optional<std::uint32_t> Skins::add(const Kept& kept, SDL_GPUBuffer* corners, std::uint32_t many, std::span<const Placement> bones, std::size_t things, std::span<const std::uint64_t> who, std::uint32_t kind) {
+    if (things * many > kMostCorners - corners_ || bones.size() > kMostBones - bones_.size()) {
+        if (!told_) {
+            log_warning("card", "no room for the corners of {} more things with bones, {} each: they stand as they were modelled", things, many);
+            told_ = true;
+        }
+        return {};
+    }
+    const auto to = static_cast<std::uint32_t>(corners_), each = static_cast<std::uint32_t>(bones.size() / things);
+    for (std::size_t from = 0; from < things; from += kMostGroups) {
+        const auto before = static_cast<std::uint32_t>(from);
+        jobs_.push_back({corners, kept.corners.get(), static_cast<std::uint32_t>(std::min(things - from, kMostGroups)), {many, each, static_cast<std::uint32_t>(bones_.size()) + before * each, to + before * many}});
+    }
     bones_.insert(bones_.end(), bones.begin(), bones.end());
     for (std::size_t i = 0; i < who.size(); ++i) {
         if (who[i] != 0) {

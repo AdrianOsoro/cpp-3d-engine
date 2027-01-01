@@ -14,7 +14,11 @@
 #include "probes.glsl"
 
 const float kTooRough = 0.55, kStillClear = 0.35;
-float note = 0.0;  // what light_from() leaves for the fourth number of the light, see around.glsl
+// How much of the light that light_from() returned came from around, and how much corners left of that. Whoever changes that light changes this too.
+vec3 from_around = vec3(0.0);
+float in_corners = 1.0;
+// For the fourth number of the light, see around.glsl. `light`: as it reaches the eye, with the air before it.
+float note_beside(vec3 light, vec3 from_eye) { return note_of(light, from_around * through_air(from_eye), in_corners); }
 float sunlit = 0.0;            // how much of the sun arrived there
 vec2 arrived = vec2(1.0, 0.0);  // and of the light from around, see reaches()
 
@@ -64,9 +68,8 @@ vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, f
     const vec3 around = (light_around_on(from_eye, side, normal) * inside + seen * not_found) * arrives.x + frame.cells_glow.rgb * arrives.y * (inside + not_found);
     const vec3 of_around = around * with_light_thrown_back(corners, colour);
     vec3 all = frame.sun_light.rgb * sun + of_around + light_of_lamps(colour, look, normal, from_eye) + shines + found.rgb * mirrored;
-    const float bright_around = dot(of_around, vec3(0.2126, 0.7152, 0.0722));
     all += light_of_shadowed_lamps(colour, look, normal, side, from_eye);  // last: see there
-    note = note_of(bright_around / max(dot(all, vec3(0.2126, 0.7152, 0.0722)), 1e-6), corners);
+    from_around = of_around, in_corners = corners;
     return all;
 }
 
@@ -84,7 +87,8 @@ vec3 lit(vec3 colour, vec2 look, vec3 normal, uint side, vec3 from_eye, float co
     if (apart && far < 200.0) {
         // Each block a little lighter or darker. Not where a pattern makes one surface of them.
         const float chance = float(mix_up(cube_at(from_eye, outward, 1)) & 0xffu) / 255.0;
-        light *= 1.0 + (chance - 0.5) * 0.16 * (1.0 - far / 200.0);
+        const float apart_by = 1.0 + (chance - 0.5) * 0.16 * (1.0 - far / 200.0);
+        light *= apart_by, from_around *= apart_by;
     }
     return hazy(light, from_eye);
 }

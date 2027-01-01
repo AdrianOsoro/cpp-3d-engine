@@ -62,11 +62,8 @@ vec3 varnished(vec3 below, vec3 upright, vec3 side) {
     const vec3 seen = mix(mirrored_here(from_eye, bounced, rough) * arrived.x + frame.cells_glow.rgb * arrived.y, vec3(0.0), found.a) + found.rgb;
     const vec3 sun = frame.sun_light.rgb * back_from_sun(vec3(0.0), vec2(rough, 0.0), upright, to_eye, frame.to_sun.xyz) * sunlit;
     const vec3 left = below * (1.0 - over.y * mirrored);
-    const vec3 light = left + over.y * (seen * mirrored + sun);
-    const vec2 noted = note_from(note);
-    const vec3 bright = vec3(0.2126, 0.7152, 0.0722);
-    note = note_of(noted.x * dot(left, bright) / max(dot(light, bright), 1e-6), noted.y);
-    return light;
+    from_around *= 1.0 - over.y * mirrored;
+    return left + over.y * (seen * mirrored + sun);
 }
 
 vec4 colour_of_shape() {
@@ -85,12 +82,15 @@ vec4 colour_of_shape() {
         const vec3 behind = -upright_side();
         const float leans = dot(frame.to_sun.xyz, behind);
         const vec3 sun = leans > 0.0 ? frame.sun_light.rgb * (leans * sun_arrives(from_eye, -flat_side, behind, true)) : vec3(0.0);
-        light = light * (1.0 - 0.5 * over.x) + over.x * colour * (sun + light_around_on(from_eye, -flat_side, behind) * arrived.x);
+        const vec3 around = over.x * colour * light_around_on(from_eye, -flat_side, behind) * arrived.x;
+        light = light * (1.0 - 0.5 * over.x) + over.x * colour * sun + around;
+        from_around = from_around * (1.0 - 0.5 * over.x) + around;
     }
     if (over.y > 0.0) {
         light = varnished(light, upright_side(), flat_side);
     }
-    return vec4(hazy(light, from_eye), note);
+    light = hazy(light, from_eye);
+    return vec4(light, note_beside(light, from_eye));
 }
 
 // The card mixes: this times a, and what lies behind times 1 - a. What is mirrored must not grow fainter by that, so it is divided by a before.

@@ -44,6 +44,7 @@ public:
     // The same for a picture of depths as the eye sees them. Without what only throws a shadow.
     void draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const;
     bool any_in_view() const;
+    bool any_clear() const { return !panes_.empty(); }  // that draw_clear() would draw
     std::span<const Caster> casters() const { return casters_; }  // of this picture, one for each part of a thing
     std::uint64_t content() const;                                // one number for all that was placed
 

@@ -5,7 +5,6 @@
 
 #include "engine/card/card_eye.hpp"
 #include "engine/card/glow.hpp"
-#include "engine/card/occlusion.hpp"
 #include "engine/card/painter_parts.hpp"
 #include "engine/card/puffs.hpp"
 
@@ -17,13 +16,9 @@ constexpr float kGlow = 0.05F;  // how much of the light goes astray, see glow.h
 
 }  // namespace
 
-void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer, const Camera& camera) {
+void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer, const Camera& camera, SDL_GPUTexture* lit) {
     // Enlarging comes after the light has become screen colours, which is what its methods are made for, and before the letters.
-    SDL_GPUTexture* lit = light.get();
     if (smoother) {
-        if (occlusion && !smoother->rests()) {
-            lit = occlusion->run(buffer, camera, smoother->shift(), lit, depth.get(), nearest);
-        }
         if (!smoother->rests()) {
             puffs->draw_after(buffer, *this, camera.eye, lit);  // after the soft shade, which has nothing to do with smoke
         }
