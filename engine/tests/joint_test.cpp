@@ -9,6 +9,7 @@
 #include "engine/base/jobs.hpp"
 #include "engine/rigid/world/world.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/tests/dice.hpp"
 
 using namespace engine;
 using namespace engine::rigid;
@@ -275,6 +276,84 @@ void test_twist_breaks() {
     }
 }
 
+// Two and three that hang on each other whirl through empty space, and nobody gives them anything: however they turn, they have no more energy than at first.
+// A hinge and a slider once drove themselves, and a ball joint whose bone leaned straight backwards.
+void test_whirling_keeps_energy() {
+    const auto energy = [](const World& world, const std::vector<BodyId>& all) {
+        double sum = 0;
+        for (const BodyId id : all) {
+            sum += static_cast<double>(world.mass(id) * dot(world.velocity(id), world.velocity(id)) + dot(world.angular_momentum(id), world.spin(id))) / 2;
+        }
+        return sum;
+    };
+    for (const JointKind kind : {JointKind::ball, JointKind::hinge, JointKind::slider, JointKind::weld}) {
+        double most = 0;
+        for (int run = 0; run < 40; ++run) {
+            Dice dice{static_cast<std::uint32_t>(run) * 77 + 1};
+            const auto any = [&](float up_to) { return (static_cast<float>(dice.next(2001)) / 1000 - 1) * up_to; };
+            World world({.gravity = {}});
+            std::vector<BodyId> all;
+            const float apart = 0.5f + static_cast<float>(run % 4) * 0.5f;
+            for (int i = 0; i < 2 + run % 2; ++i) {
+                Setup s;
+                s.solid.half = {0.2f, 0.3f, 0.25f}, s.where.at = {i * static_cast<double>(apart), 0, 0};
+                s.velocity = {any(3), any(3), any(3)}, s.spin = {any(5), any(5), any(5)};
+                all.push_back(world.add(s));
+                if (i > 0) {
+                    JointSetup joint{.kind = kind, .a = all[all.size() - 2], .b = all.back(), .at = {(i - 0.5) * static_cast<double>(apart), 0, 0}, .axis = {any(1), 1, any(1)}};
+                    if (kind == JointKind::ball) {
+                        joint.axis = {1, 0, 0}, joint.low = -0.3f, joint.high = 0.2f;
+                    }
+                    world.connect(joint);
+                }
+            }
+            const double first = energy(world, all);
+            for (int i = 0; i < 600; ++i) {
+                world.step(kStep);
+                most = std::max(most, energy(world, all) / first);
+            }
+        }
+        std::println("{} whirling in empty space: {:.3f} times the energy of the beginning at most", kind == JointKind::ball ? "balls" : kind == JointKind::hinge ? "hinges" : kind == JointKind::slider ? "sliders" : "welds", most);
+        CHECK(most < 1.02);
+    }
+}
+
+// A blow counts by what the joint had to pass on, and not by where in a step it falls or how long the steps are. A ball strikes an arm on a wall from eight
+// distances, so that it meets it in each eighth of a step. The force under which the joint just does not break is found by halving.
+void test_blows() {
+    constexpr float kNever = std::numeric_limits<float>::infinity();
+    const auto holds = [](int beat, int eighth, float breaks, float breaks_turning) {
+        World world({.gravity = {}});
+        const BodyId fixed = wall(world, {0, 0, 0}), arm = box(world, {0.8, 0, 0}, {0.4f, 0.05f, 0.05f}, 2000);
+        const JointId joint = world.connect({.kind = JointKind::weld, .a = fixed, .b = arm, .at = {0.4, 0, 0}, .breaks = breaks, .breaks_turning = breaks_turning});
+        Setup s;
+        s.solid = {.shape = Shape::ball, .half = {0.05f, 0, 0}}, s.density = 1000, s.velocity = {0, -12, 0};
+        s.where.at = {0.8, 0.5 + eighth * 12.0 / beat / 8, 0};
+        world.add(s);
+        for (int i = 0; i < beat * 3 / 10 && world.alive(joint); ++i) {
+            world.step(1.0f / static_cast<float>(beat));
+        }
+        return world.alive(joint);
+    };
+    for (const bool turns : {false, true}) {
+        float least = 1e9f, most = 0;
+        for (const int beat : {60, 120, 240}) {
+            float here = 1e9f, at_most = 0;
+            for (int eighth = 0; eighth < (kWatched ? 3 : 8); ++eighth) {
+                float low = 1, high = 1e4f;
+                while (high / low > 1.02f) {
+                    const float middle = std::sqrt(low * high);
+                    (holds(beat, eighth, turns ? kNever : middle, turns ? middle : kNever) ? high : low) = middle;
+                }
+                here = std::min(here, high), at_most = std::max(at_most, high);
+            }
+            std::println("the same blow in each eighth of a step, {} steps a second: the joint has to bear {:.0f} to {:.0f} {}", beat, here, at_most, turns ? "Nm" : "N");
+            least = std::min(least, here), most = std::max(most, at_most);
+        }
+        CHECK(most < 1.5f * least);
+    }
+}
+
 // 200 chains and doors among each other on a floor: the same on any number of threads, and in the end asleep.
 void test_threads() {
     std::vector<Place> first;
@@ -335,6 +414,8 @@ int main() {
     test_limits();
     test_load();
     test_twist_breaks();
+    test_whirling_keeps_energy();
+    test_blows();
     test_threads();
     test_refused();
 }

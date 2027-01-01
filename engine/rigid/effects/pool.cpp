@@ -139,9 +139,6 @@ void Pool::act_on(World& world, const Standing& body, float seconds) {
     if (changed_) {
         world.wake(body.body);
     }
-    if (world.asleep(body.body)) {
-        return;
-    }
     const float share = std::min(part.volume / volume(body.solid), 1.0f), water = setup_.density * part.volume;
     // The lift changes while the body rises and falls: by `stiff` newtons for each metre, as long as the surface cuts it. What floats high, such as a
     // sheet of foam, falls farther in one step than it lies deep, and would never come to rest. So the lift is taken where the body will be at
@@ -172,7 +169,9 @@ void Pool::act_on(World& world, const Standing& body, float seconds) {
     const float more = whole / mass;  // the water dragged along makes it slower to turn as well
     const Vec3 brake = turned(body.where.turn, Vec3{held(w.x, l.x * more, sides.round.x), held(w.y, l.y * more, sides.round.y), held(w.z, l.z * more, sides.round.z)}) * -1 - world.angular_momentum(body.body) * (new_water / (mass * seconds));
     world.carry_awake(body.body, lift + drag + slap, cross(part.middle, lift + drag + slap) + brake, along);
-    wet_.push_back({body.body, share, past});
+    if (!world.asleep(body.body)) {
+        wet_.push_back({body.body, share, past});
+    }
 }
 
 void Pool::act(World& world, float seconds) {

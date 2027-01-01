@@ -17,6 +17,8 @@ constexpr float kSink = 0.0025f;       // metres that bodies may lie in each oth
 constexpr float kPushOut = 3.0f;       // metres a second, at most, with which bodies leave each other
 constexpr float kBounceFrom = 1.0f;    // slower than that nothing bounces, or it would never lie still
 constexpr int kMostGoes = 16;          // in which a fast body turns in one part of a step: with four parts, 3016 radians a second
+constexpr float kLighter = 1.0f / 8;   // by more than that the turning of a body does not change how hard it is to push at a point
+constexpr int kMostGoesJoined = 2;     // the same with joints, 754 radians a second with eight parts: they are solved once in a part, and what turns farther meanwhile drives them
 constexpr std::uint32_t kEnough = 64;  // bodies and contacts that are worth asking a thread for
 
 }  // namespace
@@ -136,6 +138,8 @@ void World::find_arms(Contact& c) const {
 
 void World::begin(Contact& c, float part) {
     find_arms(c);
+    // It begins with the force of the step before, and how long a part is may have changed: by another step, or since something with joints has come to it.
+    const float longer = c.part > 0 && c.part != part ? part / c.part : 1;
     c.part = part;
     const Body &a = bodies_[c.a], &b = bodies_[c.b];
     const auto gives = [&](const Contact::Point& p, Vec3 way) {
@@ -145,10 +149,15 @@ void World::begin(Contact& c, float part) {
     const Vec3 side = unit(std::abs(c.away.x) < 0.6f ? cross(c.away, {1, 0, 0}) : cross(c.away, {0, 1, 0})), other = cross(c.away, side);
     for (int i = 0; i < c.count; ++i) {
         Contact::Point& p = c.point[static_cast<std::size_t>(i)];
+        const float was = p.per_push;
         p.per_push = 1 / gives(p, c.away);
+        if (p.per_push < was * kLighter) {  // what lay on one of them has gone, see find_loads(): with the push that held that up it would be shot away
+            p.push *= p.per_push / was, p.rub = p.rub * (p.per_push / was);
+        }
         p.per_rub = 1 / std::max(gives(p, side), gives(p, other));  // the heavier way for both: a little slower, never too much
         p.rest = p.gap - dot(p.on_b - p.on_a, c.away);
         p.coming = dot(b.velocity + cross(b.spin, p.on_b) - a.velocity - cross(a.spin, p.on_a), c.away);
+        p.push *= longer, p.rub = p.rub * longer;
         p.most_push = 0, p.given = {};
     }
 }
@@ -250,8 +259,9 @@ void World::turn_on(Body& b, float part) {
     // Not more than an eighth of a round at once, or the formula turns it less far than its spin says: what is faster is turned in several goes. They
     // have an end, and only what would need more is slowed.
     const float most = std::numbers::pi_v<float> / 4 / part;
-    if (const float fast = length(b.spin); fast > most * kMostGoes) {
-        b.spin = b.spin * (most * kMostGoes / fast);
+    const float limit = most * static_cast<float>(b.family == UINT32_MAX ? kMostGoes : kMostGoesJoined);
+    if (const float fast = length(b.spin); fast > limit) {
+        b.spin = b.spin * (limit / fast);
         b.slowed = true;
     }
     // The middle of the way is guessed with the spin at its beginning, and where it turns far also with the one that this gives. Without that a plank with
@@ -374,9 +384,11 @@ void World::bounce(Contact& c) {
         Body &a = bodies_[c.a], &b = bodies_[c.b];
         const Vec3 ra = p.arm_a, rb = p.arm_b;
         const float speed = dot(b.velocity + cross(b.spin, rb) - a.velocity - cross(a.spin, ra), c.away);
-        const float now = std::max(0.0f, p.push - p.per_push * (speed + c.bounce * p.coming)), by = now - p.push;
-        p.push = now;
-        const Vec3 push = c.away * by;
+        // Of several that meet at once each changes the speed of the others, and what makes up for that came from nowhere. So no point throws back with more
+        // than its share of what it took to stop them (Poisson's law): for two that meet alone that is the same.
+        const float stops = p.per_push * std::max(0.0f, -speed), most = stops + c.bounce * (std::max(0.0f, dot(p.given, c.away)) + stops);
+        const float by = std::min(std::max(0.0f, p.push - p.per_push * (speed + c.bounce * p.coming)) - p.push, most);
+        const Vec3 push = c.away * by;  // not kept for the next step, which would begin with a blow: what bounces has gone by then
         p.given = p.given + push;
         change(a, push * -1, cross(ra, push) * -1);
         change(b, push, cross(rb, push));
@@ -400,7 +412,7 @@ void World::solve_batch(const Batch& batch, float seconds) {
     };
     const Going softly = going(part, true), firmly = going(part, false);
     each([&](Contact& c) { begin(c, part); });
-    each_joint([&](Joint& j) { get_ready(j); });
+    each_joint([&](Joint& j) { last_for(j, part), get_ready(j); });
     for (int i = 0; i < parts; ++i) {
         for (const std::uint32_t k : bodies) {
             Body& b = bodies_[k];
@@ -422,6 +434,7 @@ void World::solve_batch(const Batch& batch, float seconds) {
         each_joint([&](Joint& j) {
             get_ready(j);  // the bodies have just turned, and will not again until the next time round
             solve_joint(j, firmly);
+            add_up(j, part);
         });
         each([&](Contact& c) {
             find_arms(c);      // for the same reason
@@ -455,9 +468,11 @@ void World::step(float seconds, Jobs* jobs) {
         }
     }
     find_islands();
+    find_loads();
     take_up();
     share_out(jobs, batches_.size(), 1, [&](std::size_t k) { solve_batch(batches_[k], seconds); });
     put_down();
+    wake_struck();
     break_joints(seconds);
     slowed_ = 0;
     for (const std::uint32_t i : moving_) {
