@@ -18,6 +18,7 @@ constexpr float kPushOut = 3.0f;       // metres a second, at most, with which b
 constexpr float kBounceFrom = 1.0f;    // slower than that nothing bounces, or it would never lie still
 constexpr int kMostGoes = 16;          // in which a fast body turns in one part of a step: with four parts, 3016 radians a second
 constexpr float kLighter = 1.0f / 8;   // by more than that the turning of a body does not change how hard it is to push at a point
+constexpr int kMostGoesJoined = 2;     // the same with joints, 754 radians a second with eight parts: they are solved once in a part, and what turns farther meanwhile drives them
 constexpr std::uint32_t kEnough = 64;  // bodies and contacts that are worth asking a thread for
 
 }  // namespace
@@ -258,8 +259,9 @@ void World::turn_on(Body& b, float part) {
     // Not more than an eighth of a round at once, or the formula turns it less far than its spin says: what is faster is turned in several goes. They
     // have an end, and only what would need more is slowed.
     const float most = std::numbers::pi_v<float> / 4 / part;
-    if (const float fast = length(b.spin); fast > most * kMostGoes) {
-        b.spin = b.spin * (most * kMostGoes / fast);
+    const float limit = most * static_cast<float>(b.family == UINT32_MAX ? kMostGoes : kMostGoesJoined);
+    if (const float fast = length(b.spin); fast > limit) {
+        b.spin = b.spin * (limit / fast);
         b.slowed = true;
     }
     // The middle of the way is guessed with the spin at its beginning, and where it turns far also with the one that this gives. Without that a plank with

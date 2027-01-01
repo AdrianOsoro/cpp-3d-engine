@@ -183,7 +183,8 @@ public:
     const Rules& rules() const { return rules_; }
     std::size_t bodies() const { return alive_; }
     std::size_t awake() const { return awake_.size(); }
-    // How many bodies the last step had to slow, since they turned faster than it can follow: two whole rounds in each part of a step.
+    // How many bodies the last step had to slow, since they turned faster than it can follow: two whole rounds in each part of a
+    // step, and a quarter of one for what has joints.
     std::size_t slowed() const { return slowed_; }
 
     struct Contact {
