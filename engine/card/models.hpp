@@ -17,7 +17,7 @@
 
 namespace engine {
 
-class Models {
+class Models {  // all that are kept, and the programs that draw them
 public:
     struct Programs {
         CardPipeline solid, clear;
@@ -25,11 +25,30 @@ public:
     };
     // Its pipelines are made at once, so that no frame has to wait for them. `over_time`: see make_scene_pipeline().
     static Programs programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time);
-    Models(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), programs_(programs(device, samples, false)), old_(device) {}
+    Models(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), programs_(programs(device, samples, false)) {}
     void change(Programs& programs) { std::swap(programs_, programs); }
 
     ModelHandle keep(const BoxModel& model);
     void forget(ModelHandle model);
+    struct Kept {
+        CardBuffer buffer;  // see model.vert
+        std::uint32_t boxes = 0, parts = 0, colours = 0, variants = 0;
+        bool any_clear = false;
+        std::vector<Caster> around;  // each part, as the model has it
+    };
+    const Kept* find(ModelHandle model) const { return kept_.find(model); }
+    const Programs& programs() const { return programs_; }
+
+private:
+    SDL_GPUDevice* device_;
+    Programs programs_;
+    Handles<ModelHandle, Kept> kept_;
+};
+
+class ModelsInView {  // those that are placed in one view
+public:
+    ModelsInView(SDL_GPUDevice* device, const Models& all) : device_(device), all_(all), old_(device) {}
+
     void place(std::span<const ModelGroup> groups);  // the spans in them must stay until send()
 
     // For each picture, in this order. The world's FrameUniform is the first uniform of both stages, and what light.glsl reads is bound.
@@ -55,14 +74,8 @@ public:
     std::size_t calls() const { return calls_; }
 
 private:
-    struct Kept {
-        CardBuffer buffer;  // see model.vert
-        std::uint32_t boxes = 0, parts = 0, colours = 0, variants = 0;
-        bool any_clear = false;
-        std::vector<Caster> around;  // each part, as the model has it
-    };
     struct Shown {  // a group of this picture
-        const Kept* model;
+        const Models::Kept* model;
         std::uint32_t first_placement, first_thing, things;
         bool only_shadow;
         bool moves;  // they say who they are, and somebody wants to know
@@ -75,8 +88,7 @@ private:
     std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, std::uint32_t first, std::uint32_t count, bool clear, Vec3 shift = {}) const;
 
     SDL_GPUDevice* device_;
-    Programs programs_;
-    Handles<ModelHandle, Kept> kept_;
+    const Models& all_;
     std::vector<ModelGroup> groups_;
     std::vector<Shown> shown_;
     std::vector<Pane> panes_;

@@ -87,9 +87,9 @@ ModelHandle Models::keep(const BoxModel& model) {
 // The card may still be drawing with it: SDL keeps its memory until the last picture that uses it is finished.
 void Models::forget(ModelHandle model) { ENGINE_SHOULD(kept_.remove(model)); }
 
-void Models::place(std::span<const ModelGroup> groups) { groups_.assign(groups.begin(), groups.end()); }
+void ModelsInView::place(std::span<const ModelGroup> groups) { groups_.assign(groups.begin(), groups.end()); }
 
-std::uint64_t Models::content() const {
+std::uint64_t ModelsInView::content() const {
     std::uint64_t sum = groups_.size();
     for (const ModelGroup& group : groups_) {
         sum = mixed(mixed(sum, static_cast<std::uint32_t>(group.model)), group.only_shadow ? 1 : 0);
@@ -98,7 +98,7 @@ std::uint64_t Models::content() const {
     return sum;
 }
 
-void Models::send(SDL_GPUCommandBuffer* buffer, bool before) {
+void ModelsInView::send(SDL_GPUCommandBuffer* buffer, bool before) {
     old_.begin(before);
     shown_.clear();
     panes_.clear();
@@ -106,11 +106,11 @@ void Models::send(SDL_GPUCommandBuffer* buffer, bool before) {
     triangles_ = calls_ = 0;
     std::size_t placements = 0, things = 0;
     for (const ModelGroup& group : groups_) {
-        const Kept* const model = kept_.find(group.model);
+        const Models::Kept* const model = all_.find(group.model);
         if (model == nullptr || group.placements.size() != group.variants.size() * model->parts || (!group.who.empty() && group.who.size() != group.variants.size())) {
             throw std::invalid_argument("a group of models does not fit its model");
         }
-        shown_.push_back({model, static_cast<std::uint32_t>(placements), static_cast<std::uint32_t>(things), static_cast<std::uint32_t>(group.variants.size()), group.only_shadow, programs_.moving && !group.who.empty()});
+        shown_.push_back({model, static_cast<std::uint32_t>(placements), static_cast<std::uint32_t>(things), static_cast<std::uint32_t>(group.variants.size()), group.only_shadow, all_.programs().moving && !group.who.empty()});
         placements += group.placements.size();
         things += group.variants.size();
     }
@@ -159,7 +159,7 @@ void Models::send(SDL_GPUCommandBuffer* buffer, bool before) {
         }
     }
     std::ranges::stable_sort(panes_, std::ranges::greater{}, &Pane::distance);
-    if (programs_.moving) {
+    if (all_.programs().moving) {
         for (const ModelGroup& group : groups_) {
             const std::size_t parts = group.variants.empty() ? 0 : group.placements.size() / group.variants.size();
             for (std::size_t i = 0; i < group.variants.size(); ++i) {
@@ -175,8 +175,8 @@ void Models::send(SDL_GPUCommandBuffer* buffer, bool before) {
     SDL_UploadToGPUBuffer(pass.get(), &from_variants, &to_variants, true);
 }
 
-std::size_t Models::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, std::uint32_t first, std::uint32_t count, bool clear, Vec3 shift) const {
-    const Kept& model = *shown.model;
+std::size_t ModelsInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, std::uint32_t first, std::uint32_t count, bool clear, Vec3 shift) const {
+    const Models::Kept& model = *shown.model;
     if (model.boxes == 0 || count == 0) {
         return 0;
     }
@@ -188,12 +188,12 @@ std::size_t Models::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, 
     return std::size_t{model.boxes} * (kCornersOfBox / 3) * count;
 }
 
-void Models::draw_solid(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
+void ModelsInView::draw_solid(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
     if (shown_.empty()) {
         return;
     }
     const NamedWork work(buffer, "models");
-    SDL_BindGPUGraphicsPipeline(pass, programs_.solid.get());
+    SDL_BindGPUGraphicsPipeline(pass, all_.programs().solid.get());
     for (const Shown& shown : shown_) {
         if (!shown.only_shadow && !shown.moves) {
             triangles_ += draw(buffer, pass, shown, 0, shown.things, false);
@@ -202,13 +202,13 @@ void Models::draw_solid(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
     }
 }
 
-void Models::draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
+void ModelsInView::draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
     const auto wanted = [](const Shown& shown) { return shown.moves && !shown.only_shadow; };
     if (std::ranges::none_of(shown_, wanted)) {
         return;
     }
     const NamedWork work(buffer, "models that move");
-    SDL_BindGPUGraphicsPipeline(pass, programs_.moving.get());
+    SDL_BindGPUGraphicsPipeline(pass, all_.programs().moving.get());
     for (const Shown& shown : shown_) {
         if (wanted(shown)) {
             triangles_ += draw(buffer, pass, shown, 0, shown.things, false);
@@ -217,19 +217,19 @@ void Models::draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) 
     }
 }
 
-void Models::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
+void ModelsInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
     if (panes_.empty()) {
         return;
     }
     const NamedWork work(buffer, "models of glass");
-    SDL_BindGPUGraphicsPipeline(pass, programs_.clear.get());
+    SDL_BindGPUGraphicsPipeline(pass, all_.programs().clear.get());
     for (const Pane& pane : panes_) {
         triangles_ += draw(buffer, pass, shown_[pane.shown], pane.thing, 1, true);
         ++calls_;
     }
 }
 
-std::size_t Models::draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const {
+std::size_t ModelsInView::draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const {
     std::size_t triangles = 0;
     for (const Shown& shown : shown_) {
         triangles += draw(buffer, pass, shown, 0, shown.things, false, shift);
@@ -237,7 +237,7 @@ std::size_t Models::draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass
     return triangles;
 }
 
-void Models::draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const {
+void ModelsInView::draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const {
     for (const Shown& shown : shown_) {
         if (!shown.only_shadow) {
             draw(buffer, pass, shown, 0, shown.things, false);
@@ -245,7 +245,7 @@ void Models::draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) 
     }
 }
 
-bool Models::any_in_view() const {
+bool ModelsInView::any_in_view() const {
     return std::ranges::any_of(shown_, [](const Shown& shown) { return !shown.only_shadow; });
 }
 

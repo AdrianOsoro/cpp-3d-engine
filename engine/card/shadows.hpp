@@ -15,9 +15,9 @@
 
 namespace engine {
 
-class Shadows {
+class Shadows {  // of one view: where the maps lie depends on its eye
 public:
-    explicit Shadows(SDL_GPUDevice* device);  // makes its pipelines at once, so that no frame has to wait for them
+    explicit Shadows(SDL_GPUDevice* device);
 
     void use(ShadowQuality quality);  // if the card refuses, all stays as it was
     ShadowQuality quality() const { return quality_; }
@@ -35,7 +35,7 @@ public:
     //
     // Usually draw() draws one portion of one map, on a sheet that nobody looks at yet. With the last portion the map moves there, and its
     // old sheet is free for the next one. Only a map that no longer reaches far enough is drawn whole and at once.
-    void draw(SDL_GPUCommandBuffer* buffer, CardPainter::Parts& parts, Place eye);
+    void draw(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, CardPainter::ViewState& view, Place eye);
     void tell_where(SDL_GPUCommandBuffer* buffer, Place eye) const;                 // to the programs that light the land
     void bind(SDL_GPURenderPass* pass) const;                                       // as their second and third picture
     void tell_corners_where(SDL_GPUCommandBuffer* buffer, Place eye) const;         // to a program that asks at corners only: SHADOWS_FOR_CORNERS
@@ -82,28 +82,27 @@ private:
     std::uint64_t find_casters(const CardPainter::Parts& parts, const SunTurn& turn);  // into found_. See Shown::casters
     // Lists what is to be drawn, from `next` on up to about so many triangles, and returns where it stopped.
     std::size_t list(const CardPainter::Parts& parts, const SunTurn& turn, std::span<const DrawItem> casters, std::size_t next, std::size_t triangles);
-    void draw_moving(const CardPainter::Parts& parts, Place eye);
+    void draw_moving(const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye);
     bool draw_portion(const CardPainter::Parts& parts, Place eye);  // of the map that is being made, if any. Whether it is ready now
     // One mesh into sorted_: its faces to these sides. How many triangles.
     std::size_t sort_in(const CardPainter::Parts& parts, const DrawItem& item, Place middle, unsigned sides, bool holes);
     void list_sorted(std::size_t blocks);  // from there into runs_
     void draw_runs(SDL_GPURenderPass* pass, const CardPainter::Parts& parts, std::size_t from, std::size_t to, bool of_lamp) const;
     CardTexture make_moving_maps(const SunRules& moving_rules, bool for_lamps) const;
-    void list_lamps(const CardPainter::Parts& parts, Place eye);
-    std::size_t draw_lamp(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, std::size_t sheet, Place eye) const;  // returns as draw_map does
+    void list_lamps(const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye);
+    std::size_t draw_lamp(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const CardPainter::ViewState& view, std::size_t sheet, Place eye) const;  // returns as draw_map does
     void send_lists(SDL_GPUCommandBuffer* buffer);
-    std::size_t draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const Job& job, Place eye) const;  // returns how many triangles of models and shapes
+    std::size_t draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const CardPainter::ViewState& view, const Job& job, Place eye) const;  // returns how many triangles of models and shapes
 
     SDL_GPUDevice* device_;
     ShadowQuality quality_ = ShadowQuality::off;
     SunRules rules_, moving_rules_;
     State now_, coming_;  // the maps as they are, and as they will be with the picture that is being made
     bool open_ = false;   // a picture was begun and not handed in
-    ShadowPrograms of_sun_, of_lamps_;
     CardSampler sampler_;
     CardTexture maps_, moving_maps_;
 
-    std::uint64_t staying_ = 0;  // see Shapes::staying()
+    std::uint64_t staying_ = 0;  // see ShapesInView::staying()
     std::vector<DrawItem> casters_, coarser_, making_from_, moving_;
     struct Moving {  // a map of what moves, for this picture
         Place middle;

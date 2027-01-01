@@ -15,15 +15,20 @@
 
 namespace engine {
 
-class Skins {
+struct SkinProgram {
+    explicit SkinProgram(SDL_GPUDevice* device);
+    CardComputer bends;
+};
+
+class Skins {  // of one view
 public:
     struct Kept {  // beside the corners of a shape: how they follow the bones
         CardBuffer corners;
         std::vector<Caster> around;  // for each bone the ball round all corners that follow it, as they were modelled
     };
-    explicit Skins(SDL_GPUDevice* device);
+    explicit Skins(SDL_GPUDevice* device) : device_(device) {}
 
-    Kept keep(const Shape& shape) const;  // throws std::invalid_argument if the shape has more corners than can be moved
+    static Kept keep(SDL_GPUDevice* device, const Shape& shape);  // throws std::invalid_argument if the shape has more corners than can be moved
     // The ball round a thing whose bones are so.
     static Caster around(const Kept& kept, std::span<const Placement> bones);
 
@@ -32,7 +37,7 @@ public:
     // Things of one shape. `bones`: those of the first, then those of the next; what moves each from how it was modelled. `who`: each thing's number, or
     // nothing. Returns where the corners of the first will begin; those of the next follow. Nothing if there is no room for them any more: the log tells it once.
     std::optional<std::uint32_t> add(const Kept& kept, SDL_GPUBuffer* corners, std::uint32_t many, std::span<const Placement> bones, std::size_t things, std::span<const std::uint64_t> who, std::uint32_t kind);
-    void send(SDL_GPUCommandBuffer* buffer);
+    void send(SDL_GPUCommandBuffer* buffer, const SkinProgram& program);
     void handed_in();
 
     SDL_GPUBuffer* now() const { return bent_[at_].get(); }  // ShapeCorners
@@ -52,7 +57,6 @@ private:
         auto key() const { return std::pair(who, kind); }
     };
     SDL_GPUDevice* device_;
-    CardComputer program_;
     std::vector<Job> jobs_;
     std::vector<Placement> bones_;
     bool told_ = false;                     // that there is no room

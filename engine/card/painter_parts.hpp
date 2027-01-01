@@ -1,10 +1,11 @@
-// The inside of CardPainter, shared by the .cpp files of this folder.
+// The inside of CardPainter, shared by the .cpp files of this folder: what all views have in common. What belongs to one of them is in view_state.hpp.
 #pragma once
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
@@ -13,14 +14,10 @@
 #include "engine/base/room.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/card_watch.hpp"
-#include "engine/card/enlarger.hpp"
-#include "engine/card/lamps.hpp"
 #include "engine/card/lit_cells.hpp"
 #include "engine/card/probes.hpp"
 #include "engine/card/named.hpp"
-#include "engine/card/overlay.hpp"
 #include "engine/card/parts.hpp"
-#include "engine/card/time_smoother.hpp"
 #include "engine/view/daylight.hpp"
 #include "engine/view/model.hpp"
 
@@ -90,12 +87,17 @@ void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipe
 // mesh_store.cpp: a new buffer with this content, for what seldom changes
 CardBuffer filled(SDL_GPUDevice* device, const char* name, SDL_GPUBufferUsageFlags usage, std::span<const std::byte> bytes);
 
-class CardEye;  // card_eye.hpp
-class Glow;     // glow.hpp
-class Models;   // models.hpp
-class Occlusion;  // occlusion.hpp
-class Puffs;    // puffs.hpp
-class Shapes;   // shapes.hpp
+// What the passes need besides the state of a view. Each is said beside its pass.
+struct EyeProgram;         // card_eye.hpp
+struct GlowPrograms;       // glow.hpp
+struct OcclusionPrograms;  // occlusion.hpp
+struct PuffPrograms;       // puffs.hpp
+struct SmoothPrograms;     // time_smoother.hpp
+struct AllShadowPrograms;  // shadow_programs.hpp
+class Models;              // models.hpp
+class Shapes;              // shapes.hpp
+class Surroundings;        // surroundings.hpp
+class Waters;              // water.hpp
 
 struct Caster {  // a ball round something that may throw a shadow, from the eye
     Vec3 middle;
@@ -103,9 +105,6 @@ struct Caster {  // a ball round something that may throw a shadow, from the eye
     bool stays = false;  // see ShapeGroup::stays: its shadow lies in the maps of the land
 };
 float largest(const Placement& at);  // by how much it makes things larger, the way in which it does so most
-class Shadows;  // shadows.hpp
-class Surroundings;  // surroundings.hpp
-class Waters;   // water.hpp
 
 struct CardPainter::Parts {
     using Command = SDL_GPUIndexedIndirectDrawCommand;
@@ -157,7 +156,8 @@ struct CardPainter::Parts {
     };
     void make_pipelines();
     WorldPrograms world_programs(SDL_GPUSampleCount with, bool over_time) const;
-    void resize(int wide, int high);
+    std::unique_ptr<ViewState> new_view(int wide, int high);
+    void resize(ViewState& view, int wide, int high);
 
     // mesh_store.cpp
     void find_room(Kept& mesh, std::uint32_t count);
@@ -170,72 +170,68 @@ struct CardPainter::Parts {
     void use_daylight(const Daylight& now);
     void begin_clouds(bool wanted);
     void go_on_with_clouds();
-    void step_clouds();
+    void step_clouds(const ViewState& view);  // once for each frame
     void make_clouds(bool wanted, Clouds when);
 
     // draw_lists.cpp
-    void list_commands(const Camera& camera, std::span<const DrawItem> items);
-    void find_old_place(const DrawItem& item, const Camera& camera);  // to old_places
-    void send_lists(SDL_GPUCommandBuffer* buffer);
-    std::uint64_t content_of(const Camera& camera) const;  // one number for all that the scene shows in this picture
+    void list_commands(ViewState& view, const Camera& camera, std::span<const DrawItem> items);
+    void find_old_place(ViewState& view, const DrawItem& item, const Camera& camera);  // to old_places
+    void send_lists(ViewState& view, SDL_GPUCommandBuffer* buffer);
+    std::uint64_t content_of(const ViewState& view, const Camera& camera) const;  // one number for all that the scene shows in this picture
 
     // draw_world.cpp
     struct Frames;
     struct WorldPass;
-    SDL_GPUTexture* draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera);  // returns its light
-    FrameUniform frame_of(const Camera& camera) const;  // without what the picture before has to do with it
-    Frames frames_of(const Camera& camera);
-    void take_surroundings(SDL_GPUCommandBuffer* buffer, const Camera& camera);
+    SDL_GPUTexture* draw_world(ViewState& view, SDL_GPUCommandBuffer* buffer, const Camera& camera, bool new_frame);  // returns its light
+    FrameUniform frame_of(const ViewState& view, const Camera& camera) const;  // without what the picture before has to do with it
+    Frames frames_of(ViewState& view, const Camera& camera);
+    void take_surroundings(ViewState& view, SDL_GPUCommandBuffer* buffer, const Camera& camera, bool new_frame);
     // `onto`: nothing, and the picture begins; or the light it has so far, and it goes on.
-    std::array<SDL_GPUColorTargetInfo, 2> world_targets(SDL_GPUTexture* onto) const;
-    SDL_GPUDepthStencilTargetInfo world_depth(SDL_GPUTexture* onto) const;
-    void bind_world(SDL_GPURenderPass* pass) const;  // all that the land reads
+    std::array<SDL_GPUColorTargetInfo, 2> world_targets(const ViewState& view, SDL_GPUTexture* onto) const;
+    SDL_GPUDepthStencilTargetInfo world_depth(const ViewState& view, SDL_GPUTexture* onto) const;
+    void bind_world(const ViewState& view, SDL_GPURenderPass* pass) const;  // all that the land reads
     void bind_corners(SDL_GPURenderPass* pass) const;
-    void bind_light(SDL_GPURenderPass* pass) const;
-    bool can_mirror() const;     // there is a picture before this one, with its depths
-    void bind_mirror(SDL_GPURenderPass* pass, std::uint32_t slot) const;  // see mirror.glsl
+    void bind_light(const ViewState& view, SDL_GPURenderPass* pass) const;
+    bool can_mirror(const ViewState& view) const;  // there is a picture before this one, with its depths
+    void bind_mirror(const ViewState& view, SDL_GPURenderPass* pass, std::uint32_t slot) const;  // see mirror.glsl
     void bind_mirrored_clouds(SDL_GPURenderPass* pass, std::uint32_t slot) const;
     void bind_patterns(SDL_GPURenderPass* pass) const;
-    void run_commands(WorldPass& to, std::uint32_t block, std::size_t count);
-    void draw_land(WorldPass& to);
-    void draw_models_and_shapes(WorldPass& to, const Camera& camera);
-    void draw_things(WorldPass& to);
+    void run_commands(ViewState& view, WorldPass& to, std::uint32_t block, std::size_t count);
+    void draw_land(ViewState& view, WorldPass& to);
+    void draw_models_and_shapes(ViewState& view, WorldPass& to, const Camera& camera);
+    void draw_things(ViewState& view, WorldPass& to);
     void draw_sky(const WorldPass& to, const Frames& frames) const;
-    void draw_glass(WorldPass& to, Frames& frames);
-    bool any_after_solid() const;
-    void draw_after_solid(WorldPass& to, Frames& frames, const Camera& camera);  // water, lines and glass
+    void draw_glass(ViewState& view, WorldPass& to, Frames& frames);
+    bool any_after_solid(const ViewState& view) const;
+    void draw_after_solid(ViewState& view, WorldPass& to, Frames& frames, const Camera& camera);  // water, lines and glass
 
     // debug_lines.cpp
-    void draw_outline(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Camera& camera);
-    void fill_debug(const Camera& camera);             // debug_list to line_ends
-    void send_debug(SDL_GPUCommandBuffer* buffer);     // line_ends to the card
-    void draw_debug(SDL_GPURenderPass* pass);          // and onto the picture
+    void draw_outline(const ViewState& view, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Camera& camera);
+    void fill_debug(ViewState& view, const Camera& camera);          // debug_list to line_ends
+    void send_debug(ViewState& view, SDL_GPUCommandBuffer* buffer);  // line_ends to the card
+    void draw_debug(const ViewState& view, SDL_GPURenderPass* pass);  // and onto the picture
 
     // finish_picture.cpp
-    void finish_picture(SDL_GPUCommandBuffer* buffer, const Camera& camera, SDL_GPUTexture* lit);
-    void send_flat(SDL_GPUCommandBuffer* buffer);
-    void draw_flat(SDL_GPUCommandBuffer* buffer, const SDL_GPUColorTargetInfo& target);
+    void finish_picture(ViewState& view, SDL_GPUCommandBuffer* buffer, const Camera& camera, SDL_GPUTexture* lit);
+    void send_flat(ViewState& view, SDL_GPUCommandBuffer* buffer);
+    void draw_flat(const ViewState& view, SDL_GPUCommandBuffer* buffer, const SDL_GPUColorTargetInfo& target);
 
     SDL_GPUDevice* device;
     CardWatch watch;
     SDL_GPUSampleCount wanted_samples = SDL_GPU_SAMPLECOUNT_1, samples = SDL_GPU_SAMPLECOUNT_1;  // the second is 1 while edges are smoothed over time
-    std::unique_ptr<TimeSmoother> smoother;                                                       // only then
-    std::uint64_t changes = 0;  // of what the lists of a picture do not tell: new meshes, other colours, another sun
-    int width = 0, height = 0;
-    PictureSize scene;  // smaller than the picture, or the same
-    double share = 1;
+    bool smooths = false;       // whether they are. For all views: the programs are made for it
+    std::uint64_t changes = 0;  // of what the lists of a picture do not tell: new meshes, other colours, another sun. See ViewState::changes too
+    // What moves on with time and belongs to all views, as the clouds that fade in and the sides of the surroundings, does so once for each frame. A frame
+    // ends when a view is drawn that has had its picture in it. So with one view every picture is a frame, and nobody has to say where one begins.
+    std::uint64_t frame_number = 0;
+    bool begin_picture(ViewState& view);  // whether a frame begins with it
     bool film = true;  // see draw_film()
     bool tight_curves = true;  // see calm_curves()
-    std::array<float, 2> shift{};  // of the scene, in its pixels: to the right and down
-    Enlarge how = Enlarge::fsr1;
-    std::unique_ptr<Enlarger> enlarger;  // made when first needed, and used only while there is a `small` picture
-    Enlarge made_for = Enlarge::fsr1;
 
     WorldPrograms programs;
     CardPipeline finish, finish_small, flat_boxes;
     CardSampler nearest, mixing, mixing_sizes;  // the first takes one texel, the others mix four, up to the edge; the last also mixes two sizes of a picture
     Daylight day;
-    Overlay* overlay = nullptr;
     CardTexture sky_table, cloud_map;
     CardTexture mirrored_clouds;  // a small copy of the map, in ever smaller sizes, for what mirrors them
     bool cloudy = false;  // wanted, that is
@@ -246,63 +242,39 @@ struct CardPainter::Parts {
     };
     std::unique_ptr<CloudWork> cloud_work;
     float cloud_share = 1;  // how much of them is to be seen, while they fade in
-    std::unique_ptr<Glow> glow;
-    std::unique_ptr<CardEye> eye;
-    std::unique_ptr<Occlusion> occlusion;  // only if wanted
-    bool glows = false;  // wanted, that is; without its pictures there is none
-    std::unique_ptr<Shadows> shadows;
+    std::unique_ptr<GlowPrograms> glow_programs;
+    std::unique_ptr<EyeProgram> eye_program;  // this one and the next two are made when somebody first wants them
+    std::unique_ptr<OcclusionPrograms> occlusion_programs;
+    std::unique_ptr<SmoothPrograms> smooth_programs;
+    std::unique_ptr<AllShadowPrograms> shadow_programs;
+    std::unique_ptr<PuffPrograms> puff_programs;
     std::unique_ptr<Waters> waters;
     std::unique_ptr<Models> models;
     std::unique_ptr<Shapes> shapes;
     std::unique_ptr<Surroundings> surroundings;
     TextureHandle patterns{}, pattern_reliefs{};  // see Painter::use_patterns()
-    std::unique_ptr<Lamps> lamps;
-    std::unique_ptr<Puffs> puffs;
     std::unique_ptr<CardLitCells> lit_cells;
     std::unique_ptr<CardProbes> probes;
-    bool mirrors = false;        // wanted
-    std::size_t mirrored = 0;    // pictures
-    CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
-    CardTexture moved;                                // see moved.glsl. Only for smoothing over time
-    bool drawn = false;
 
     Handles<MeshHandle, Kept> kept;
     std::vector<Block> blocks;
+    std::size_t mesh_bytes = 0, reserved_bytes = 0;  // see CardNumbers
 
     CardTransfer staging;
     std::byte* staged = nullptr;  // while it is open for writing
     std::uint32_t staged_bytes = 0;
     std::vector<Copy> copies;
 
-    CardBuffer materials, indices, places, commands, thens;
+    CardBuffer materials, indices;
     std::uint32_t index_rectangles = 0;
-    std::size_t place_room = 0, command_room = 0, then_room = 0;
-    CardTransfer lists;  // places, commands and thens on their way
-    std::uint32_t lists_room = 0;
 
-    std::vector<FlatBox> flat;
-    bool flat_changed = false;
-    CardBuffer flat_buffer;
-    std::size_t flat_room = 0;
-    std::optional<BoxEdges> framed;
-
-    std::vector<DebugLine> debug_list;  // as the game gave them
-    std::vector<LineEnd> line_ends;     // two for each line, made anew for each picture because the eye moves
-    std::size_t hidden_ends = 0;        // so many of them, the first ones, hide behind walls
-    CardBuffer line_buffer;
-    CardTransfer line_way;      // to line_buffer, and as long. Kept: a new one for each picture took 0.4 ms with 19,000 lines
-    std::size_t line_room = 0;  // ends
-
-    // Kept from picture to picture, so that no memory is asked for in each.
-    std::vector<std::vector<Command>> solid_commands, cut_out_commands;  // for each block
-    std::vector<std::vector<Command>> thing_solid_commands, thing_cut_out_commands;  // the same for what moves, while edges are smoothed over time
-    std::vector<Command> glass_commands;
-    std::vector<Run> glass_runs;
-    std::vector<PlaceOfSection> section_places;  // one for each item, and then one more for each thing that moves
-    std::vector<PlaceOfSection> thing_places;    // the latter
-    std::vector<Placement> old_places;           // for each of the latter, see thing.vert
-    std::vector<SeenThing> seen_now, seen_before;  // the second by key(), of the last picture that was drawn
-    CardNumbers numbers;
+    struct View {
+        ViewId id;
+        std::unique_ptr<ViewState> state;
+    };
+    std::vector<View> views;  // declared last, so that they go first: they look into the shapes and models above
+    ViewState* first_view = nullptr;
+    ViewState* view_in_use = nullptr;
 };
 
 }  // namespace engine

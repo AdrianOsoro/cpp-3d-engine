@@ -8,7 +8,7 @@
 #include "engine/card/occlusion.hpp"
 #include "engine/card/models.hpp"
 #include "engine/card/shapes.hpp"
-#include "engine/card/painter_parts.hpp"
+#include "engine/card/view_state.hpp"
 #include "engine/card/puffs.hpp"
 #include "engine/card/water.hpp"
 
@@ -236,48 +236,51 @@ CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTexture
 
 constexpr int kLargest = 16384;  // pixels along one side: what the cards of today can do
 
-void CardPainter::Parts::resize(int wide, int high) {
+void CardPainter::Parts::resize(ViewState& view, int wide, int high) {
     if (wide <= 0 || high <= 0) {
         throw std::invalid_argument("a picture needs a size");
     }
     if (std::max(wide, high) > kLargest) {
         throw std::invalid_argument("a picture of " + std::to_string(wide) + " by " + std::to_string(high) + " is larger than graphics cards can draw");
     }
-    width = wide;
-    height = high;
-    const auto part = [&](int side) { return std::max(1, static_cast<int>(std::lround(side * share))); };
-    scene = {part(wide), part(high)};
-    drawn = false;
+    view.width = wide;
+    view.height = high;
+    const auto part = [&](int side) { return std::max(1, static_cast<int>(std::lround(side * view.share))); };
+    view.scene = {part(wide), part(high)};
+    view.drawn = false;
     // The old ones go first: two sets of a large picture need not fit beside each other.
-    edges.reset();
-    light.reset();
-    depth.reset();
-    moved.reset();
-    small.reset();
-    picture.reset();
+    view.edges.reset();
+    view.light.reset();
+    view.depth.reset();
+    view.moved.reset();
+    view.small.reset();
+    view.picture.reset();
     if (samples != SDL_GPU_SAMPLECOUNT_1) {
-        edges = make_texture(device, "light, all samples", kLightFormat, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, scene.width, scene.height, samples);
+        view.edges = make_texture(device, "light, all samples", kLightFormat, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, view.scene.width, view.scene.height, samples);
     }
     constexpr SDL_GPUTextureUsageFlags kDrawnAndRead = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    light = make_texture(device, "light", kLightFormat, kDrawnAndRead, scene.width, scene.height);
-    depth = make_texture(device, "depth", kDepthFormat, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | (smoother ? SDL_GPU_TEXTUREUSAGE_SAMPLER : 0), scene.width, scene.height, samples);
-    if (smoother) {
-        moved = make_texture(device, "where things were", kLightFormat, kDrawnAndRead, scene.width, scene.height);
-        smoother->resize(scene);
+    view.light = make_texture(device, "light", kLightFormat, kDrawnAndRead, view.scene.width, view.scene.height);
+    view.depth = make_texture(device, "depth", kDepthFormat, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | (view.smoother ? SDL_GPU_TEXTUREUSAGE_SAMPLER : 0), view.scene.width, view.scene.height, samples);
+    if (view.smoother) {
+        view.moved = make_texture(device, "where things were", kLightFormat, kDrawnAndRead, view.scene.width, view.scene.height);
+        view.smoother->resize(view.scene);
     }
-    glow->use(glows, eye->used(), scene);
-    if (occlusion) {
-        occlusion->resize(scene);
+    view.glow.use(view.glows, view.eye.used(), view.scene);
+    if (view.occlusion) {
+        view.occlusion->resize(view.scene);
     }
-    waters->resize(scene);
-    picture = make_texture(device, "picture", kPictureFormat, kDrawnAndRead, wide, high);
-    if (share < 1) {
-        small = make_texture(device, "picture, not yet enlarged", kFinePictureFormat, kDrawnAndRead, scene.width, scene.height);
-        if (!enlarger || made_for != how) {
-            enlarger = make_enlarger(how, device);
-            made_for = how;
+    if (waters->any()) {
+        view.waters.take_beds({});  // first, as all pictures of the old size
+        view.waters.take_beds(waters->bed_picture(view.scene));
+    }
+    view.picture = make_texture(device, "picture", kPictureFormat, kDrawnAndRead, wide, high);
+    if (view.share < 1) {
+        view.small = make_texture(device, "picture, not yet enlarged", kFinePictureFormat, kDrawnAndRead, view.scene.width, view.scene.height);
+        if (!view.enlarger || view.made_for != view.how) {
+            view.enlarger = make_enlarger(view.how, device);
+            view.made_for = view.how;
         }
-        enlarger->resize(scene, {wide, high});
+        view.enlarger->resize(view.scene, {wide, high});
     }
 }
 

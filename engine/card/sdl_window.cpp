@@ -5,8 +5,8 @@
 #include <string>
 
 #include "engine/base/profiler.hpp"
-#include "engine/card/painter_parts.hpp"
 #include "engine/card/sdl_input.hpp"
+#include "engine/card/view_state.hpp"
 
 namespace engine {
 
@@ -82,8 +82,9 @@ double SdlWindow::beat() const {
 }
 
 void SdlWindow::show() {
-    CardPainter::Parts& p = *painter_.parts_;
-    if (!p.drawn) {
+    const CardPainter::Parts& p = *painter_.parts_;
+    const CardPainter::ViewState& view = *p.first_view;
+    if (!view.drawn) {
         return;
     }
     const Timed timed("wait for the screen");
@@ -96,9 +97,9 @@ void SdlWindow::show() {
     }
     if (screen != nullptr) {  // there is none while the window is minimised
         SDL_GPUBlitInfo info{};
-        info.source.texture = p.picture.get();
-        info.source.w = static_cast<Uint32>(p.width);
-        info.source.h = static_cast<Uint32>(p.height);
+        info.source.texture = view.picture.get();
+        info.source.w = static_cast<Uint32>(view.width);
+        info.source.h = static_cast<Uint32>(view.height);
         info.destination.texture = screen;
         info.destination.w = wide;
         info.destination.h = high;

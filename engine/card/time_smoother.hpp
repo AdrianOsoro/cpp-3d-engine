@@ -12,9 +12,15 @@
 
 namespace engine {
 
-class TimeSmoother {
+struct SmoothPrograms {
+    explicit SmoothPrograms(SDL_GPUDevice* device);
+    CardPipeline pipeline;
+    CardSampler nearest, mixing;
+};
+
+class TimeSmoother {  // of one view
 public:
-    explicit TimeSmoother(SDL_GPUDevice* device);
+    explicit TimeSmoother(SDL_GPUDevice* device) : device_(device) {}
 
     void resize(PictureSize scene);
     void forget() { before_.reset(); }  // the pictures so far have nothing to do with the next one
@@ -28,7 +34,7 @@ public:
     std::array<float, 2> shift() const { return shift_; }  // by how many pixels this picture has to be shifted, to the right and down
     bool rests() const;  // all has stood still for so long that run() does nothing any more
     // Returns the smooth light. `moved`: see moved.glsl.
-    SDL_GPUTexture* run(SDL_GPUCommandBuffer* buffer, SDL_GPUTexture* light, SDL_GPUTexture* depth, SDL_GPUTexture* moved);
+    SDL_GPUTexture* run(SDL_GPUCommandBuffer* buffer, const SmoothPrograms& programs, SDL_GPUTexture* light, SDL_GPUTexture* depth, SDL_GPUTexture* moved);
     void handed_in();
 
 private:
@@ -39,8 +45,6 @@ private:
     };
 
     SDL_GPUDevice* device_;
-    CardPipeline pipeline_;
-    CardSampler nearest_, mixing_;
     PictureSize size_;
     std::array<CardTexture, 2> kept_;  // the last one, and the next one to be made from it
     CardTexture light_;

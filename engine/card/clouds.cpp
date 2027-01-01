@@ -4,7 +4,7 @@
 #include <stdfloat>
 #include <utility>
 
-#include "engine/card/painter_parts.hpp"
+#include "engine/card/view_state.hpp"
 
 namespace engine {
 
@@ -173,9 +173,9 @@ void CardPainter::Parts::go_on_with_clouds() {
     }
 }
 
-// Before each picture but the first, which should not have to wait.
-void CardPainter::Parts::step_clouds() {
-    if (cloud_work && drawn) {
+// Before the first picture of each frame, but not before a view's very first one, which should not have to wait.
+void CardPainter::Parts::step_clouds(const ViewState& view) {
+    if (cloud_work && view.drawn) {
         go_on_with_clouds();
     } else if (!cloud_work) {
         cloud_share = std::min(cloud_share + kFadeIn, 1.0F);

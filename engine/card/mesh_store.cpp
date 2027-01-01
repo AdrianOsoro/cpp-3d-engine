@@ -5,16 +5,8 @@
 #include <optional>
 
 #include "engine/base/must.hpp"
-#include "engine/card/card_eye.hpp"
-#include "engine/card/glow.hpp"
-#include "engine/card/occlusion.hpp"
-#include "engine/card/models.hpp"
-#include "engine/card/shapes.hpp"
 #include "engine/card/surroundings.hpp"
-#include "engine/card/painter_parts.hpp"
-#include "engine/card/puffs.hpp"
-#include "engine/card/shadows.hpp"
-#include "engine/card/water.hpp"
+#include "engine/card/view_state.hpp"
 
 namespace engine {
 
@@ -59,7 +51,7 @@ void CardPainter::Parts::find_room(Kept& mesh, std::uint32_t count) {
         } else if (const auto place = blocks[i].room.take(count)) {
             mesh.block = i;
             mesh.first = *place;
-            numbers.mesh_bytes += std::size_t{count} * kRectangle;
+            mesh_bytes += std::size_t{count} * kRectangle;
             return;
         }
     }
@@ -75,8 +67,8 @@ void CardPainter::Parts::find_room(Kept& mesh, std::uint32_t count) {
     mesh.block = *unused;
     blocks[mesh.block] = {std::move(buffer), Room(size)};
     mesh.first = *blocks[mesh.block].room.take(count);
-    numbers.reserved_bytes += std::size_t{size} * kRectangle;
-    numbers.mesh_bytes += std::size_t{count} * kRectangle;
+    reserved_bytes += std::size_t{size} * kRectangle;
+    mesh_bytes += std::size_t{count} * kRectangle;
 }
 
 void CardPainter::Parts::give_back(const Kept& mesh) {
@@ -86,9 +78,9 @@ void CardPainter::Parts::give_back(const Kept& mesh) {
     }
     Block& block = blocks[mesh.block];
     block.room.give_back(mesh.first, count);
-    numbers.mesh_bytes -= std::size_t{count} * kRectangle;
+    mesh_bytes -= std::size_t{count} * kRectangle;
     if (block.room.used() == 0) {
-        numbers.reserved_bytes -= std::size_t{block.room.size()} * kRectangle;
+        reserved_bytes -= std::size_t{block.room.size()} * kRectangle;
         std::erase_if(copies, [&](const Copy& copy) { return copy.block == mesh.block; });
         block.buffer.reset();
     }

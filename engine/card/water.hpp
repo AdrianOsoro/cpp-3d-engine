@@ -9,50 +9,61 @@
 #include <vector>
 
 #include "engine/base/ints.hpp"
+#include "engine/card/enlarger.hpp"
 #include "engine/card/painter_parts.hpp"
 #include "engine/view/water.hpp"
 
 namespace engine {
 
-class Waters {
-public:
-    explicit Waters(SDL_GPUDevice* device) : device_(device) {}
+struct WaterPrograms {
+    CardPipeline cells, surfaces;
+};
 
-    // Without any water nothing is kept on the card. If the card refuses, all stays as it was. `over_time`: see make_scene_pipeline().
-    void use(std::span<const Water> waters, SDL_GPUSampleCount samples, bool over_time, PictureSize scene);
-    struct Programs {
-        CardPipeline cells, surfaces;
-    };
-    Programs programs(SDL_GPUSampleCount samples, bool over_time) const;  // none without any water
-    void change(Programs& programs) { std::swap(programs_, programs); }
-    std::uint64_t content() const;  // one number for the water that is in view and its waves. Right after list()
+class Waters {  // what all views have in common: the sorts of water, the map of their waves, and the programs
+public:
+    explicit Waters(SDL_GPUDevice* device) : device_(device) {}  // without any water nothing is kept on the card
+    Waters(SDL_GPUDevice* device, std::span<const Water> waters, SDL_GPUSampleCount samples, bool over_time);  // `over_time`: see make_scene_pipeline()
+
+    WaterPrograms programs(SDL_GPUSampleCount samples, bool over_time) const;  // none without any water
+    void change(WaterPrograms& programs) { std::swap(programs_, programs); }
+    void call_them(std::span<const Water> waters) { waters_.assign(waters.begin(), waters.end()); }  // others, of which there are some
     bool any() const { return !waters_.empty(); }
-    void resize(PictureSize scene);
+    CardTexture bed_picture(PictureSize scene) const;  // for the depth of what lies behind the water of a view
+
+private:
+    friend class WatersInView;
+    SDL_GPUDevice* device_;
+    std::vector<Water> waters_;
+    WaterPrograms programs_;
+    CardPipeline bed_, bed_of_shapes_, bed_of_models_;
+    CardSampler nearest_, repeating_;
+    CardTexture wave_map_;
+};
+
+class WatersInView {
+public:
+    std::uint64_t content() const;  // one number for the water that is in view and its waves. Right after list()
+    void take_beds(CardTexture picture) { beds_ = std::move(picture); }  // from bed_picture(); nothing while there is no water
     void lay(std::span<const WaterSurface> surfaces, double seconds);
 
     // For each picture, in this order. Where no water is in view, none of them asks anything of the card.
     void list(const CardPainter::Parts& parts, const Camera& camera, std::span<const DrawItem> items);
     std::span<const CardPainter::Parts::Command> commands() const { return commands_; }  // they go to the card with those of the land
     // Before the picture is begun. `first_command`: where commands() begins on the card. The vertex programs know the frame already.
-    void draw_beds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, std::uint32_t first_command);
+    void draw_beds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const CardPainter::ViewState& view, std::uint32_t first_command);
     bool any_in_view() const { return !water_runs_.empty() || !seen_.empty(); }
     // Within the picture, after everything that hides something. Returns how many calls it took.
-    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, Place eye);
+    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye);
 
 private:
     using Command = CardPainter::Parts::Command;
     using Run = CardPainter::Parts::Run;
     void find_beds(const CardPainter::Parts& parts, std::span<const DrawItem> items, double whole);
-    void tell(SDL_GPUCommandBuffer* buffer, Place eye, float ends_at) const;
-    void run(SDL_GPURenderPass* pass, const CardPainter::Parts& parts, std::span<const Run> runs) const;
+    void tell(SDL_GPUCommandBuffer* buffer, const Waters& all, Place eye, float ends_at) const;
+    void run(SDL_GPURenderPass* pass, const CardPainter::Parts& parts, const CardPainter::ViewState& view, std::span<const Run> runs) const;
 
-    SDL_GPUDevice* device_;
-    std::vector<Water> waters_;
-    Programs programs_;
-    CardPipeline bed_, bed_of_shapes_, bed_of_models_;
     bool bed_seen_ = false;  // in this picture something lies behind the water
-    CardSampler nearest_, repeating_;
-    CardTexture wave_map_, beds_;
+    CardTexture beds_;
 
     std::vector<WaterSurface> laid_, seen_;
     double seconds_ = 0;
