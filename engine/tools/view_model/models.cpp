@@ -31,7 +31,7 @@ struct ViewedModels::Model {
     Model(const Model&) = delete;
     Model& operator=(const Model&) = delete;
 
-    void keep(const ShapeModel& from);
+    void keep(const ShapeModel& from, Materials how);
     std::span<const ModelPiece> only(const std::string& material);
     void stand_at(std::size_t movement, double seconds);
 
@@ -48,21 +48,54 @@ struct ViewedModels::Model {
     bool asked = false;
 };
 
-void ViewedModels::Model::keep(const ShapeModel& from) {
-    textures.reserve(from.pictures.size() + from.reliefs.size());  // so that nothing can fail between keeping a thing and writing down that we did
+namespace {
+
+PictureUse<TextureId> with(const PictureUse<ShapePicture>& from, std::span<const TextureId> kept) {
+    return {.picture = from.picture.number != kNoPicture ? kept[from.picture.number] : TextureId{}, .set = from.set, .moved = from.moved, .across = from.across, .down = from.down};
+}
+SurfaceMaps<TextureId> with(const SurfaceMaps<ShapePicture>& from, std::span<const TextureId> pictures, std::span<const TextureId> numbers) {
+    return {.colour = with(from.colour, pictures), .normals = with(from.normals, numbers), .rough_metal = with(from.rough_metal, numbers), .shade = with(from.shade, numbers), .glow = with(from.glow, pictures),
+            .rough = from.rough, .metal = from.metal, .glows = from.glows, .normal_scale = from.normal_scale, .shade_strength = from.shade_strength, .alpha = from.alpha, .opacity = from.opacity,
+            .cut_at = from.cut_at, .both_sides = from.both_sides, .ior = from.ior, .specular = from.specular, .specular_colour = from.specular_colour};
+}
+
+}  // namespace
+
+void ViewedModels::Model::keep(const ShapeModel& from, Materials how) {
+    textures.reserve(from.pictures.size() + from.reliefs.size() + from.numbers.size());  // so that nothing can fail between keeping a thing and writing down that we did
     materials.reserve(from.materials.size());
     pieces.reserve(from.parts.size());
     made_of.reserve(from.parts.size());
-    std::ranges::for_each(from.pictures, [&](const Image& one) { textures.push_back(renderer.keep(one)); });
-    std::ranges::for_each(from.reliefs, [&](const Relief& one) { textures.push_back(renderer.keep(one)); });
+    // Only what is worn: a model may have pictures that nobody draws yet, or only in the other way.
+    const auto keep_all = [&](const auto& all, const auto& is_worn, const auto& keep_one) {
+        std::vector<TextureId> out(all.size());
+        for (std::uint32_t i = 0; i < all.size(); ++i) {
+            if (std::ranges::any_of(from.materials, [&](const ShapeMaterial& one) { return is_worn(one, i); })) {
+                out[i] = keep_one(all[i]);
+                if (out[i] != TextureId{}) {
+                    textures.push_back(out[i]);
+                }
+            }
+        }
+        return out;
+    };
+    const auto has_maps = [&](const ShapeMaterial& one) { return how == Materials::point_by_point && one.maps.has_value(); };
+    const auto just_keep = [&](const auto& one) { return renderer.keep(one); };
+    const std::vector<TextureId> pictures = keep_all(from.pictures, [&](const ShapeMaterial& one, std::uint32_t i) { return one.picture == i || (has_maps(one) && (one.maps->colour.picture.number == i || one.maps->glow.picture.number == i)); }, just_keep);
+    const std::vector<TextureId> reliefs = keep_all(from.reliefs, [&](const ShapeMaterial& one, std::uint32_t i) { return one.relief == i && !has_maps(one); }, just_keep);
+    const std::vector<TextureId> numbers = keep_all(
+        from.numbers, [&](const ShapeMaterial& one, std::uint32_t i) { return has_maps(one) && (one.maps->normals.picture.number == i || one.maps->rough_metal.picture.number == i || one.maps->shade.picture.number == i); },
+        just_keep);
     for (const ShapeMaterial& one : from.materials) {
-        materials.push_back(renderer.keep(SurfaceMaterial{.surface = surface_of(one),
-                                                          .colour = one.picture != kNoPicture ? textures[one.picture] : TextureId{},
-                                                          .relief = one.relief != kNoPicture ? textures[from.pictures.size() + one.relief] : TextureId{}}));
+        SurfaceMaterial to{.surface = has_maps(one) ? surface_beside_maps(one) : surface_of(one), .colour = one.picture != kNoPicture ? pictures[one.picture] : TextureId{}, .relief = one.relief != kNoPicture && !has_maps(one) ? reliefs[one.relief] : TextureId{}};
+        if (has_maps(one)) {
+            to.maps = with(*one.maps, pictures, numbers);
+        }
+        materials.push_back(renderer.keep(to));
     }
     for (const ShapePart& part : from.parts) {
         made_of.push_back(from.materials[part.material].name);
-        pieces.push_back({.mesh = renderer.keep(part.shape), .material = materials[part.material]});
+        pieces.push_back({.mesh = renderer.keep(how == Materials::one_number && !part.before.empty() ? without_maps(part) : part.shape), .material = materials[part.material]});
     }
     skeleton = from.skeleton;
     clips = from.clips;
@@ -91,7 +124,8 @@ void ViewedModels::Model::stand_at(std::size_t movement, double seconds) {
     skin(skeleton, stood, bones);
 }
 
-ViewedModels::ViewedModels(const Scene& scene, Renderer& renderer, std::filesystem::path folder, Tell tell) : scene_(scene), renderer_(renderer), folder_(std::move(folder)), tell_(std::move(tell)) {}
+ViewedModels::ViewedModels(const Scene& scene, Renderer& renderer, std::filesystem::path folder, Tell tell, Materials materials)
+    : scene_(scene), renderer_(renderer), folder_(std::move(folder)), tell_(std::move(tell)), how_(materials) {}
 ViewedModels::~ViewedModels() = default;
 
 ViewedModels::Model* ViewedModels::find(const std::string& path) {
@@ -114,12 +148,17 @@ void ViewedModels::load(const std::string& path) {
             read = std::move(from.model);
             break;
         }
-        case FileKind::shape: read = load_shape_model(file); break;
+        case FileKind::shape: {
+            std::vector<std::string> unknown;
+            read = load_shape_model(file, &unknown);
+            std::ranges::for_each(unknown, [&](const std::string& what) { tell_(file.string() + ": not shown: " + what); });
+            break;
+        }
         default: throw std::runtime_error(file.string() + ": a model ends in .glb, .gltf or .shape");
     }
     auto model = std::make_unique<Model>(renderer_);
     try {
-        model->keep(read);
+        model->keep(read, how_);
     } catch (const std::bad_alloc&) {
         throw;
     } catch (const std::exception& error) {  // the card has no room, or this is more than a renderer takes, which it calls an invalid argument

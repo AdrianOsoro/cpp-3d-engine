@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -33,10 +34,13 @@ struct Box {  // empty at first
 
 using Tell = std::function<void(const std::string&)>;  // one line for the user, without an end
 
+// How materials are shown: as their files say it, or with one number for all of a surface, as ShownModel and the lab do.
+enum class Materials : std::uint8_t { point_by_point, one_number };
+
 class ViewedModels final : public engine::SceneModels {
 public:
     // All three have to stay as long as this. `tell` gets what a file has and is not shown, and why a model is missing, each once.
-    ViewedModels(const engine::Scene& scene, engine::Renderer& renderer, std::filesystem::path folder, Tell tell);
+    ViewedModels(const engine::Scene& scene, engine::Renderer& renderer, std::filesystem::path folder, Tell tell, Materials materials = Materials::point_by_point);
     ~ViewedModels() override;
     ViewedModels(const ViewedModels&) = delete;
     ViewedModels& operator=(const ViewedModels&) = delete;
@@ -67,6 +71,7 @@ private:
     engine::Renderer& renderer_;
     std::filesystem::path folder_;
     Tell tell_;
+    Materials how_;
     std::map<std::string, std::unique_ptr<Model>> models_;  // by path
     std::unordered_map<std::string, bool> missing_;         // what cannot be had, and whether somebody has asked for it
     std::unordered_map<std::uint32_t, Box> boxes_;          // only looked up, never looped over

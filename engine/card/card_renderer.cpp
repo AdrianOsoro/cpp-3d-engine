@@ -14,6 +14,7 @@
 
 #include "engine/base/must.hpp"
 #include "engine/base/profiler.hpp"
+#include "engine/card/one_order.hpp"
 #include "engine/card/surroundings.hpp"
 #include "engine/card/view_state.hpp"
 #include "engine/card/worn_maps.hpp"
@@ -37,18 +38,6 @@ auto with_room(const Make& make) {
     } catch (const std::runtime_error& error) {
         throw NoRoom(std::string("the graphics card has no room for more: ") + error.what());
     }
-}
-
-// Light is added up, and smoke lies over smoke, in the order in which they come. So they get one that does not depend on who was added first.
-auto numbers_of(Place at) { return std::tuple(at.x, at.y, at.z); }
-auto numbers_of(Vec3 v) { return std::tuple(v.x, v.y, v.z); }
-auto numbers_of(const Lamp& one) { return std::tuple(numbers_of(one.at), numbers_of(one.light), one.reach, one.shadows, one.body); }
-auto numbers_of(const Puff& one) { return std::tuple(numbers_of(one.at), one.size, numbers_of(one.along), numbers_of(one.colour), one.thick, one.kelvin, one.ragged, one.seed, one.changed); }
-auto numbers_of(const WaterSurface& one) { return std::tuple(numbers_of(one.corner), numbers_of(one.along), numbers_of(one.across), one.water); }
-template <typename Thing>
-void take_in_order(std::vector<Thing>& to, std::span<const Thing> from) {
-    to.assign(from.begin(), from.end());
-    std::ranges::sort(to, [](const Thing& a, const Thing& b) { return numbers_of(a) < numbers_of(b); });
 }
 
 bool same_box(const std::optional<MirrorBox>& a, const std::optional<MirrorBox>& b) { return a.has_value() == b.has_value() && (!a || (a->from == b->from && a->low == b->low && a->high == b->high)); }

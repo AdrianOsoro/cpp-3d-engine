@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <vector>
 
 #include "engine/base/files.hpp"
 #include "engine/tests/check.hpp"
@@ -78,7 +79,10 @@ void check_sides(const Shape& shape) {
 void test_square() {
     const convert::Read got = read(glb(std::string(kSquare), square_data()));
     CHECK(got.left_out.empty() && got.model.parts.size() == 1 && got.model.materials.size() == 1);
-    CHECK((got.model.materials[0] == ShapeMaterial{.name = "copper", .colour = {0.9F, 0.5F, 0.3F}, .metal = 1, .rough = 0.25F, .glows = {0, 2, 0}}));
+    ShapeMaterial copper{.name = "copper", .colour = {0.9F, 0.5F, 0.3F}, .metal = 1, .rough = 0.25F, .glows = {0, 2, 0}};
+    copper.maps.emplace().rough = 0.25F, copper.maps->glows = {0, 2, 0};
+    copper.original.emplace().colour = copper.colour;
+    CHECK(got.model.materials[0] == copper);
     const Shape& shape = got.model.parts[0].shape;
     CHECK(shape.corners.size() == 4 && shape.triangles.size() == 6);
     // It stood 10 to the right as seen from behind, three times as high; its front looked to +z, and ours looks to -z.
@@ -190,14 +194,14 @@ void test_extensions() {
     const std::string text(kSquare), used = R"("extensionsUsed":["KHR_materials_emissive_strength"])";
     const auto uses = [&](const std::string& names) { return with(text, used, R"("extensionsUsed":["KHR_materials_emissive_strength",)" + names + "]"); };
     const auto needs = [&](const std::string& names) { return with(text, used, R"("extensionsRequired":[)" + names + R"(],"extensionsUsed":["KHR_materials_emissive_strength",)" + names + "]"); };
-    const convert::Read one = read(glb(uses(R"("KHR_materials_ior")"), square_data()));
-    CHECK(one.left_out.size() == 1 && one.left_out[0] == "the extension KHR_materials_ior, which we do not know");
-    const convert::Read three = read(glb(uses(R"("KHR_materials_ior","ACME_wheels","KHR_materials_clearcoat","KHR_materials_sheen","ACME_wheels")"), square_data()));
-    CHECK(three.left_out.size() == 1 && three.left_out[0] == "the extensions ACME_wheels, KHR_materials_ior and KHR_materials_sheen, which we do not know");
+    const convert::Read one = read(glb(uses(R"("KHR_materials_iridescence")"), square_data()));
+    CHECK(one.left_out.size() == 1 && one.left_out[0] == "the extension KHR_materials_iridescence, which we do not know");
+    const convert::Read three = read(glb(uses(R"("KHR_materials_iridescence","ACME_wheels","KHR_materials_clearcoat","KHR_materials_sheen","ACME_wheels")"), square_data()));
+    CHECK(three.left_out.size() == 1 && three.left_out[0] == "the extensions ACME_wheels, KHR_materials_iridescence and KHR_materials_sheen, which we do not know");
     refused("it needs the extension ACME_wheels, which we do not know", needs(R"("ACME_wheels")"));
     refused("it needs the extensions ACME_doors and ACME_wheels, which we do not know", needs(R"("ACME_wheels","ACME_doors")"));
     // What we do read may also be needed.
-    CHECK(read(glb(needs(R"("KHR_materials_transmission","KHR_materials_clearcoat","KHR_texture_transform")"), square_data())).left_out.empty());
+    CHECK(read(glb(needs(R"("KHR_materials_transmission","KHR_materials_clearcoat","KHR_texture_transform","KHR_materials_ior","KHR_materials_specular","KHR_lights_punctual")"), square_data())).left_out.empty());
     std::string many = R"("A_0")";
     for (int i = 1; i < 1000; ++i) {
         many += std::format(R"(,"A_{}")", i);
@@ -253,9 +257,12 @@ void test_pictures() {
         CHECK(got.left_out.size() == 1 && got.left_out[0].contains(what) && (got.model.materials[0].picture == 0) == worn && got.model.pictures.size() == (worn ? 1 : 0));
     };
     const std::string text = in_text(kSmallPngText);
-    tells(with(text, R"("baseColorTexture":{"index":0})", R"("baseColorTexture":{"index":0,"texCoord":1})"), "second set", false);
     tells(with(text, R"({"source":0})", R"({})"), "neither PNG nor JPEG", false);
-    tells(with(text, R"({"source":0}])", R"({"source":0,"sampler":0}],"samplers":[{"wrapS":33071}])"), "at its edge", true);
+    // What is taken point by point, and not by whoever has one way for all pictures, is not told: a second set of places, and where a picture ends.
+    const convert::Read second = read(glb(with(text, R"("baseColorTexture":{"index":0})", R"("baseColorTexture":{"index":0,"texCoord":1})"), square_data()));
+    CHECK(second.left_out.empty() && second.model.materials[0].picture == kNoPicture && second.model.materials[0].maps->colour.picture.number == 0 && second.model.materials[0].maps->colour.set == 1);
+    const convert::Read ends = read(glb(with(text, R"({"source":0}])", R"({"source":0,"sampler":0}],"samplers":[{"wrapS":33071}])"), square_data()));
+    CHECK(ends.left_out.empty() && ends.model.materials[0].picture == 0 && ends.model.materials[0].maps->colour.across == PictureEdge::ends && ends.model.materials[0].maps->colour.down == PictureEdge::repeats);
     // The example in the text of KHR_texture_transform: only the lower left quarter of the picture, turned.
     const std::string moved = with(text, R"("baseColorTexture":{"index":0})", R"("baseColorTexture":{"index":0,"extensions":{"KHR_texture_transform":{"offset":[0,1],"rotation":1.57079632679,"scale":[0.5,0.5]}}})");
     const convert::Read quarter = read(glb(with(moved, R"("extensionsUsed")", R"("extensionsRequired":["KHR_texture_transform"],"extensionsUsed")"), square_data()));
@@ -267,7 +274,8 @@ void test_pictures() {
         CHECK(std::abs(right_of - 0.5F * v) < 1e-5F && std::abs(below - (1 - 0.5F * u)) < 1e-5F);
     }
     check_sides(quarter.model.parts[0].shape);
-    tells(with(text, R"("emissiveFactor")", R"("emissiveTexture":{"index":0},"emissiveFactor")"), "light of its own", true);
+    const convert::Read glows = read(glb(with(text, R"("emissiveFactor")", R"("emissiveTexture":{"index":0},"emissiveFactor")"), square_data()));
+    CHECK(glows.left_out.empty() && glows.model.pictures.size() == 1 && glows.model.materials[0].maps->glow.picture.number == 0 && (glows.model.materials[0].maps->glows == std::array<float, 3>{0, 2, 0}));
 }
 
 // Pictures of bumps and of roughness and metal become one relief. The first point of the picture is red, 255 0 0; the last one 100 110 120.
@@ -278,7 +286,7 @@ void test_reliefs() {
     CHECK(got.model.reliefs[0].width == 4 && got.model.reliefs[0].height == 2 && got.model.reliefs[0].points[0] == 1 && got.model.reliefs[0].points[3] == 255);
     const std::string all = with(bumpy, R"("metallicFactor":1)", R"("metallicRoughnessTexture":{"index":0},"metallicFactor":1)");
     const convert::Read rough = read(glb(all, square_data()));
-    CHECK(rough.left_out.size() == 1 && rough.left_out[0].contains("spots") && rough.model.reliefs.size() == 1);
+    CHECK(rough.left_out.empty() && rough.model.reliefs.size() == 1 && rough.model.materials[0].maps->metal == 1 && rough.model.materials[0].maps->rough_metal.picture.number != kNoPicture);
     CHECK(rough.model.reliefs[0].points[3] == 0 && rough.model.reliefs[0].points.back() == 110);
     CHECK(rough.model.materials[0].metal < 0.9F && rough.model.materials[0].metal > 0.1F && rough.model.materials[0].rough == 0.25F);
     // Our own file keeps it, and refuses a material that wants another one.
@@ -331,7 +339,7 @@ void test_layers() {
     CHECK(near_to(glass.colour[0] * (1 - glass.clear), 0.4F * 0.9F) && near_to(glass.colour[2] * (1 - glass.clear), 0.4F * 0.3F));
     // The colour alone is whole here, so without a picture there are no holes; and a surface with holes is seen from both sides, so nothing is lost.
     const auto cut = [](const std::string& from) { return with(from, R"("name":"copper",)", R"("name":"copper","alphaMode":"MASK","alphaCutoff":0.4,"doubleSided":true,)"); };
-    CHECK(got(cut(text)).holes == 0 && !read(glb(cut(text), square_data())).left_out.empty());
+    CHECK(got(cut(text)).holes == 0 && read(glb(cut(text), square_data())).left_out.empty() && got(cut(text)).maps->both_sides);
     const convert::Read leaf = read(glb(cut(in_text(kSmallPngText)), square_data()));
     CHECK(near_to(leaf.model.materials[0].holes, 0.4F) && leaf.model.materials[0].clear == 0 && leaf.left_out.empty());
     ShapeModel model = read(glb(text, square_data())).model;
@@ -419,7 +427,8 @@ void test_glowing_pictures() {
     for (const std::string_view how : {R"("index":0)", R"("index":0,"texCoord":1)"}) {  // where it lies does not matter to the mean
         const convert::Read screen = got(glowing("screen.png", how));
         CHECK(std::abs(screen.model.materials[0].glows[0] - 1.0F / 8) < 1e-6F && std::abs(screen.model.materials[0].glows[1] - 2.0F / 8) < 1e-6F && screen.model.materials[0].glows[2] == 0);
-        CHECK(screen.left_out.size() == 1 && screen.left_out[0].contains("light of its own") && screen.left_out[0].contains("average") && screen.model.pictures.empty());
+        const SurfaceMaps<ShapePicture>& maps = *screen.model.materials[0].maps;  // and point by point it is the picture itself
+        CHECK(screen.left_out.empty() && screen.model.pictures.size() == 1 && maps.glow.picture.number == 0 && (maps.glows == std::array<float, 3>{1, 2, 0}));
     }
     // One that cannot be read must not become a glow all over.
     const convert::Read unknown = got(with(glowing("black.png"), R"({"source":0})", "{}"));
@@ -444,7 +453,7 @@ void test_glowing_pictures() {
         CHECK((material.glows == std::array<float, 3>{}));
     }
     const convert::Read shade = got(with(std::string(kSquare), R"("emissiveFactor")", R"("occlusionTexture":{"index":0},"emissiveFactor")").replace(0, 1, R"({"textures":[{}],)"));
-    CHECK(shade.left_out.size() == 1 && shade.left_out[0].contains("shade") && !shade.left_out[0].contains("light"));
+    CHECK(shade.left_out.size() == 1 && shade.left_out[0].contains("neither PNG nor JPEG") && !shade.left_out[0].contains("light"));
 }
 
 // Bytes changed at random and files cut off. The build with sanitizers sees every step outside of the memory.
@@ -478,7 +487,8 @@ void test_damage() {
                 bad[8 + k] = static_cast<std::uint8_t>(sum >> (8 * k));
             }
             try {
-                must_fit(unpacked(bad));
+                std::vector<std::string> unknown;  // or the log is full of names
+                must_fit(unpacked(bad, &unknown));
             } catch (const std::runtime_error&) {
             }
         }

@@ -10,8 +10,9 @@ ShownModel::ShownModel(Painter& painter, const ShapeModel& model) : painter_(pai
     reliefs_.reserve(model.reliefs.size());
     parts_.reserve(model.parts.size());  // so that nothing can fail between keeping a thing and writing down that we did
     try {
-        for (const Image& picture : model.pictures) {
-            pictures_.push_back(painter.keep_textures({&picture, 1}));
+        // Only those that are worn here: a painter knows no SurfaceMaps, and what is there for these alone would fill the card for nothing.
+        for (std::uint32_t i = 0; i < model.pictures.size(); ++i) {
+            pictures_.push_back(std::ranges::contains(model.materials, i, &ShapeMaterial::picture) ? painter.keep_textures({&model.pictures[i], 1}) : TextureHandle{});
         }
         for (const Relief& relief : model.reliefs) {
             reliefs_.push_back(painter.keep_reliefs({&relief, 1}));
@@ -19,7 +20,7 @@ ShownModel::ShownModel(Painter& painter, const ShapeModel& model) : painter_(pai
         for (const ShapePart& part : model.parts) {
             const ShapeMaterial& m = model.materials[part.material];
             parts_.push_back({.material = m.name,
-                              .shape = painter.keep_shape(part.shape),
+                              .shape = painter.keep_shape(part.before.empty() ? part.shape : without_maps(part)),
                               .picture = m.picture != kNoPicture ? pictures_[m.picture] : TextureHandle{},
                               .relief = m.relief != kNoPicture ? reliefs_[m.relief] : TextureHandle{},
                               .surface = surface_of(m),
@@ -43,7 +44,9 @@ void ShownModel::forget() {
     }
     for (const std::vector<TextureHandle>* const all : {&pictures_, &reliefs_}) {
         for (const TextureHandle one : *all) {
-            painter_.forget_textures(one);
+            if (one != TextureHandle{}) {
+                painter_.forget_textures(one);
+            }
         }
     }
 }

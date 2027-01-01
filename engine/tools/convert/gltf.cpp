@@ -7,12 +7,14 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <format>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string_view>
+#include <type_traits>
 #include <unordered_set>
 #include <utility>
 
@@ -20,6 +22,7 @@
 #include "engine/tools/convert/bumps.hpp"
 #include "engine/tools/convert/gltf_bones.hpp"
 #include "engine/tools/convert/gltf_materials.hpp"
+#include "engine/tools/convert/gltf_nodes.hpp"
 #include "engine/tools/convert/gltf_numbers.hpp"
 
 namespace convert {
@@ -155,17 +158,23 @@ float farthest(const ShapeModel& model) {
 
 class Reader {
 public:
-    Reader(const cgltf_data& data, std::filesystem::path folder) : data_(data), folder_(std::move(folder)) {}
+    Reader(const cgltf_data& data, std::filesystem::path folder) : data_(data), folder_(std::move(folder)), sets_(data) {}
 
     Read read() {
-        add_materials(out_, std::span(data_.materials, data_.materials_count), folder_);
+        add_materials(out_, std::span(data_.materials, data_.materials_count), folder_, sets_);
         out_.model.parts.resize(data_.materials_count + 1);  // the last is for what has no material
         walk();
         if (!out_.model.parts.back().shape.triangles.empty()) {
             out_.model.materials.push_back({.name = "none"});  // the values that glTF prescribes, but for its metal: that would be black without a mirror image
+            out_.model.materials.back().maps.emplace().metal = 0;
         }
         for (std::uint32_t i = 0; i < out_.model.parts.size(); ++i) {
             out_.model.parts[i].material = i;
+        }
+        std::vector<std::uint32_t> part_of;
+        for (std::uint32_t parts = 0; const ShapePart& part : out_.model.parts) {
+            part_of.push_back(parts);
+            parts += part.shape.triangles.empty() ? 0 : 1;
         }
         std::erase_if(out_.model.parts, [](const ShapePart& part) { return part.shape.triangles.empty(); });
         if (out_.model.parts.empty()) {
@@ -175,12 +184,24 @@ public:
             out_.model.skeleton = bones_->take();
             out_.model.clips = bones_->clips(out_.model.skeleton, farthest(out_.model));
         }
-        tell(data_.lights_count > 0, "its lamps");
+        tell(data_.lights_count > 0, "its lamps: they are kept, and nobody lights them yet");
+        nodes_.take(out_.model, part_of);
+        tell_otherwise();
         return std::move(out_);
     }
 
 private:
     void tell(bool there, std::string what) { convert::tell(out_.left_out, there, std::move(what)); }
+
+    void tell_otherwise() {
+        if (out_.model.nodes.size() > 1) {
+            out_.drawn_otherwise.push_back(std::format("that it is made of {} things with names, some of which hang from others: they are kept, and all that is of one material is drawn as one", out_.model.nodes.size()));
+        }
+        const auto thin = std::ranges::count_if(std::span(data_.materials, data_.materials_count), [&](const cgltf_material& one) { return one.alpha_mode == cgltf_alpha_mode_blend && out_.model.materials[static_cast<std::size_t>(&one - data_.materials)].clear > 0; });
+        if (thin > 0) {
+            out_.drawn_otherwise.push_back(std::format("that some of its surfaces are only partly there (glTF's BLEND, {} of its materials): that is kept, and as long as one number for all of a surface is drawn they look like glass, which mirrors", thin));
+        }
+    }
 
     // Everything that the scene shows, each with where it stands. No recursion, and no node twice: the file may be a trap.
     void walk() {
@@ -188,6 +209,7 @@ private:
             const cgltf_node* node;
             Matrix above;
             std::uint8_t bone;  // the nearest above it
+            Nodes::Above hangs{};
         };
         std::vector<Hangs> open;
         // Its front looks to +z and ours to -z: half a turn about the axis that points up.
@@ -206,19 +228,23 @@ private:
         bones_.emplace(data_, tops, half_turn, out_.left_out);
         open.reserve(tops.size());
         for (const cgltf_node* const node : tops) {
-            open.push_back({node, half_turn, 0});
+            open.push_back({node, half_turn, 0, {}});
         }
         tell(data_.scenes_count > 1, "all scenes but one");
         std::unordered_set<const cgltf_node*> seen;
         while (!open.empty()) {
-            const auto [node, above, bone_above] = open.back();
+            const auto [node, above, bone_above, hangs] = open.back();
             open.pop_back();
             if (!seen.insert(node).second || seen.size() > kMostNodes) {
                 refuse("its things hang in a loop, or there are too many");
             }
             const Matrix here = above * local(*node);
             const std::uint8_t bone = bones_->of(*node, bone_above);
+            const Nodes::Above now = nodes_.add(*node, hangs, bones_->own(*node));
             tell(node->has_mesh_gpu_instancing != 0, "copies made by an extension");
+            if (node->light != nullptr) {
+                add_lamp(*node->light, here);
+            }
             if (node->mesh != nullptr) {
                 Bones::Skin skin{here, {}};
                 if (node->skin != nullptr) {
@@ -226,37 +252,51 @@ private:
                 } else if (bones_->any()) {
                     skin.bones = {bones_->stiff(bone)};
                 }
+                std::vector<Nodes::Piece> pieces;
                 for (const cgltf_primitive& piece : std::span(node->mesh->primitives, node->mesh->primitives_count)) {
-                    add(piece, skin.where, node->mesh->name, skin.bones, node->skin != nullptr);
+                    if (const std::optional<Nodes::Piece> added = add(piece, skin.where, node->mesh->name, skin.bones, node->skin != nullptr, node->skin == nullptr && is_squeezed(now.place))) {
+                        pieces.push_back(*added);
+                    }
                 }
+                nodes_.show(now, *node->mesh, pieces, node->skin);
             }
             for (cgltf_node* const child : std::span(node->children, node->children_count)) {
-                open.push_back({child, here, bone});
+                open.push_back({child, here, bone, now});
             }
         }
     }
 
-    // `bones`: of its joints, or the only one if it is `soft` no more; none: nothing of the model moves.
-    void add(const cgltf_primitive& piece, const Matrix& where, const char* name, std::span<const std::uint8_t> bones, bool soft) {
+    void add_lamp(const cgltf_light& from, const Matrix& where) {
+        using Kind = ShapeLamp::Kind;
+        ShapeLamp to{.name = from.name != nullptr ? std::string(from.name).substr(0, 200) : "", .kind = from.type == cgltf_light_type_directional ? Kind::sun : from.type == cgltf_light_type_spot ? Kind::spot : Kind::point, .colour = {from.color[0], from.color[1], from.color[2]}, .strength = from.intensity, .range = from.range, .inner = from.spot_inner_cone_angle, .outer = from.spot_outer_cone_angle};
+        to.at = where.put({}), to.way = unit_of(where.turned({0, 0, -1})).value_or(Vec3{0, 0, -1});
+        const auto good = [](std::initializer_list<float> all) { return std::ranges::all_of(all, [](float one) { return one >= 0 && one <= 1e6F; }); };
+        if (good({to.colour[0], to.colour[1], to.colour[2], to.range, to.inner, to.outer}) && to.strength >= 0 && std::isfinite(to.strength) && std::isfinite(dot(to.at, to.at))) {  // or the model comes without it
+            out_.model.lamps.push_back(std::move(to));
+        }
+    }
+
+    // `bones`: of its joints, or the only one if it is `soft` no more; none: nothing of the model moves. Returns what it has become, if anything.
+    std::optional<Nodes::Piece> add(const cgltf_primitive& piece, const Matrix& where, const char* name, std::span<const std::uint8_t> bones, bool soft, bool squeezed) {
         if (piece.has_draco_mesh_compression) {
             refuse("it is packed with Draco, which we do not read: export it without compression");
         }
         if (piece.type != cgltf_primitive_type_triangles && piece.type != cgltf_primitive_type_triangle_strip && piece.type != cgltf_primitive_type_triangle_fan) {
             tell(true, "points and lines");
-            return;
+            return {};
         }
         tell(piece.targets_count > 0, "its shape keys");
         const cgltf_accessor* const places = find(piece, cgltf_attribute_type_position);
         if (places == nullptr || places->count == 0) {
-            return;  // glTF says: skip it
+            return {};  // glTF says: skip it
         }
         if (piece.material != nullptr && is_nothing(*piece.material)) {
-            return;  // nobody sees it, and it throws no shadow
+            return {};  // nobody sees it, and it throws no shadow
         }
         const double size = where.size();
-        if (!std::isfinite(size) || size == 0) {
+        if (squeezed || !std::isfinite(size) || size == 0) {
             tell(true, "the mesh " + named(name) + ", which is squeezed flat");
-            return;
+            return {};
         }
         const std::size_t count = places->count;
         if ((corners_ += count) > kMostCorners) {
@@ -279,8 +319,8 @@ private:
                 tangents.clear();
             }
         }
-        tell(find(piece, cgltf_attribute_type_color) != nullptr, "colours painted on corners");
-
+        tell(find(piece, cgltf_attribute_type_color, 1) != nullptr, "a second set of colours painted on corners");
+        std::vector<ShapeExtra> extra = extra_of(piece, count);
         std::vector<SkinCorner> skin;
         if (soft) {
             skin = skin_of(piece, bones, count);
@@ -288,6 +328,7 @@ private:
             skin.assign(count, {.bones = {bones[0], bones[0], bones[0], bones[0]}});
         }
 
+        const std::uint64_t sum = sum_of(at, normals, tangents, textures, extra, triangles, soft ? skin : std::vector<SkinCorner>{});
         const Matrix of_normals = where.for_normals();
         const float mirrored = size < 0 ? -1.0F : 1.0F;
         std::vector<ShapeCorner> corners(count);
@@ -323,28 +364,111 @@ private:
             }
         }
         if (!all_normals) {
-            flatten(corners, triangles, skin);
+            flatten(corners, triangles, skin, extra);
         }
-        if (!textures.empty() && (tangents.empty() || !all_normals)) {
-            lay_pictures(corners, triangles);
+        if (triangles.empty()) {
+            return {};
+        }
+        std::vector<std::array<float, 4>> before;
+        if (tangents.empty() || !all_normals) {
+            before = find_directions(piece.material, !textures.empty(), corners, triangles, skin, extra);
         }
         const std::size_t material = piece.material != nullptr ? static_cast<std::size_t>(piece.material - data_.materials) : data_.materials_count;
-        Shape& shape = out_.model.parts[material].shape;
+        ShapePart& part = out_.model.parts[material];
+        Shape& shape = part.shape;
         const auto first = static_cast<std::uint32_t>(shape.corners.size());
+        for (std::uint32_t i = 0; i < before.size(); ++i) {
+            if (before[i] != corners[i].along) {
+                part.before.push_back({first + i, before[i]});
+            }
+        }
+        if (!extra.empty() || !shape.extra.empty()) {  // it has them for all corners or for none
+            shape.extra.resize(first);
+            extra.resize(corners.size());
+            shape.extra.insert(shape.extra.end(), extra.begin(), extra.end());
+        }
         shape.corners.insert(shape.corners.end(), corners.begin(), corners.end());
         shape.skin.insert(shape.skin.end(), skin.begin(), skin.end());
+        const auto first_triangle = static_cast<std::uint32_t>(shape.triangles.size());
         for (const std::uint32_t corner : triangles) {
             shape.triangles.push_back(first + corner);
         }
+        return Nodes::Piece{{static_cast<std::uint32_t>(material), first, static_cast<std::uint32_t>(corners.size()), first_triangle, static_cast<std::uint32_t>(triangles.size())}, sum};
+    }
+
+    // The second places on pictures and the colours of the corners; nothing if none of these would change anything.
+    std::vector<ShapeExtra> extra_of(const cgltf_primitive& piece, std::size_t count) const {
+        std::vector<ShapeExtra> out;
+        if (const cgltf_accessor* const from = find(piece, cgltf_attribute_type_texcoord, sets_.second(piece.material))) {
+            const auto second = floats<2>(*from, cgltf_type_vec2, count);
+            const cgltf_accessor* const first = find(piece, cgltf_attribute_type_texcoord);
+            if (sets_.needs_second(piece.material) || first == nullptr || (from != first && floats<2>(*first, cgltf_type_vec2, count) != second)) {
+                out.resize(count);
+                std::ranges::transform(second, out, out.begin(), [](const std::array<float, 2>& at, ShapeExtra to) { return to.texture = at, to; });
+            }
+        }
+        if (const cgltf_accessor* const from = find(piece, cgltf_attribute_type_color)) {
+            const auto put = [&](const auto& colours) {
+                out.resize(count);
+                for (std::size_t i = 0; i < count; ++i) {
+                    for (std::size_t k = 0; k < colours[i].size(); ++k) {
+                        out[i].colour[k] = static_cast<std::uint8_t>(std::lround(255 * (colours[i][k] > 0 ? std::min(colours[i][k], 1.0F) : 0.0F)));  // 0 for what is no number
+                    }
+                }
+            };
+            if (from->type == cgltf_type_vec3) {
+                put(floats<3>(*from, cgltf_type_vec3, count));
+            } else {
+                put(floats<4>(*from, cgltf_type_vec4, count));
+            }
+        }
+        if (std::ranges::all_of(out, [](const ShapeExtra& one) { return one == ShapeExtra{}; })) {
+            out.clear();
+        }
+        return out;
+    }
+
+    // Where the file does not say which way pictures lie. Only bumps have to know it, so it is their picture that is asked, wherever it lies.
+    // Returns what ShapePart::before needs for each corner, or nothing.
+    std::vector<std::array<float, 4>> find_directions(const cgltf_material* material, bool has_places, std::vector<ShapeCorner>& corners, std::vector<std::uint32_t>& triangles, std::vector<SkinCorner>& skin, std::vector<ShapeExtra>& extra) {
+        const PictureUse<ShapePicture> bumps = material != nullptr ? out_.model.materials[static_cast<std::size_t>(material - data_.materials)].maps->normals : PictureUse<ShapePicture>{};
+        const bool on_second = bumps.picture.number != kNoPicture && bumps.set == 1;
+        if (has_places) {
+            lay_pictures(corners, triangles);
+        }
+        if (bumps.picture.number == kNoPicture || (on_second ? extra.empty() : !has_places)) {
+            return {};
+        }
+        // Moved and made larger or smaller it still lies the same way, and then the numbers stay those of ShapeCorner::texture to the last bit.
+        const bool as_told = !on_second && bumps.moved[1] == 0 && bumps.moved[3] == 0 && bumps.moved[0] > 0 && bumps.moved[4] > 0;
+        std::vector<std::array<float, 2>> places(corners.size());
+        for (std::size_t i = 0; i < corners.size(); ++i) {
+            places[i] = as_told ? corners[i].texture : moved(bumps.moved, on_second ? extra[i].texture : corners[i].texture);
+        }
+        const std::vector<std::uint32_t> copies = split_mirrored(places, triangles);
+        if ((corners_ += copies.size()) > kMostCorners) {
+            refuse("it has too many corners");
+        }
+        const auto copy = [&](auto& all) {
+            for (std::size_t i = 0; i < copies.size() && !all.empty(); ++i) {
+                all.push_back(typename std::remove_cvref_t<decltype(all)>::value_type(all[copies[i]]));
+            }
+        };
+        copy(corners), copy(places), copy(skin), copy(extra);
+        std::vector<std::array<float, 4>> before(corners.size());
+        std::ranges::transform(corners, before.begin(), &ShapeCorner::along);
+        lay_pictures(corners, places, triangles);
+        return before;
     }
 
     // Without normals every triangle is flat, says glTF. So none may share a corner with another.
-    void flatten(std::vector<ShapeCorner>& corners, std::vector<std::uint32_t>& triangles, std::vector<SkinCorner>& skin) {
+    void flatten(std::vector<ShapeCorner>& corners, std::vector<std::uint32_t>& triangles, std::vector<SkinCorner>& skin, std::vector<ShapeExtra>& extra) {
         if ((corners_ += triangles.size()) > kMostCorners) {
             refuse("it has too many corners");
         }
         std::vector<ShapeCorner> own;
         std::vector<SkinCorner> own_skin;
+        std::vector<ShapeExtra> own_extra;
         for (std::size_t i = 0; i < triangles.size(); i += 3) {
             const std::array three{corners[triangles[i]], corners[triangles[i + 1]], corners[triangles[i + 2]]};
             const auto normal = unit_of(cross(three[1].at - three[0].at, three[2].at - three[0].at));
@@ -360,8 +484,11 @@ private:
             for (std::size_t k = i; !skin.empty() && k < i + 3; ++k) {
                 own_skin.push_back(skin[triangles[k]]);
             }
+            for (std::size_t k = i; !extra.empty() && k < i + 3; ++k) {
+                own_extra.push_back(extra[triangles[k]]);
+            }
         }
-        corners = std::move(own), skin = std::move(own_skin);
+        corners = std::move(own), skin = std::move(own_skin), extra = std::move(own_extra);
         triangles.resize(corners.size());
         for (std::size_t i = 0; i < triangles.size(); ++i) {
             triangles[i] = static_cast<std::uint32_t>(i);
@@ -370,14 +497,17 @@ private:
 
     const cgltf_data& data_;
     std::filesystem::path folder_;
+    PlaceSets sets_;
     Read out_;
     std::size_t corners_ = 0;
     std::optional<Bones> bones_;
+    Nodes nodes_;
 };
 
 // Of what the file says it uses, what nobody here reads, each once and in order of the alphabet.
 std::vector<std::string_view> unknown_of(std::span<char* const> extensions) {
-    constexpr std::array<std::string_view, 4> kKnown{"KHR_materials_clearcoat", "KHR_materials_emissive_strength", "KHR_materials_transmission", "KHR_texture_transform"};
+    constexpr std::array<std::string_view, 7> kKnown{"KHR_lights_punctual",   "KHR_materials_clearcoat", "KHR_materials_emissive_strength", "KHR_materials_ior", "KHR_materials_specular",
+                                                     "KHR_materials_transmission", "KHR_texture_transform"};
     std::vector<std::string_view> out;
     for (const char* const one : extensions) {
         if (one != nullptr && !std::ranges::contains(kKnown, std::string_view(one))) {
