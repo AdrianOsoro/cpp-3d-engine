@@ -6,6 +6,7 @@
 #include <numbers>
 #include <stdexcept>
 
+#include "engine/base/trig.hpp"
 #include "engine/rigid/shapes/ray.hpp"
 #include "engine/rigid/vehicles/tyre.hpp"
 #include "engine/rigid/world/world_parts.hpp"
@@ -132,7 +133,7 @@ void Car::steer_wheels(float wanted, float seconds) {
     for (std::size_t i = 0; i < wheels_.size(); ++i) {
         const WheelPlan& w = plan_.wheels[i];
         const bool turns = w.steers && std::abs(angle) > 1e-4f;
-        wheels_[i].steers = turns ? std::atan((rear - w.at.z) / ((rear - front) / std::tan(angle) - w.at.x)) : 0;
+        wheels_[i].steers = turns ? trig::atan((rear - w.at.z) / ((rear - front) / trig::tan(angle) - w.at.x)) : 0;
     }
 }
 
@@ -141,15 +142,16 @@ void Car::steer_wheels(float wanted, float seconds) {
 void Car::find_road(const World& world, std::size_t wheel, const Transform& body) {
     const WheelPlan& plan = plan_.wheels[wheel];
     Wheel& w = wheels_[wheel];
-    const float sinks = length(world.rules().gravity) / std::pow(2 * std::numbers::pi_v<float> * plan_.hertz, 2.0f);  // of the spring under the car's weight
+    const float quick = 2 * std::numbers::pi_v<float> * plan_.hertz;
+    const float sinks = length(world.rules().gravity) / (quick * quick);  // of the spring under the car's weight
     const float above = plan_.travel + plan.radius, way = above + sinks;
-    const Vec3 up = turned(body.turn, {0, 1, 0}), forward = turned(body.turn, {std::sin(w.steers), 0, -std::cos(w.steers)});
+    const Vec3 up = turned(body.turn, {0, 1, 0}), forward = turned(body.turn, {trig::sin(w.steers), 0, -trig::cos(w.steers)});
     const Vec3 hub = turned(body.turn, plan.at) + up * above;
     const float round = std::min(plan.wide / 2, plan.radius / 2);
     float first = 1;
     w.stands = false;
     for (const float angle : kFeels) {
-        const Vec3 from = hub + (forward * std::sin(angle) - up * std::cos(angle)) * (plan.radius - round);
+        const Vec3 from = hub + (forward * trig::sin(angle) - up * trig::cos(angle)) * (plan.radius - round);
         for (const Standing& s : near_) {
             const Vec3 start = body.at - s.where.at + from;
             Vec3 out;
@@ -279,7 +281,7 @@ Car::Hold Car::hold_of(const World& world, std::size_t wheel, float seconds) con
     const WheelPlan& plan = plan_.wheels[wheel];
     const Transform body = stands(world.where(body_));
     Hold h{.wheel = wheel, .arm = w.at - body.at, .out = w.out};
-    const Vec3 ahead = turned(body.turn, {std::sin(w.steers), 0, -std::cos(w.steers)});
+    const Vec3 ahead = turned(body.turn, {trig::sin(w.steers), 0, -trig::cos(w.steers)});
     h.side = unit(cross(ahead, h.out));  // to the right
     h.forward = cross(h.out, h.side);
     const Vec3 on_road = w.at - world.where(w.on).at;
@@ -350,7 +352,7 @@ void Car::press_on_road(World& world, const Moving& car, const Hold& h, float se
     const Vec3 moves = car.over_road(h);
     const float along = w.turns * plan_.wheels[h.wheel].radius - dot(moves, h.forward);
     w.load = h.up / seconds;
-    w.slides = std::hypot(along, dot(moves, h.side));
+    w.slides = trig::hypot(along, dot(moves, h.side));
     w.slips = along / std::max(h.rolls, kCreeps) * (w.turns < 0 ? -1.0f : 1.0f);
     if (world.mass(w.on) > 0) {
         const Vec3 back = (h.forward * h.along + h.side * h.across - h.out * h.up) * (1 / seconds);

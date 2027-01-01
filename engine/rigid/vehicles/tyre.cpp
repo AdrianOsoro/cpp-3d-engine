@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "engine/base/trig.hpp"
+
 namespace engine::rigid {
 
 namespace {
@@ -14,7 +16,7 @@ constexpr float kExact = 1e-4f;                 // of the push
 
 }  // namespace
 
-float tyre_holds(float slip) { return std::sin(kFalls * std::atan(kRises * slip)); }
+float tyre_holds(float slip) { return trig::sin(kFalls * trig::atan(kRises * slip)); }
 
 Pull tyre_pull(const Tread& tread, float most, float rolls) {
     if (most <= 0 || (tread.along == 0 && tread.across == 0)) {

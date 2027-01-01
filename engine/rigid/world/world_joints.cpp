@@ -5,6 +5,7 @@
 #include <numbers>
 #include <stdexcept>
 
+#include "engine/base/trig.hpp"
 #include "engine/rigid/world/world_parts.hpp"
 
 namespace engine::rigid {
@@ -185,15 +186,15 @@ World::Pose World::pose_of(Joint& j) const {
         // points and the middle of the cone.
         const Vec3 bone = engine::turned(b.where.turn, engine::turned(back(j.lies), j.axis)), aside = cross(p.axis, bone);
         const float along = dot(p.axis, bone), sine = length(aside);
-        j.measure = std::remainder(2 * std::atan2(dot(Vec3{by.x, by.y, by.z}, j.axis), by.w), 2 * kPi);
-        p.leans = std::atan2(sine, along);
+        j.measure = std::remainder(2 * trig::atan2(dot(Vec3{by.x, by.y, by.z}, j.axis), by.w), 2 * kPi);
+        p.leans = trig::atan2(sine, along);
         p.leans_about = sine > 1e-6f ? aside * (1 / sine) : across(p.axis).one;
         p.twists = along > kBackwards;
         p.axis = p.twists ? (p.axis + bone) * (1 / (1 + along)) : bone;
         return p;
     }
     if (j.kind == JointKind::hinge) {
-        p.angle = 2 * std::atan2(dot(Vec3{by.x, by.y, by.z}, j.axis), by.w);
+        p.angle = 2 * trig::atan2(dot(Vec3{by.x, by.y, by.z}, j.axis), by.w);
         p.wrong = cross(p.axis, engine::turned(b.where.turn, engine::turned(back(j.lies), j.axis)));
         return p;
     }

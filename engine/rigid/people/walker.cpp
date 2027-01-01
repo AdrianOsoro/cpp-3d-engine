@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 
+#include "engine/base/trig.hpp"
 #include "engine/rigid/effects/pool.hpp"
 #include "engine/rigid/world/world_parts.hpp"
 
@@ -23,13 +24,13 @@ constexpr float kClimbsOut = 3;       // metres a second, up a bank
 constexpr float kBank = 0.4f;         // metres above the water: as high as that speed carries it
 
 Vec3 on_flat(Vec3 v) { return {v.x, 0, v.z}; }
-float share_of(float grip, float seconds) { return 1 - std::exp(-grip * seconds); }
+float share_of(float grip, float seconds) { return 1 - trig::exp(-grip * seconds); }
 Solid upright(float radius, float height) { return {.shape = Shape::capsule, .half = {radius, std::max(0.0f, height / 2 - radius), 0}}; }
 
 }  // namespace
 
 Walker::Walker(Place feet, WalkerRules rules)
-    : rules_(rules), solid_(upright(rules.radius, rules.height)), height_(rules.height), level_(std::cos(rules.steepest)), where_{feet + Vec3{0, rules.height / 2 + kApart, 0}, {}} {}
+    : rules_(rules), solid_(upright(rules.radius, rules.height)), height_(rules.height), level_(trig::cos(rules.steepest)), where_{feet + Vec3{0, rules.height / 2 + kApart, 0}, {}} {}
 
 Place Walker::feet() const { return where_.at + Vec3{0, -(height_ / 2 + kApart), 0}; }
 
@@ -221,7 +222,7 @@ void Walker::walk(World& world, const WalkerWish& wish, Vec3 wished, float secon
     const Vec3 base = on_ground_ ? on_flat(carried_ + bends_ * (seconds / 2)) : base_;
     const BodyId ground = on_ground_ ? stands_on_ : BodyId{};
     const Vec3 own = on_flat(velocity_) - (on_ground_ && ground != rode_ ? base : base_);  // who steps off a sledge keeps the swing
-    const float share = 1 - std::exp(-(on_ground_ ? rules_.grip : rules_.grip_in_air) * seconds);
+    const float share = 1 - trig::exp(-(on_ground_ ? rules_.grip : rules_.grip_in_air) * seconds);
     const Vec3 flat = base + own + (wished - own) * share;
     const bool jumps = on_ground_ && wish.jump > 0, stood = on_ground_ && !jumps;
     // Half of the first step's gravity is added, for the height to come out right.

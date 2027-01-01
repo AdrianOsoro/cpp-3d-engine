@@ -6,6 +6,8 @@
 #include <numbers>
 #include <stdexcept>
 
+#include "engine/base/trig.hpp"
+
 namespace engine::rigid {
 
 namespace {
@@ -22,7 +24,7 @@ Quat axes_of(Rows& m) {
             if (std::abs(m[p][q]) <= 1e-12 * (std::abs(m[p][p]) + std::abs(m[q][q]))) {
                 continue;
             }
-            const double angle = 0.5 * std::atan2(2 * m[p][q], m[p][p] - m[q][q]), c = std::cos(angle), s = std::sin(angle);
+            const double angle = 0.5 * trig::atan2(2 * m[p][q], m[p][p] - m[q][q]), c = trig::cos(angle), s = trig::sin(angle);
             const Rows was = m;
             // m = R^T m R, of which only the two rows and columns p and q change.
             const std::size_t k = 3 - p - q;
@@ -31,8 +33,8 @@ Quat axes_of(Rows& m) {
             m[p][q] = m[q][p] = 0;
             m[p][k] = m[k][p] = c * was[p][k] + s * was[q][k];
             m[q][k] = m[k][q] = c * was[q][k] - s * was[p][k];
-            const float half = static_cast<float>(angle / 2), sine = std::sin(half);  // p, q and the third stand like x, y and z
-            all = all * Quat{k == 0 ? sine : 0, k == 1 ? sine : 0, k == 2 ? sine : 0, std::cos(half)};
+            const float half = static_cast<float>(angle / 2), sine = trig::sin(half);  // p, q and the third stand like x, y and z
+            all = all * Quat{k == 0 ? sine : 0, k == 1 ? sine : 0, k == 2 ? sine : 0, trig::cos(half)};
         }
     }
     return evened(all);

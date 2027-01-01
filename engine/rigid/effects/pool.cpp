@@ -5,6 +5,7 @@
 #include <cmath>
 #include <numbers>
 
+#include "engine/base/trig.hpp"
 #include "engine/rigid/shapes/outline.hpp"
 
 namespace engine::rigid {
@@ -54,7 +55,7 @@ struct Segment {
 };
 Segment segment(float at) {
     at = std::clamp(at, -1.0f, 1.0f);
-    const float edge = std::sqrt(1 - at * at), area = std::acos(-at) + at * edge;
+    const float edge = std::sqrt(1 - at * at), area = trig::acos(-at) + at * edge;
     return {area, area > 1e-6f ? -2 * edge * edge * edge / (3 * area) : 0};
 }
 

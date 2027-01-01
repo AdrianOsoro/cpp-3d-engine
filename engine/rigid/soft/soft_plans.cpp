@@ -6,6 +6,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "engine/base/trig.hpp"
+
 namespace engine::rigid {
 
 namespace {
@@ -31,7 +33,7 @@ SoftPlan cloth(const ClothPlan& plan) {
     }
     // A tie stands for the strip of cloth on both sides of it. A strip at the edge is half as wide.
     const auto tie = [&](std::uint32_t one, std::uint32_t two, float gives) { out.ties.push_back({one, two, gives}); };
-    const float slant = std::hypot(x, y), slanted = slant / (plan.stiff * std::max(plan.slants, 1e-4f) * std::min(x, y) / 2);
+    const float slant = trig::hypot(x, y), slanted = slant / (plan.stiff * std::max(plan.slants, 1e-4f) * std::min(x, y) / 2);
     for (int row = 0; row <= plan.down; ++row) {
         for (int column = 0; column <= plan.across; ++column) {
             const float wide = row == 0 || row == plan.down ? 0.5f : 1, high = column == 0 || column == plan.across ? 0.5f : 1;

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <vector>
 
+#include "engine/base/trig.hpp"
 #include "engine/rigid/world/world_parts.hpp"
 
 namespace engine::rigid {
@@ -122,7 +123,7 @@ void World::fall_asleep(float seconds) {
         // Slow, or going nowhere: where a joint wants one thing and an edge another, a hand may tremble for ever.
         const bool slow = length(b.velocity) + length(b.spin) * b.reach < kStill;
         const bool jointed = b.family != UINT32_MAX;
-        const float turned = !jointed ? 0 : 2 * std::acos(std::min(std::abs((back(b.rests.turn) * b.where.turn).w), 1.0f));
+        const float turned = !jointed ? 0 : 2 * trig::acos(std::min(std::abs((back(b.rests.turn) * b.where.turn).w), 1.0f));
         if (slow || (jointed && length(b.where.at - b.rests.at) + turned * b.reach < kTrembles)) {
             b.still += seconds;
         } else {

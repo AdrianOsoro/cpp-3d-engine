@@ -158,6 +158,19 @@ endif()
 check("^engine/(base|animation|view|tools/convert)/" ${ROOT}/engine/tools/convert)
 check("^([^e]|e[^n]|en[^g])" ${ROOT}/src ${ROOT}/tests)
 
+# Each maths library rounds sines and the like in its own way, so what moves bodies takes those of base/trig.hpp: then they fall the same on every computer.
+set(libraries_own "std::(sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|exp|exp2|expm1|log|log2|log10|log1p|pow|hypot|cbrt)f?\\(")
+files_in(moving ${ROOT}/engine/rigid)
+foreach(file ${moving} ${ROOT}/engine/base/rotation.hpp ${ROOT}/engine/base/maths.hpp)
+  file(STRINGS ${file} lines REGEX "${libraries_own}")
+  if(lines)
+    list(APPEND failed "${file} takes from the maths library what base/trig.hpp has: ${lines}")
+  endif()
+endforeach()
+if(NOT "x = std::sin(1)" MATCHES "${libraries_own}" OR "std::sqrt(trig::sin(1))" MATCHES "${libraries_own}")
+  message(FATAL_ERROR "the check does not notice a sine of the library")
+endif()
+
 # Only the panel knows ImGui, and only tools have a panel: never what a finished game is made of.
 files_in(files ${ROOT}/engine)
 foreach(file ${files})

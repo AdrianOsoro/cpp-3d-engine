@@ -961,6 +961,9 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   and whose it was; also how deep bodies lie in each other, how far joints gape, and how many joules sleep takes away. A world with `Rules::exact` is for tests and measurements:
   nothing sleeps, the limits are lifted where that is possible whatever it costs, and where it is not `step()` throws `LimitHit` (`engine_rigid_report_test`).
   `FixedSteps::run` takes exactly as many steps as it is told. Exact does not mean true: the solver is of first order, and how far off it is stands in the next point.
+- **The same on every computer.** What moves bodies adds, multiplies, divides and takes roots, which every processor rounds alike, and nothing else: sines, arc tangents and
+  the exponential of each maths library differ in their last digit, so `base/trig.hpp` has its own, and `engine_layers` lets nobody in `rigid/` take another. One world with something
+  of everything ends with the same number in every build (`engine_rigid_same_test`); tried with GCC and Clang, `-O1` and `-O3`, for this processor and for any PC.
 - **The physics is held against the world outside.** `engine_measured_motion_test` and `engine_measured_grip_test` write a table: what was measured or follows exactly, its
   source, and what comes out with 60, 240 and 960 steps a second. At 240 a block slides and a ball rolls down a slope to 0.3 %, a top goes round to 0.1 %, a brick that rocks
   strikes the floor to 0.1 %, and stones of a metre fall as fast as the exact solution says to 1 %. What is not yet right is marked as known, with the reason, in the

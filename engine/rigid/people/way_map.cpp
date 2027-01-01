@@ -5,6 +5,7 @@
 #include <numbers>
 
 #include "engine/base/shortcuts.hpp"
+#include "engine/base/trig.hpp"
 
 namespace engine::rigid {
 
@@ -16,7 +17,7 @@ constexpr float kFarthestStraight = 16;   // metres: further than that nobody se
 constexpr float kLevel = 0.98f;           // the upward part of a surface's direction: with more than this a ball surely lies on it, and on no edge
 constexpr float kNear = 0.15f;            // metres from a point: it is reached
 
-float flat(Vec3 v) { return std::hypot(v.x, v.z); }
+float flat(Vec3 v) { return trig::hypot(v.x, v.z); }
 
 }  // namespace
 
@@ -36,7 +37,7 @@ std::optional<Place> WayMap::settle(const World& world, Place low, float deepest
     if (!ground) {
         return std::nullopt;
     }
-    const float level = std::cos(rules_.walker.steepest);
+    const float level = trig::cos(rules_.walker.steepest);
     if (ground->out.y < kLevel) {
         // On the edge of a step a ball touches aslant, although the step is level. A line sees what is really below the middle; and from there the edge
         // must be no higher than a step, or one would creep up the side of a wall bit by bit.

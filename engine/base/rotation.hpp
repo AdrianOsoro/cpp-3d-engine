@@ -11,6 +11,7 @@
 #include <cmath>
 
 #include "engine/base/maths.hpp"
+#include "engine/base/trig.hpp"
 
 namespace engine {
 
@@ -32,8 +33,8 @@ inline Quat evened(Quat q) {
 }
 // `axis` has length 1.
 inline Quat turn_about(Vec3 axis, float radians) {
-    const float s = std::sin(radians / 2);
-    return {axis.x * s, axis.y * s, axis.z * s, std::cos(radians / 2)};
+    const float s = trig::sin(radians / 2);
+    return {axis.x * s, axis.y * s, axis.z * s, trig::cos(radians / 2)};
 }
 // v + 2w(q x v) + 2 q x (q x v): the same as q * v * back(q), with half the work.
 constexpr Vec3 turned(Quat q, Vec3 v) {
@@ -66,9 +67,9 @@ inline Quat between(Quat a, Quat b, float part) {
     }
     float of_a = 1 - part, of_b = part;
     if (along < 0.9995f) {  // nearer than that the straight line is as good, and sin(angle) would be too small to divide by
-        const float angle = std::acos(along), by = 1 / std::sin(angle);
-        of_a = std::sin(of_a * angle) * by;
-        of_b = std::sin(of_b * angle) * by;
+        const float angle = trig::acos(along), by = 1 / trig::sin(angle);
+        of_a = trig::sin(of_a * angle) * by;
+        of_b = trig::sin(of_b * angle) * by;
     }
     return evened(Quat{a.x * of_a + b.x * of_b, a.y * of_a + b.y * of_b, a.z * of_a + b.z * of_b, a.w * of_a + b.w * of_b});
 }

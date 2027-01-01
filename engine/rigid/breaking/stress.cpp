@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "engine/base/trig.hpp"
+
 namespace engine::rigid {
 
 namespace {
@@ -245,7 +247,7 @@ Strain Stress::strain(std::size_t seam) const {
     const double w = static_cast<double>(s.half_wide), h = static_cast<double>(s.half_high), area = 4 * w * h;
     const double even = by[0] / area, bent = std::abs(by[4]) * 3 / (area * h) + std::abs(by[5]) * 3 / (area * w);
     // Sideways a seam bears half as much again in its middle as on the average.
-    const double sideways = 1.5 * std::hypot(by[1], by[2]) / area + std::abs(by[3]) * 3 * std::hypot(w, h) / (area * (w * w + h * h));
+    const double sideways = 1.5 * trig::hypot(by[1], by[2]) / area + std::abs(by[3]) * 3 * trig::hypot(w, h) / (area * (w * w + h * h));
     return {static_cast<float>(even + bent), static_cast<float>(bent - even), static_cast<float>(sideways)};
 }
 

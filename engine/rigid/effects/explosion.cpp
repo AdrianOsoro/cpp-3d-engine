@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <numbers>
 
+#include "engine/base/trig.hpp"
 #include "engine/rigid/shapes/ray.hpp"
 #include "engine/rigid/world/world_parts.hpp"
 
@@ -43,13 +44,13 @@ void cut_round(float radius, float line, std::vector<Patch>& out) {
     constexpr float kGolden = 2.399963f, kWhole = 2 * std::numbers::pi_v<float>;  // each a golden angle on from the last: evenly over the ball
     for (int i = 0; i < kPoints; ++i) {
         const float y = 1 - (2 * static_cast<float>(i) + 1) / kPoints, wide = std::sqrt(1 - y * y), round = kGolden * static_cast<float>(i);
-        const Vec3 away{wide * std::cos(round), y, wide * std::sin(round)};
+        const Vec3 away{wide * trig::cos(round), y, wide * trig::sin(round)};
         out.push_back({away * radius + Vec3{0, y > 0 ? line : -line, 0}, away, 2 * kWhole * radius * radius / kPoints});
     }
     const int rings = line > 0 ? std::clamp(static_cast<int>(std::ceil(2 * line / kPatch)), 1, kMost) : 0;
     for (int k = 0; k < rings * kRound; ++k) {
         const float round = kWhole * static_cast<float>(k % kRound) / kRound;
-        const Vec3 away{std::cos(round), 0, std::sin(round)};
+        const Vec3 away{trig::cos(round), 0, trig::sin(round)};
         const int ring = k / kRound;
         out.push_back({away * radius + Vec3{0, line * (static_cast<float>(2 * ring + 1) / static_cast<float>(rings) - 1), 0}, away, kWhole * radius * 2 * line / static_cast<float>(rings * kRound)});
     }
