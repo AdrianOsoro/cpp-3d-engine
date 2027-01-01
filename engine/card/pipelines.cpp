@@ -274,7 +274,6 @@ void CardParts::resize(CardView& view, int wide, int high) {
         view.waters.take_beds({});  // first, as all pictures of the old size
         view.waters.take_beds(waters->bed_picture(view.scene));
     }
-    view.picture = make_texture(device, "picture", kPictureFormat, kDrawnAndRead, wide, high);
     if (view.share < 1) {
         view.small = make_texture(device, "picture, not yet enlarged", kFinePictureFormat, kDrawnAndRead, view.scene.width, view.scene.height);
         if (!view.enlarger || view.made_for != view.how) {
@@ -283,6 +282,8 @@ void CardParts::resize(CardView& view, int wide, int high) {
         }
         view.enlarger->resize(view.scene, {wide, high});
     }
+    // Last: as long as it is not there, the next one to draw knows that the card refused something, and asks for all of it again.
+    view.picture = make_texture(device, "picture", kPictureFormat, kDrawnAndRead, wide, high);
 }
 
 }  // namespace engine

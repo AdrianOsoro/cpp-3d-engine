@@ -157,6 +157,9 @@ struct CardParts {
     CardParts(const CardParts&) = delete;
     CardParts& operator=(const CardParts&) = delete;
 
+    // A picture may be called off at any moment before the card has it. So whatever goes to the card with one, or is drawn once and used for later ones, counts as
+    // there only in handed_in(), which each part that has such things is told after that; until then it stays, and goes along with the next picture.
+    //
     // card_parts.cpp. What these mean is said beside the same calls of CardPainter.
     void draw(CardView& view, const Camera& camera, std::span<const DrawItem> items, bool new_frame);
     void draw_share(CardView& view, double share, Enlarge how);
@@ -189,6 +192,7 @@ struct CardParts {
     void give_back(const Kept& mesh);
     std::byte* stage(std::uint32_t block, std::uint32_t to, std::uint32_t bytes);
     void flush(SDL_GPUCommandBuffer* with);  // sends off what is staged, with this picture, or by itself if there is none
+    void meshes_handed_in();
     void index_up_to(std::uint32_t rectangles);
 
     // clouds.cpp

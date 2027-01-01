@@ -48,7 +48,8 @@ private:
     engine::Descriptions kinds_;
     engine::Scene scene_;
     ViewedModels models_;
-    Box box_;
+    engine::Place near_;  // whole kilometres or so, where the scene is, which may be too far from the middle of its world for the floats of a Box
+    Box box_;             // from there
     std::shared_ptr<const engine::Daylight> day_;
     engine::MeshId ground_{};
     engine::MaterialId stone_{};
@@ -56,6 +57,7 @@ private:
 };
 
 // A scene without the lines that tell of kinds of data that are not among `kinds`; their names, each once, come to `dropped`. Every line that stays keeps its number.
+// A thing that has nothing else stays too, with one of `kinds` that says nothing of it ("before"), since others may name it and a scene takes none without any.
 std::string known_lines(std::string_view scene, const engine::Descriptions& kinds, std::vector<std::string>& dropped);
 
 }  // namespace viewer

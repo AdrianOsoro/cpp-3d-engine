@@ -3,6 +3,7 @@
 #include "engine/rigid/soft/soft_plans.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <memory>
@@ -14,6 +15,7 @@
 #include "engine/base/jobs.hpp"
 #include "engine/rigid/shapes/ground.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/tests/dice.hpp"
 
 using namespace engine;
 using namespace engine::rigid;
@@ -328,9 +330,43 @@ void test_wrong_plans() {
     }
 }
 
+// What is solved eight at a time has to come out as one after another: no two of a row share a point, and of two that share one the earlier comes first.
+void test_rows_of_eight() {
+    constexpr std::uint32_t kPoints = 300;
+    Dice dice;
+    std::vector<std::array<std::uint32_t, 3>> things(2000);
+    for (auto& thing : things) {
+        const std::uint32_t first = dice.next(kPoints);
+        thing = {first, (first + 1 + dice.next(20)) % kPoints, (first + 30 + dice.next(200)) % kPoints};
+    }
+    const std::vector<Which> rows = rows_of_eight<3>(things, kPoints);
+    std::vector<int> seen(things.size());
+    std::vector<std::uint32_t> last(kPoints);  // who moved each point last, counted from 1
+    for (const Which& row : rows) {
+        for (std::size_t lane = 0; lane < kLanes; ++lane) {
+            if (lane > 0 && row[lane] == row[0]) {
+                continue;  // a lane that was left
+            }
+            ++seen[row[lane]];
+            for (const std::uint32_t point : things[row[lane]]) {
+                CHECK(last[point] < row[lane] + 1);
+                last[point] = row[lane] + 1;
+                for (std::size_t other = 0; other < lane; ++other) {
+                    CHECK(row[other] == row[0] || std::ranges::find(things[row[other]], point) == things[row[other]].end());
+                }
+                CHECK(lane == 0 || std::ranges::find(things[row[0]], point) == things[row[0]].end());
+            }
+        }
+    }
+    CHECK(std::ranges::all_of(seen, [](int n) { return n == 1; }));
+    std::println("{} things of three points in {} rows of eight", things.size(), rows.size());
+    CHECK(rows.size() < things.size() / 6);
+}
+
 }  // namespace
 
 int main() {
+    test_rows_of_eight();
     test_stretches();
     test_bends();
     test_falls();

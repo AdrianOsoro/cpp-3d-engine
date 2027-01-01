@@ -4,6 +4,7 @@
 
 #include "engine/card/surroundings.hpp"
 #include "engine/card/view_state.hpp"
+#include "engine/render/from_eye.hpp"
 
 namespace engine {
 
@@ -110,7 +111,7 @@ void CardParts::draw_after_solid(CardView& view, WorldPass& to, Frames& frames, 
 
 // Lit as the world is, but for the lamps: which of them reach where is only known for what the eye sees.
 void CardParts::take_surroundings(CardView& view, SDL_GPUCommandBuffer* buffer, const Camera& camera, bool new_frame) {
-    const std::size_t sides = surroundings->sides_due(new_frame);
+    const std::size_t sides = surroundings->begin(new_frame);
     if (sides == 0) {
         return;
     }
@@ -139,7 +140,7 @@ FrameUniform CardParts::frame_of(const CardView& view, const Camera& camera) con
     return {four(camera.right, camera.half_width),
                 four(camera.up, camera.half_height),
                 four(camera.forward, camera.nearest),
-                {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), tight_curves ? 1 : 0},
+                whole_metres(metres, tight_curves ? 1 : 0),
                 four(camera.eye - metres, grow),
                 four(day.to_sun, day.haze_metres),
                 four(day.sun_light, day.glowing),

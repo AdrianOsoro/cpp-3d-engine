@@ -349,7 +349,7 @@ private:
     void walk(const Key& key, const Camera& camera);
     bool ready(const Key& key) const;
     bool in_view(const Key& key, const Camera& camera) const;
-    std::uint8_t skirts_of(const Key& key) const;  // a bit for each side where the last picture has no column of the same level
+    void find_skirts();
 
     WorldSource& source_;
     Painter& painter_;
@@ -366,6 +366,7 @@ private:
     std::vector<Wish> wishes_;
     std::set<Key> told_;  // regions whose trouble has been named
     std::vector<Key> drawn_;  // sorted
+    std::vector<std::uint8_t> skirts_;  // and of each a bit for each side where it has no neighbour of the same level
     Place drawn_from_;
     std::vector<Key> coarse_casters_;
     std::uint64_t mesh_changes_ = 0;  // how often a column has got other meshes, or lost them

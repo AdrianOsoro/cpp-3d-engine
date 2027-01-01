@@ -97,6 +97,42 @@ void test_places() {
     CHECK(throws<std::logic_error>([&] { scene.fill(snapshot, 1, library); }));
 }
 
+// Somebody who drives off picks up what lies there: until then it lies where it lay, and then it goes along. So does what hangs on it.
+void test_hung_on_the_way(float turn) {
+    Scene scene(kKinds);
+    Library library;
+    Things& things = scene.things();
+    Jobs jobs(1);
+    Family family;
+    const Thing car = things.make(posed({0, 0, 0}, 0), Before{}), crate = things.make(posed({4, 0, 1}, 0.5F), Before{}), lid = things.make(Pose{}, Before{});
+    CHECK(hang(things, lid, crate, {{0, 1, 0}, {}}));
+    for (const Thing thing : {car, crate, lid}) {
+        scene.add(thing);
+        scene.show(thing, {.path = "models/box.shape"});
+    }
+    const auto places = [&](float part) {
+        Snapshot snapshot;
+        scene.fill(snapshot, part, library);
+        CHECK(snapshot.size() == 3);
+        return std::array{snapshot.places()[1], snapshot.places()[2]};
+    };
+    remember(things, jobs);
+    things.set(car, posed({3, 0, 0}, turn));
+    CHECK(hang_as_it_is(things, crate, car));
+    family.follow(things, jobs);
+    for (const float part : {0.0F, 1.0F}) {
+        CHECK(near(places(part)[0], {4, 0, 1}) && near(places(part)[1], {4, 1, 1}));
+    }
+    // From the next step on it is as if it had always hung there.
+    remember(things, jobs);
+    things.set(car, posed({5, 0, 0}, turn));
+    family.follow(things, jobs);
+    CHECK(near(places(0)[0], {4, 0, 1}) && near(places(0.5F)[0], {5, 0, 1}) && near(places(1)[1], {6, 1, 1}));
+    // The same if something lies between that has no Before, since it never moves by itself.
+    things.take_away<Before>(crate);
+    CHECK(near(places(0)[0], {4, 0, 1}) && near(places(0)[1], {4, 1, 1}) && near(places(0.5F)[1], {5, 1, 1}) && near(places(1)[1], {6, 1, 1}));
+}
+
 void test_sizes_and_pieces() {
     Scene scene(kKinds);
     Library library;
@@ -204,6 +240,8 @@ void test_cost() {
 
 int main() {
     test_places();
+    test_hung_on_the_way(0);  // then not one bit of its place changes when it is worked out from that of the car
+    test_hung_on_the_way(kPi / 2);
     test_sizes_and_pieces();
     test_same_order();
     test_cost();

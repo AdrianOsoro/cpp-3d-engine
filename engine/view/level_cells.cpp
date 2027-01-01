@@ -22,6 +22,20 @@ bool closed(const LookTable& looks, const PackedSection* section) {
     return section == nullptr || (section->same_everywhere() && (looks.traits(section->everywhere()) & LookTable::kClosed) != 0);
 }
 
+// What eight cells of one kind become.
+CellId coarser_cell(const LookTable& far, CellId id) { return (far.traits(id) & LookTable::kFillsFarCells) != 0 ? id : kEmpty; }
+
+// Most rows lie wholly in air, in rock or in one wall. Looks at all of them without leaving early, which the compiler does in a few steps.
+bool all_the_same(const std::array<const CellId*, 4>& rows) {
+    unsigned differs = 0;
+    for (const CellId* const row : rows) {
+        for (int x = 0; x < kSectionEdge; ++x) {
+            differs |= static_cast<unsigned>(row[x] ^ rows[0][0]);
+        }
+    }
+    return differs == 0;
+}
+
 }  // namespace
 
 const PackedSection& LevelCells::at(Int3 place) const {
@@ -134,25 +148,31 @@ void halve(const LookTable& far, CellsView fine, Int3 corner, CellsSpan coarse) 
             CellId* to = coarse.data() + cell_index(corner.x * kHalf, corner.y * kHalf + y, corner.z * kHalf + z);
             const std::array<const CellId*, 4> rows{fine.data() + cell_index(0, 2 * y, 2 * z), fine.data() + cell_index(0, 2 * y, 2 * z + 1),
                                                     fine.data() + cell_index(0, 2 * y + 1, 2 * z), fine.data() + cell_index(0, 2 * y + 1, 2 * z + 1)};
+            if (all_the_same(rows)) {
+                std::fill_n(to, kHalf, coarser_cell(far, rows[0][0]));
+                continue;
+            }
             for (int x = 0; x < kHalf; ++x) {
                 std::array<CellId, 8> ids{};
                 for (std::size_t i = 0; i < 8; ++i) {
                     ids[i] = rows[i >> 1][static_cast<std::size_t>(2 * x) + (i & 1)];
                 }
                 if (std::ranges::all_of(ids, [&](CellId id) { return id == ids[0]; })) {
-                    to[x] = (far.traits(ids[0]) & LookTable::kFillsFarCells) != 0 ? ids[0] : kEmpty;
+                    to[x] = coarser_cell(far, ids[0]);
                     continue;
                 }
-                int filled = 0, best_votes = 0;
+                static constexpr std::array<std::uint16_t, 8> kCounts{1, 1, 1, 1, 2, 2, 2, 2};  // the upper ones are what one sees
+                int filled = 0;
+                std::uint16_t best_votes = 0;  // as wide as a cell, so that all eight are compared at once
                 CellId best = kEmpty;
                 for (std::size_t i = 0; i < 8; ++i) {
                     if ((far.traits(ids[i]) & LookTable::kFillsFarCells) == 0) {
                         continue;
                     }
                     ++filled;
-                    int votes = 0;
+                    std::uint16_t votes = 0;
                     for (std::size_t j = 0; j < 8; ++j) {
-                        votes += ids[j] == ids[i] ? (j >= 4 ? 2 : 1) : 0;
+                        votes = static_cast<std::uint16_t>(votes + (ids[j] == ids[i] ? kCounts[j] : 0));
                     }
                     if (votes > best_votes) {
                         best_votes = votes;
@@ -178,7 +198,7 @@ PackedSection coarser_section(const LevelCells& fine, const LookTable& far, Int3
     }
     const PackedSection& first = *parts[0];
     if (std::ranges::all_of(parts, [&](const PackedSection* part) { return part->same_everywhere() && part->everywhere() == first.everywhere(); })) {
-        return PackedSection((far.traits(first.everywhere()) & LookTable::kFillsFarCells) != 0 ? first.everywhere() : kEmpty);
+        return PackedSection(coarser_cell(far, first.everywhere()));
     }
     for (int i = 0; i < 8; ++i) {
         parts[static_cast<std::size_t>(i)]->unpack(small);

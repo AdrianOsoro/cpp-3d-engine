@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
+#include <new>
 #include <optional>
 #include <stdexcept>
 
@@ -118,7 +120,9 @@ void ViewedModels::load(const std::string& path) {
     auto model = std::make_unique<Model>(renderer_);
     try {
         model->keep(read);
-    } catch (const std::runtime_error& error) {
+    } catch (const std::bad_alloc&) {
+        throw;
+    } catch (const std::exception& error) {  // the card has no room, or this is more than a renderer takes, which it calls an invalid argument
         throw std::runtime_error(file.string() + ": " + error.what());
     }
     for (std::size_t i = 0; i < read.parts.size(); ++i) {
