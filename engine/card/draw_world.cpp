@@ -38,7 +38,6 @@ SDL_GPUTexture* CardParts::draw_world(CardView& view, SDL_GPUCommandBuffer* buff
 
     // The soft shade falls on what hides everything behind it. So water and glass come after it, into the light that it has left.
     const bool shades = view.occlusion && view.smoother && !view.smoother->rests();
-    std::uint32_t next = 0;
     view.numbers.calls = 0;
     {
         const std::array<SDL_GPUColorTargetInfo, 2> targets = world_targets(view, nullptr);
@@ -53,7 +52,6 @@ SDL_GPUTexture* CardParts::draw_world(CardView& view, SDL_GPUCommandBuffer* buff
         if (!shades) {
             draw_after_solid(view, to, frames, camera);
         }
-        next = to.next;
     }
     SDL_GPUTexture* lit = view.light.get();
     if (shades) {
@@ -64,7 +62,7 @@ SDL_GPUTexture* CardParts::draw_world(CardView& view, SDL_GPUCommandBuffer* buff
                 const std::array<SDL_GPUColorTargetInfo, 2> targets = world_targets(view, lit);
                 const SDL_GPUDepthStencilTargetInfo deep = world_depth(view, lit);
                 const RenderPass world(buffer, "water and glass", targets, &deep);
-                WorldPass to{buffer, world.get(), next};
+                WorldPass to{buffer, world.get()};
                 bind_world(view, to.pass);
                 draw_after_solid(view, to, frames, camera);
             }
@@ -88,24 +86,12 @@ void CardParts::bind_world(const CardView& view, SDL_GPURenderPass* pass) const 
     probes->bind(pass, 11);
 }
 
-bool CardParts::any_after_solid(const CardView& view) const { return view.waters.any_in_view() || view.framed || !view.line_ends.empty() || !view.glass_runs.empty() || view.models.any_clear() || view.shapes.any_clear(); }
+bool CardParts::any_after_solid(const CardView& view) const { return !view.panes.empty() || view.framed || !view.line_ends.empty(); }
 
 void CardParts::draw_after_solid(CardView& view, WorldPass& to, Frames& frames, const Camera& camera) {
-    SDL_GPUCommandBuffer* const buffer = to.buffer;
-    view.numbers.calls += view.waters.draw(buffer, to.pass, *this, view, camera.eye);
-    if (view.framed) {
-        draw_outline(view, buffer, to.pass, camera);
-    }
-    if (!view.line_ends.empty()) {
-        draw_debug(view, to.pass);
-    }
-    bind_light(view, to.pass);  // again: the clouds lay there
-    draw_glass(view, to, frames);
-    // After the panes of the land: right for whoever sits in a tram, wrong only where its window is seen through one of a house.
-    view.models.draw_clear(buffer, to.pass);
-    view.shapes.draw_clear(buffer, to.pass);
+    draw_panes(view, to, frames, camera);
     if (!view.smoother) {
-        view.puffs.draw_in_scene(buffer, to.pass, *this, view, camera.eye);
+        view.puffs.draw_in_scene(to.buffer, to.pass, *this, view, camera.eye);
     }
 }
 
@@ -317,16 +303,53 @@ void CardParts::draw_sky(const WorldPass& to, const Frames& frames) const {
     SDL_PushGPUFragmentUniformData(to.buffer, 0, &frames.frame, sizeof(frames.frame));
 }
 
-void CardParts::draw_glass(CardView& view, WorldPass& to, Frames& frames) {
-    if (view.glass_runs.empty()) {
-        return;
+void CardParts::draw_panes(CardView& view, WorldPass& to, Frames& frames, const Camera& camera) {
+    const std::span<const Pane> panes = view.panes.order();
+    const auto is_water = [](const Pane& pane) { return pane.kind == PaneKind::water_of_cells || pane.kind == PaneKind::water_surface; };
+    const auto first_glass = static_cast<std::uint32_t>(view.numbers.commands - view.waters.commands().size() - view.glass_commands.size());
+    // Lines are mixed with what lies behind them too, but water hides them and glass does not: so they come after the last water.
+    const auto lines_at = static_cast<std::size_t>(std::ranges::find_if(panes.rbegin(), panes.rend(), is_water).base() - panes.begin());
+    const auto draw_lines = [&] {
+        if (view.framed) {
+            draw_outline(view, to.buffer, to.pass, camera);
+        }
+        if (!view.line_ends.empty()) {
+            draw_debug(view, to.pass);
+        }
+    };
+    for (std::size_t i = 0; i < panes.size(); ++i) {
+        const Pane& one = panes[i];
+        if (i == lines_at) {
+            draw_lines();
+        }
+        if (i == 0 || i == lines_at || panes[i - 1].kind != one.kind) {
+            // Panes side by side must not reach over each other, or their common edge would be tinted twice.
+            FrameUniform corners = frames.leaning;
+            corners.eye_rest[3] = is_water(one) ? corners.eye_rest[3] : 0;
+            SDL_PushGPUVertexUniformData(to.buffer, 0, &corners, sizeof(corners));
+            if (is_water(one)) {
+                view.waters.begin(to.buffer, to.pass, *this, view, camera.eye, one.kind);
+            } else {
+                bind_world(view, to.pass);  // again: others lay there
+            }
+            if (one.kind == PaneKind::glass_of_cells) {
+                SDL_BindGPUGraphicsPipeline(to.pass, programs.glass.get());
+            }
+        }
+        if (is_water(one)) {
+            const NamedWork work(to.buffer, "water");
+            view.numbers.calls += view.waters.draw(to.buffer, to.pass, *this, view, camera.eye, one);
+        } else if (one.kind == PaneKind::glass_of_cells) {
+            to.next = first_glass + one.first;
+            run_commands(view, to, one.block, one.count);
+        } else if (one.kind == PaneKind::model) {
+            view.models.draw_clear(to.buffer, to.pass, one.first, one.count);
+        } else {
+            view.shapes.draw_clear(to.buffer, to.pass, one.first, one.count);
+        }
     }
-    // Panes side by side must not reach over each other, or their common edge would be tinted twice.
-    frames.leaning.eye_rest[3] = 0;
-    SDL_PushGPUVertexUniformData(to.buffer, 0, &frames.leaning, sizeof(frames.leaning));
-    SDL_BindGPUGraphicsPipeline(to.pass, programs.glass.get());
-    for (const Run& one : view.glass_runs) {
-        run_commands(view, to, one.block, one.count);
+    if (lines_at == panes.size()) {
+        draw_lines();
     }
 }
 

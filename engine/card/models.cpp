@@ -71,17 +71,36 @@ ModelHandle Models::keep(const BoxModel& model) {
         words.push_back(word({m.rough, m.metal, 0}, 0));
     }
     Kept kept{.buffer = {}, .boxes = static_cast<std::uint32_t>(model.boxes.size()), .parts = static_cast<std::uint32_t>(model.parts.size()), .colours = static_cast<std::uint32_t>(model.colours),
-              .variants = static_cast<std::uint32_t>(model.variants), .any_clear = std::ranges::any_of(model.palette, [](const Material& m) { return m.opacity < 1; }), .around = {}};
-    for (std::size_t part = 0; part < model.parts.size(); ++part) {
+              .variants = static_cast<std::uint32_t>(model.variants), .around = {}};
+    // A ball round those boxes of a part that are `wanted`, or -1 if there are none.
+    const auto ball = [&](std::size_t part, const auto& wanted) {
         Vec3 low{1e30F, 1e30F, 1e30F}, high = low * -1;
         for (const ModelBox& box : model.boxes) {
-            if (box.part == part) {
+            if (box.part == part && wanted(box)) {
                 low = {std::min(low.x, box.low.x), std::min(low.y, box.low.y), std::min(low.z, box.low.z)};
                 high = {std::max(high.x, box.high.x), std::max(high.y, box.high.y), std::max(high.z, box.high.z)};
             }
         }
         const Vec3 half = (high - low) * 0.5F;
-        kept.around.push_back(low.x > high.x ? Caster{{}, -1} : Caster{(low + high) * 0.5F, std::sqrt(dot(half, half))});  // -1: it has no boxes
+        return low.x > high.x ? Caster{{}, -1} : Caster{(low + high) * 0.5F, std::sqrt(dot(half, half))};
+    };
+    // Of any variant: each has its own colours, one after another.
+    const auto clear = [&](const ModelBox& box) {
+        return std::ranges::any_of(box.colour, [&](std::size_t colour) {
+            for (; colour < model.palette.size(); colour += model.colours) {
+                if (model.palette[colour].opacity < 1) {
+                    return true;
+                }
+            }
+            return false;
+        });
+    };
+    for (std::uint32_t part = 0; part < kept.parts; ++part) {
+        kept.around.push_back(ball(part, [](const ModelBox&) { return true; }));
+        if (kept.glass.radius < 0) {
+            kept.glass = ball(part, clear);
+            kept.clear_part = part;
+        }
     }
     if (kept.boxes > 0) {
         kept.buffer = filled(device_, "model", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, std::as_bytes(std::span(words)));
@@ -149,9 +168,9 @@ void ModelsInView::send(SDL_GPUCommandBuffer* buffer, bool before) {
             const std::uint32_t variant = group.variants[i] % shown.model->variants;
             std::memcpy(to + variants_from + (shown.first_thing + i) * sizeof(variant), &variant, sizeof(variant));
         }
-        for (std::uint32_t i = 0; shown.model->any_clear && !shown.only_shadow && i < shown.things; ++i) {
-            const auto& m = group.placements[std::size_t{i} * shown.model->parts].m;
-            panes_.push_back({m[3] * m[3] + m[7] * m[7] + m[11] * m[11], static_cast<std::uint32_t>(g), i});
+        for (std::uint32_t i = 0; shown.model->glass.radius >= 0 && !shown.only_shadow && i < shown.things; ++i) {
+            const Vec3 middle = group.placements[std::size_t{i} * shown.model->parts + shown.model->clear_part].put(shown.model->glass.middle);
+            panes_.push_back({dot(middle, middle), static_cast<std::uint32_t>(g), i, middle, shown.model->glass.radius});
         }
     }
     SDL_UnmapGPUTransferBuffer(device_, way_.get());
@@ -163,7 +182,7 @@ void ModelsInView::send(SDL_GPUCommandBuffer* buffer, bool before) {
             }
         }
     }
-    std::ranges::stable_sort(panes_, std::ranges::greater{}, &Pane::distance);
+    std::ranges::stable_sort(panes_, std::ranges::greater{}, &PlacedPane::distance);
     if (all_.programs().moving) {
         for (const ModelGroup& group : groups_) {
             const std::size_t parts = group.variants.empty() ? 0 : group.placements.size() / group.variants.size();
@@ -222,13 +241,10 @@ void ModelsInView::draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* 
     }
 }
 
-void ModelsInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
-    if (panes_.empty()) {
-        return;
-    }
+void ModelsInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::size_t first, std::size_t count) {
     const NamedWork work(buffer, "models of glass");
     SDL_BindGPUGraphicsPipeline(pass, all_.programs().clear.get());
-    for (const Pane& pane : panes_) {
+    for (const PlacedPane& pane : std::span(panes_).subspan(first, count)) {
         triangles_ += draw(buffer, pass, shown_[pane.shown], pane.thing, 1, true);
         ++calls_;
     }

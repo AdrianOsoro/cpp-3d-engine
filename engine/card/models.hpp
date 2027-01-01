@@ -12,6 +12,7 @@
 #include "engine/card/old_places.hpp"
 #include "engine/card/painter_parts.hpp"
 #include "engine/platform/painter.hpp"
+#include "engine/render/panes.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/model.hpp"
 
@@ -33,7 +34,8 @@ public:
     struct Kept {
         CardBuffer buffer;  // see model.vert
         std::uint32_t boxes = 0, parts = 0, colours = 0, variants = 0;
-        bool any_clear = false;
+        std::uint32_t clear_part = 0;  // the first with glass on it
+        Caster glass{{}, -1};          // all of its glass; the radius is -1 if there is none
         std::vector<Caster> around;  // each part, as the model has it
     };
     const Kept* find(ModelHandle model) const { return kept_.find(model); }
@@ -56,14 +58,14 @@ public:
     void send(SDL_GPUCommandBuffer* buffer, bool before);
     void draw_solid(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);   // while edges are smoothed over time only those that stand still
     void draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);  // and here the others. The third uniform is that of moved.glsl
-    void draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);  // glass, from far to near
+    std::span<const PlacedPane> panes() const { return panes_; }  // those with glass, from far to near
+    void draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::size_t first, std::size_t count);  // the glass of some of them
 
     // Into a shadow map, whose own pipeline is bound. `shift`: from the map's middle to the eye. Returns how many triangles that were.
     std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const;
     // The same for a picture of depths as the eye sees them. Without what only throws a shadow.
     void draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const;
     bool any_in_view() const;
-    bool any_clear() const { return !panes_.empty(); }  // that draw_clear() would draw
     std::span<const Caster> casters() const { return casters_; }  // of this picture, one for each part of a thing
     std::uint64_t content() const;                                // one number for all that was placed
 
@@ -80,10 +82,6 @@ private:
         bool only_shadow;
         bool moves;  // they say who they are, and somebody wants to know
     };
-    struct Pane {  // a thing with something clear on it
-        float distance;
-        std::uint32_t shown, thing;
-    };
     // Returns how many triangles
     std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, std::uint32_t first, std::uint32_t count, bool clear, Vec3 shift = {}) const;
 
@@ -91,7 +89,7 @@ private:
     const Models& all_;
     std::vector<ModelGroup> groups_;
     std::vector<Shown> shown_;
-    std::vector<Pane> panes_;
+    std::vector<PlacedPane> panes_;
     std::vector<Caster> casters_;
     CardBuffer placements_, variants_;
     CardTransfer way_;

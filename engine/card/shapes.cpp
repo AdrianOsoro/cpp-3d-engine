@@ -118,11 +118,11 @@ void ShapesInView::list() {
         for (std::uint32_t thing = 0; shown_[i].clear && !shown_[i].only_shadow && thing < shown_[i].things; ++thing) {
             const Caster& ball = casters_[shown_[i].first + thing];
             if (seen(ball)) {
-                panes_.push_back({dot(ball.middle, ball.middle), i, thing});
+                panes_.push_back({dot(ball.middle, ball.middle), i, thing, ball.middle, ball.radius});
             }
         }
     }
-    std::ranges::stable_sort(panes_, std::greater{}, &Pane::distance);
+    std::ranges::stable_sort(panes_, std::greater{}, &PlacedPane::distance);
 }
 
 // Every view asks for what its own last picture showed, however many others have been drawn since, and however often the shape has changed.
@@ -321,13 +321,10 @@ void ShapesInView::draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pas
 void ShapesInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) { draw_all(buffer, pass, false); }
 void ShapesInView::draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) { draw_all(buffer, pass, true); }
 
-void ShapesInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
-    if (panes_.empty()) {
-        return;
-    }
+void ShapesInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::size_t first, std::size_t count) {
     const NamedWork work(buffer, "shapes of glass");
     const CardPipeline* bound = nullptr;
-    const auto draw_one = [&](const Pane& pane, const CardPipeline& with, Reads reads) {
+    const auto draw_one = [&](const PlacedPane& pane, const CardPipeline& with, Reads reads) {
         if (std::exchange(bound, &with) != &with) {
             SDL_BindGPUGraphicsPipeline(pass, with.get());
             bind_things(pass, reads);
@@ -336,7 +333,7 @@ void ShapesInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* p
         triangles_ += draw_run(buffer, pass, reads, shown_[pane.shown], {}, pane.thing, 1);
         ++calls_;
     };
-    for (const Pane& pane : panes_) {
+    for (const PlacedPane& pane : std::span(panes_).subspan(first, count)) {
         const MapPictures* const maps = shown_[pane.shown].maps;
         if (maps == nullptr) {
             draw_one(pane, all_.programs().clear, Reads::plain);

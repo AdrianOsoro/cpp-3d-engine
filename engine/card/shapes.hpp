@@ -20,6 +20,7 @@
 #include "engine/card/textures.hpp"
 #include "engine/card/worn_surfaces.hpp"
 #include "engine/platform/painter.hpp"
+#include "engine/render/panes.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/shape.hpp"
 
@@ -135,7 +136,8 @@ public:
     void draw_ahead(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);   // before the next two: how near all of them are
     void draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);         // while edges are smoothed over time only those that stand still
     void draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);  // and here the others. The third uniform is that of moved.glsl
-    void draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);   // what light passes through, from far to near
+    std::span<const PlacedPane> panes() const { return panes_; }  // what light passes through, from far to near
+    void draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::size_t first, std::size_t count);  // some of them
     // Into a shadow map. `shift`: from the map's middle to the eye. Returns how many triangles that were. Without what is clear.
     // `reaches`: whether the shadow of what is in such a ball, from the eye, may fall into it.
     using Wanted = std::function<bool(const Caster&)>;
@@ -147,7 +149,6 @@ public:
     // Those that surround others, into a picture of the surroundings, whose own pipeline is bound. `shift`: from there to the eye. `mapped`: the pipeline for those with maps.
     void draw_surrounding(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift, SDL_GPUGraphicsPipeline* mapped) const;
     bool any_in_view() const;
-    bool any_clear() const { return !panes_.empty(); }  // that draw_clear() would draw
     std::span<const Caster> casters() const { return casters_; }  // of this picture
     std::uint64_t content() const;                                // one number for all that was placed
 
@@ -210,11 +211,7 @@ private:
     std::vector<Caster> casters_;
     std::uint64_t staying_ = 0;
     Camera camera_;  // of this picture
-    struct Pane {  // a thing that light passes through
-        float distance;
-        std::uint32_t shown, thing;
-    };
-    std::vector<Pane> panes_;
+    std::vector<PlacedPane> panes_;
     CardBuffer things_;
     CardTransfer way_;
     OldPlaces old_;
