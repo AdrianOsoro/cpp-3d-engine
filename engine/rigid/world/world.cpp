@@ -163,9 +163,11 @@ void World::push_again(Contact& c) {
     }
 }
 
-void World::solve(Contact& c, float part, bool is_soft) {
+void World::solve(Contact& c, const Going& going) {
     Body &a = bodies_[c.a], &b = bodies_[c.b];
-    const Soft spring = soft(std::min(30.0f, 0.25f / part), 10, part);  // the numbers are those of Box2D 3
+    const float part = going.part;
+    const bool is_soft = going.is_soft;
+    const Soft& spring = going.contacts;
     const auto apply = [&](Vec3 ra, Vec3 rb, Vec3 push) {
         change(a, push * -1, cross(ra, push) * -1);
         change(b, push, cross(rb, push));
@@ -392,7 +394,9 @@ void World::solve_batch(const Batch& batch, float seconds) {
             action(joints_[joint_order_[k]]);
         }
     };
+    const Going softly = going(part, true), firmly = going(part, false);
     each([&](Contact& c) { begin(c, part); });
+    each_joint([&](Joint& j) { get_ready(j); });
     for (int i = 0; i < parts; ++i) {
         for (const std::uint32_t k : bodies) {
             Body& b = bodies_[k];
@@ -404,17 +408,20 @@ void World::solve_batch(const Batch& batch, float seconds) {
         each([&](Contact& c) { push_again(c); });
         // A body's own limbs must not pry its joints open, so the joints have the last word over those.
         if (joined) {
-            each([&](Contact& c) { if (one_family(c.a, c.b)) { solve(c, part, true); } });
-            each_joint([&](Joint& j) { solve_joint(j, part, true); });
+            each([&](Contact& c) { if (one_family(c.a, c.b)) { solve(c, softly); } });
+            each_joint([&](Joint& j) { solve_joint(j, softly); });
         }
-        each([&](Contact& c) { if (!joined || !one_family(c.a, c.b)) { solve(c, part, true); } });
+        each([&](Contact& c) { if (!joined || !one_family(c.a, c.b)) { solve(c, softly); } });
         for (const std::uint32_t k : bodies) {
             turn_on(bodies_[k], part);
         }
-        each_joint([&](Joint& j) { solve_joint(j, part, false); });
+        each_joint([&](Joint& j) {
+            get_ready(j);  // the bodies have just turned, and will not again until the next time round
+            solve_joint(j, firmly);
+        });
         each([&](Contact& c) {
-            find_arms(c);           // the bodies have just turned, and will not again until the next time round
-            solve(c, part, false);  // takes back the speed that only served to move bodies out of each other
+            find_arms(c);      // for the same reason
+            solve(c, firmly);  // takes back the speed that only served to move bodies out of each other
         });
     }
     each([&](Contact& c) { bounce(c); });

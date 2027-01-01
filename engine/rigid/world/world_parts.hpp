@@ -13,11 +13,6 @@
 
 namespace engine::rigid {
 
-// What is not where it should be is moved there like a damped spring, not at one blow: a blow would throw the upper bodies of a tower into
-// the air. (Catto, "Soft Constraints", GDC 2011.) `rate`: speed for each metre that is wrong; `share` of a push, less `slack` of what was pushed so far.
-struct Soft {
-    float rate, share, slack;
-};
 inline Soft soft(float hertz, float damping, float part) {
     const float omega = 2 * std::numbers::pi_v<float> * hertz, a1 = 2 * damping + part * omega, a2 = part * omega * a1, a3 = 1 / (1 + a2);
     return {omega / a1, a2 * a3, a3};

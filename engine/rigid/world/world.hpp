@@ -88,6 +88,12 @@ struct Standing {  // a body that is near a place now
     bool moves = false;              // it can
 };
 
+// What is not where it should be is moved there like a damped spring, not at one blow: a blow would throw the upper bodies of a tower into
+// the air. (Catto, "Soft Constraints", GDC 2011.) `rate`: speed for each metre that is wrong; `share` of a push, less `slack` of what was pushed so far.
+struct Soft {
+    float rate = 0, share = 1, slack = 0;
+};
+
 class World {
 public:
     struct Contact;
@@ -244,6 +250,31 @@ private:
         bool active;
     };
 
+    // How the two of a joint lie at this moment.
+    struct Pose {
+        Vec3 ra, rb, apart, axis;    // from each middle to its point, from the one point to the other, and the free way
+        Vec3 wrong;                  // by what turn they are off, as a vector
+        float angle = 0;             // of a hinge, without whole turns
+        Vec3 leans_about{};          // of a ball joint with a cone,
+        float leans = 0;             // and by how much
+    };
+    // One way in which two bodies can move against each other. A push of 1 pushes `b` along it and turns each about its own.
+    struct Way {
+        Vec3 along, turns_a, turns_b;
+        float per_speed = 0;         // the push that changes their speed along it by 1
+    };
+    struct Across {                  // the two ways across an axis, and how the bodies answer a push along them
+        Vec3 one, two;
+        float k11 = 0, k12 = 0, k22 = 0, under = 0;
+        Vec3 answer(Vec3 wanted) const;  // the push that makes this speed
+    };
+    // All of a joint that stays as it is until its bodies turn again.
+    struct Ready {
+        Pose pose;
+        Way free, leans;             // its free way, and that out of the cone
+        Mat3 unturn, unpush;         // what turning makes this spin, and what push at the shared point this speed
+        Across across;               // of a hinge instead of `unturn`, of a slider instead of `unpush`
+    };
     struct Joint {
         JointKind kind = JointKind::ball;
         std::uint32_t a = 0, b = 0, round = 0;
@@ -257,18 +288,13 @@ private:
         // The pushes so far in this step: they are kept for the next.
         Vec3 hold, twist;            // on the shared point, and against turning
         float below = 0, above = 0, drive = 0, swing = 0, leaned = 0;  // of the limits, the motor, the spring, and the cone
+        Ready ready;
     };
-    // How the two of a joint lie at this moment.
-    struct Pose {
-        Vec3 ra, rb, apart, axis;    // from each middle to its point, from the one point to the other, and the free way
-        Vec3 wrong;                  // by what turn they are off, as a vector
-        Vec3 leans_about{};          // of a ball joint with a cone,
-        float leans = 0;             // and by how much
-    };
-    // One way in which two bodies can move against each other. A push of 1 pushes `b` along it and turns each about its own.
-    struct Way {
-        Vec3 along, turns_a, turns_b;
-        float per_speed = 0;         // the push that changes their speed along it by 1
+    // What is the same for all that is solved in one part of a step.
+    struct Going {
+        float part = 0;              // seconds
+        bool is_soft = false;        // whether what is wrong is put right as well, or only the speeds
+        Soft joints, contacts;
     };
 
     // Bodies, contacts and joints that one thread works on: one island, or several small ones.
@@ -324,23 +350,27 @@ private:
     int parts_of(bool joined) const { return joined ? rules_.parts * 2 : rules_.parts; }
     void bounce(Contact& c);
     void wake_joined();
+    static Going going(float part, bool is_soft);
     Pose pose_of(Joint& j) const;
+    void get_ready(Joint& j);
+    static void measure_hinge(Joint& j);
+    static Across pair_across(Vec3 axis, const Mat3& gives);
     void push_again(Joint& j);
-    void solve_joint(Joint& j, float part, bool soft);
-    void hold_together(Joint& j, const Pose& pose, float part, bool soft);
-    void solve_free_way(Joint& j, const Pose& pose, float part, bool soft);
-    void solve_ball(Joint& j, const Pose& pose, float part, bool soft);
+    void solve_joint(Joint& j, const Going& going);
+    void hold_together(Joint& j, const Going& going);
+    void solve_free_way(Joint& j, const Going& going);
+    void solve_ball(Joint& j, const Going& going);
     static Way way_of(const Body& a, const Body& b, Vec3 along, Vec3 turns_a, Vec3 turns_b);
     static float speed_along(const Body& a, const Body& b, const Way& way);
     static void push_along(Body& a, Body& b, const Way& way, float by);
-    static void stop_at(Body& a, Body& b, const Way& way, float& pushed, float room, float side, float part, bool soft);
+    static void stop_at(Body& a, Body& b, const Way& way, float& pushed, float room, float side, const Going& going);
     void break_joints(float seconds);
     void list_apart();
     static Vec3 arm(const Body& b, Vec3 point);
     void find_arms(Contact& c) const;
     void begin(Contact& c, float part);
     void push_again(Contact& c);
-    void solve(Contact& c, float part, bool soft);
+    void solve(Contact& c, const Going& going);
     void turn_on(Body& b, float part);
     void keep_off(std::uint32_t slot, const Body& wall, float least);
     void stop_at_walls();
