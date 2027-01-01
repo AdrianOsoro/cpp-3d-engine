@@ -1,4 +1,4 @@
-# The game engine. The library `engine` stands on the standard library alone; `engine_replica` is the one bridge to the
+# The game engine. The libraries `engine_core`, `engine_rigid` and `engine` stand on the standard library alone; `engine_replica` is the one bridge to the
 # generator. tests/layers.cmake makes sure that it stays so in both directions.
 #
 # A game in a repository of its own adds this folder and links engine_app; README.md shows how. It gets the libraries alone: tests,
@@ -11,19 +11,26 @@ else()
 endif()
 find_package(Threads REQUIRED)
 
-file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp animation/*.cpp sound/*.cpp minds/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp ways/*.cpp hands/*.cpp things/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp platform/*.cpp menu/*.cpp app/loop.cpp app/explain.cpp app/live_numbers.cpp app/record.cpp)
-add_library(engine ${engine_sources})
-target_include_directories(engine PUBLIC ${ENGINE_ROOT})
-target_compile_features(engine PUBLIC cxx_std_23)
-target_compile_options(engine PUBLIC -ffp-contract=off)  # so that the same steps give the same world on every computer, also in the game's own files
-target_link_libraries(engine PUBLIC Threads::Threads stdc++exp)  # the latter is part of GCC and holds std::stacktrace
+# What a game of any kind uses, with cells or without: no cells, no blocks, no pictures. All that has to be the same in every file, also in the
+# game's own, is said here and PUBLIC; the other libraries and the game get it from this one.
+file(GLOB core_sources CONFIGURE_DEPENDS base/*.cpp animation/*.cpp sound/*.cpp minds/*.cpp things/*.cpp)
+add_library(engine_core ${core_sources})
+target_include_directories(engine_core PUBLIC ${ENGINE_ROOT})
+target_compile_features(engine_core PUBLIC cxx_std_23)
+target_compile_options(engine_core PUBLIC -ffp-contract=off)  # so that the same steps give the same world on every computer, also in the game's own files
+target_link_libraries(engine_core PUBLIC Threads::Threads stdc++exp)  # the latter is part of GCC and holds std::stacktrace
 option(ENGINE_PROFILER "Note what every thread does (engine/base/profiler.hpp). It costs far less than one frame in a hundred" ON)
-target_compile_definitions(engine PUBLIC ENGINE_PROFILER=$<BOOL:${ENGINE_PROFILER}>)
+target_compile_definitions(engine_core PUBLIC ENGINE_PROFILER=$<BOOL:${ENGINE_PROFILER}>)
+
+# The rest: worlds made of cells, and what draws.
+file(GLOB engine_sources CONFIGURE_DEPENDS voxel/*.cpp change/*.cpp physics/*.cpp ways/*.cpp hands/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp platform/*.cpp menu/*.cpp app/loop.cpp app/explain.cpp app/live_numbers.cpp app/record.cpp)
+add_library(engine ${engine_sources})
+target_link_libraries(engine PUBLIC engine_core)
 
 # Rigid bodies, a library of its own, so that a game without them does not carry them. Of the engine it uses only base/.
 file(GLOB_RECURSE rigid_sources CONFIGURE_DEPENDS rigid/*.cpp)
 add_library(engine_rigid ${rigid_sources})
-target_link_libraries(engine_rigid PUBLIC engine)
+target_link_libraries(engine_rigid PUBLIC engine_core)
 
 if(NOT ENGINE_AT_HOME)
   include(card/card.cmake)

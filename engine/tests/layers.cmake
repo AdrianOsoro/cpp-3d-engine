@@ -144,7 +144,7 @@ find_strangers(${ROOT}/engine/tools/lab.cpp "^engine/(app/run|panel/panel|tools/
 list(APPEND failed ${found})
 file(STRINGS ${ROOT}/engine/tools/lab.cmake lab_links REGEX "link_|engine_tool")
 file(STRINGS ${ROOT}/engine/tools/lab/scenes.cmake scenes_link REGEX "link_|engine_tool")
-if(NOT lab_links STREQUAL "target_link_libraries(engine_lab PRIVATE engine_lab_scenes engine_app engine_panel)" OR NOT scenes_link STREQUAL "target_link_libraries(engine_lab_scenes PUBLIC engine_rigid)")
+if(NOT lab_links STREQUAL "target_link_libraries(engine_lab PRIVATE engine_lab_scenes engine_app engine_panel)" OR NOT scenes_link STREQUAL "target_link_libraries(engine_lab_scenes PUBLIC engine engine_rigid)")
   message(FATAL_ERROR "the lab links more than engine_app, engine_rigid and engine_panel")
 endif()
 check("^engine/(base|animation|view|tools/convert)/" ${ROOT}/engine/tools/convert)
@@ -191,10 +191,28 @@ if(NOT noticed MATCHES "core/grid.hpp" OR noticed MATCHES "ints.hpp")
   message(FATAL_ERROR "the check does not notice a wrong include")
 endif()
 
-# The libraries say the same: engine links nothing of the generator. (stdc++exp is GCC's own, for std::stacktrace.)
+# The libraries say the same: none links anything of the generator, and engine_core and engine_rigid nothing of engine. What keeps the same steps
+# the same on every computer has to reach whoever links any of them, so it is PUBLIC on engine_core. (stdc++exp is GCC's own, for std::stacktrace.)
 file(READ ${ROOT}/engine/CMakeLists.txt engine_lists)
-if(NOT engine_lists MATCHES "target_link_libraries\\(engine PUBLIC Threads::Threads stdc\\+\\+exp\\)")
-  message(FATAL_ERROR "the library engine links more than threads and the standard library")
+foreach(said
+    "file(GLOB core_sources CONFIGURE_DEPENDS base/*.cpp animation/*.cpp sound/*.cpp minds/*.cpp things/*.cpp)"  # not measure: its new and delete are for those who ask
+    "add_library(engine_core \${core_sources})"
+    "target_include_directories(engine_core PUBLIC \${ENGINE_ROOT})"
+    "target_compile_features(engine_core PUBLIC cxx_std_23)"
+    "target_compile_options(engine_core PUBLIC -ffp-contract=off)"
+    "target_compile_definitions(engine_core PUBLIC ENGINE_PROFILER=$<BOOL:\${ENGINE_PROFILER}>)"
+    "target_link_libraries(engine_core PUBLIC Threads::Threads stdc++exp)"
+    "target_link_libraries(engine PUBLIC engine_core)"
+    "target_link_libraries(engine_rigid PUBLIC engine_core)")
+  string(FIND "${engine_lists}" "\n${said}" place)
+  if(place EQUAL -1)
+    message(FATAL_ERROR "engine/CMakeLists.txt no longer says: ${said}")
+  endif()
+endforeach()
+string(REGEX MATCHALL "\n *target_link_libraries\\((engine|engine_core|engine_rigid) " links "${engine_lists}")
+list(LENGTH links links)
+if(NOT links EQUAL 3)
+  message(FATAL_ERROR "engine, engine_core or engine_rigid links more than layers.cmake knows")
 endif()
 
 list(REMOVE_ITEM failed "")

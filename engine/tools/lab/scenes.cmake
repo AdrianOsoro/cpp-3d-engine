@@ -3,7 +3,7 @@
 include_guard(GLOBAL)
 file(GLOB lab_parts CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/*.cpp)
 add_library(engine_lab_scenes OBJECT ${lab_parts})
-target_link_libraries(engine_lab_scenes PUBLIC engine_rigid)
+target_link_libraries(engine_lab_scenes PUBLIC engine engine_rigid)
 
 # The people that some of them show, made from their glTF as a game would do it.
 set(people_in ${CMAKE_CURRENT_BINARY_DIR}/people)
