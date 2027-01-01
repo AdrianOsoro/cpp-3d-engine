@@ -129,7 +129,7 @@ file(GLOB drawing RELATIVE ${ROOT}/engine ${ROOT}/engine/view/*.hpp ${ROOT}/engi
 list(TRANSFORM drawing REPLACE "\\.hpp$" "")
 list(REMOVE_ITEM drawing ${with_cells})
 if(EXISTS ${ROOT}/engine/card)
-  list(APPEND drawing card/card card/card_numbers card/card_renderer)  # and who draws snapshots with the card
+  list(APPEND drawing card/card card/card_numbers card/card_renderer card/view_window)  # and who draws snapshots with the card
 endif()
 if(NOT "platform/painter" IN_LIST drawing OR NOT "view/model" IN_LIST drawing)
   message(FATAL_ERROR "no painter.hpp or model.hpp: the check would prove nothing")
@@ -180,7 +180,7 @@ endforeach()
 # Only the card's folder, the panel and their tests know SDL: one plays a keyboard, the others let SDL fail.
 files_in(files ${ROOT}/engine)
 foreach(file ${files})
-  if(NOT file MATCHES "/engine/(card|panel)/|/engine/tests/((window|panel|card_faults)_test.cpp|refusing_card.hpp)$")
+  if(NOT file MATCHES "/engine/(card|panel)/|/engine/tests/((window|view_window|panel|card_faults)_test.cpp|refusing_card.hpp)$")
     file(STRINGS ${file} lines REGEX "^[ \t]*#[ \t]*include[ \t]*<SDL")
     if(lines)
       list(APPEND failed "${file} includes SDL")

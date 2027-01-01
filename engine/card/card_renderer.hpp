@@ -32,6 +32,8 @@
 
 namespace engine {
 
+struct CardView;
+
 // What the pictures of a view have besides. Without a word they have none of it, as those of a CardPainter. Each is explained there.
 struct CardLook {
     ShadowQuality shadows = ShadowQuality::off;
@@ -78,6 +80,8 @@ public:
     const CardNumbers& numbers(ViewId view) const;
 
 private:
+    friend class ViewWindow;  // puts a picture on the screen
+    const CardView& drawn(ViewId view) const;
     struct Inside;
     std::unique_ptr<Inside> inside_;
 };

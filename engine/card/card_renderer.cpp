@@ -174,6 +174,7 @@ void CardRenderer::look(ViewId view, const CardLook& look) {
 
 std::vector<std::uint8_t> CardRenderer::rgb(ViewId view) const { return inside_->parts.rgb(inside_->drawn(view)); }
 const CardNumbers& CardRenderer::numbers(ViewId view) const { return inside_->drawn(view).numbers; }
+const CardView& CardRenderer::drawn(ViewId view) const { return inside_->drawn(view); }
 
 void CardRenderer::forget_view(ViewId view) {
     Inside& in = *inside_;

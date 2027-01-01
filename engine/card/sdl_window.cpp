@@ -4,8 +4,8 @@
 #include <stdexcept>
 #include <string>
 
-#include "engine/base/profiler.hpp"
 #include "engine/card/sdl_input.hpp"
+#include "engine/card/to_screen.hpp"
 #include "engine/card/view_state.hpp"
 
 namespace engine {
@@ -81,33 +81,6 @@ double SdlWindow::beat() const {
     return mode != nullptr && mode->refresh_rate > 0 ? 1 / static_cast<double>(mode->refresh_rate) : 0;
 }
 
-void SdlWindow::show() {
-    const CardParts& p = *painter_.parts_;
-    const CardView& view = *p.first_view;
-    if (!view.drawn) {
-        return;
-    }
-    const Timed timed("wait for the screen");
-    Commands work(p.device);
-    SDL_GPUCommandBuffer* const buffer = work.get();
-    SDL_GPUTexture* screen = nullptr;
-    Uint32 wide = 0, high = 0;
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(buffer, window_, &screen, &wide, &high)) {
-        fail("the window");
-    }
-    if (screen != nullptr) {  // there is none while the window is minimised
-        SDL_GPUBlitInfo info{};
-        info.source.texture = view.picture.get();
-        info.source.w = static_cast<Uint32>(view.width);
-        info.source.h = static_cast<Uint32>(view.height);
-        info.destination.texture = screen;
-        info.destination.w = wide;
-        info.destination.h = high;
-        info.load_op = SDL_GPU_LOADOP_DONT_CARE;
-        info.filter = info.source.w == wide && info.source.h == high ? SDL_GPU_FILTER_NEAREST : SDL_GPU_FILTER_LINEAR;
-        blit(buffer, "to the screen", info);
-    }
-    work.hand_in("the graphics card did not take the picture");
-}
+void SdlWindow::show() { to_screen(painter_.parts_->device, window_, *painter_.parts_->first_view); }
 
 }  // namespace engine
