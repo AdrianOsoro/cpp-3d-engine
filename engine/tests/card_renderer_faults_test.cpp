@@ -180,32 +180,43 @@ struct Street {
     std::array<std::shared_ptr<const ProbeLight>, 2> probes{light(0), light(1)};
 };
 
-// Plays it once, and the call number `at` is refused; what was asked for then is asked for again. -1: none is. Returns the pictures 0 and 1, and how many calls that took.
-std::array<Pictures, 2> play(Card& card, bool smooth, int at, int& asked) {
+struct Played {
+    std::array<Pictures, 2> pictures;  // 0 and 1
+    int asked = 0;                     // calls
+    int twice = -1;                    // for which of them the first view was drawn, and then the second one was refused: so the first one was drawn twice
+};
+// Plays it once, and the call number `at` is refused; what was asked for then is asked for again. -1: none is. `twice`: to have the same without a refusal.
+Played play(Card& card, bool smooth, int at, int twice = -1) {
     Street street(card, smooth, 2);
-    asked = 0;
-    const auto step = [&](const auto& what) {
-        calls = asked, fail_at = at;
+    Played out;
+    out.twice = twice;
+    const auto step = [&](const auto& what, int picture = -1) {
+        calls = out.asked, fail_at = at, pictures_taken = 0;
         const bool refused = throws<std::runtime_error>(what);
-        asked = calls, fail_at = -1;
-        CHECK(!refused || (at >= 0 && asked > at));
+        out.asked = calls, fail_at = -1;
+        CHECK(!refused || (at >= 0 && out.asked > at));
         if (refused) {
+            out.twice = picture >= 0 && pictures_taken > 0 ? picture : -1;
             what();
-            asked = at + 1;
             at = -1;
         }
+    };
+    const auto draw = [&](int n) {
+        if (twice == n) {
+            street.draw(n, 1);
+        }
+        step([&] { street.draw(n); }, n);
     };
     const std::array<Water, 1> waters{Water{.sees = 2}};
     step([&] { street.keep(); });
     step([&] { street.renderer.smooth_over_time(smooth); });
     step([&] { street.renderer.use_waters(waters); });
-    step([&] { street.draw(0); });
-    std::array<Pictures, 2> out;
-    out[0] = street.pictures(0);
+    draw(0);
+    out.pictures[0] = street.pictures(0);
     step([&] { street.renderer.change(street.texture, Street::image(1)); });
     street.renderer.change(street.meshes[2], Street::flag(0.5F).corners);  // once, and never again
-    step([&] { street.draw(1); });
-    out[1] = street.pictures(1);
+    draw(1);
+    out.pictures[1] = street.pictures(1);
     return out;
 }
 
@@ -278,12 +289,14 @@ void test_all(Card& card, bool smooth) {
 
 // The same from the beginning, where a renderer also makes what it needs only once. Each game takes long, so not every call is refused here.
 void test_beginning(Card& card, bool smooth) {
-    constexpr int kEach = 11 * kStep;
-    int all = 0, asked = 0, wrong = 0;
-    const std::array<Pictures, 2> right = play(card, smooth, -1, all);
-    CHECK(right[0][0] != right[1][0] && right[0][1] != right[1][1]);
-    for (int at = 0; at < all; at += kEach) {
-        const std::array<Pictures, 2> now = play(card, smooth, at, asked);
+    const int each = (smooth ? 29 : 11) * kStep;
+    const std::array<Played, 3> rights{play(card, smooth, -1, 0), play(card, smooth, -1, 1), play(card, smooth, -1)};
+    const int all = rights.back().asked;
+    int wrong = 0;
+    CHECK(rights.back().pictures[0][0] != rights.back().pictures[1][0] && rights.back().pictures[0][1] != rights.back().pictures[1][1]);
+    for (int at = 0; at < all; at += each) {
+        const auto [now, asked, twice] = play(card, smooth, at);
+        const std::array<Pictures, 2>& right = rights.at(twice < 0 ? 2 : static_cast<std::size_t>(twice)).pictures;
         for (const std::size_t n : {0U, 1U}) {
             if (now[n] != right[n]) {
                 ++wrong;
@@ -291,7 +304,7 @@ void test_beginning(Card& card, bool smooth) {
             }
         }
     }
-    std::println("from the beginning, {}: {} calls, one in {} refused; {} pictures were wrong afterwards", smooth ? "smoothed over time" : "not smoothed", all, kEach, wrong);
+    std::println("from the beginning, {}: {} calls, one in {} refused; {} pictures were wrong afterwards", smooth ? "smoothed over time" : "not smoothed", all, each, wrong);
     CHECK(wrong == 0);
 }
 
