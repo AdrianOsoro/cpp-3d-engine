@@ -149,6 +149,7 @@ int play(int refused, bool ever, std::set<std::string>& sentences) {
 int main(int argc, char** argv) {
     const std::string_view part = argc > 1 ? argv[1] : "";
     CHECK(part == "once" || part == "for_ever");
+    leave_out_driver_that_takes_keys();
     std::set<std::string> sentences;
     std::string why;
     if (const std::unique_ptr<Card> card = Card::open(Desktop::none, why)) {

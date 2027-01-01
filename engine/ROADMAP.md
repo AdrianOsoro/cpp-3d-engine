@@ -30,8 +30,8 @@ Agreed with the owner on 30 December, because the roads of the city look rough i
 step E; and smooth surfaces for roads and hills, laid over the blocks as meshes, come before the vehicle of step G, which would jolt over each step.
 
 The owner's reminder of the same day: **the engine is for other games than those of blocks as well.** Drawing can do that already: meshes, models,
-textures, lamps, shadows and water need no block. Rigid bodies need none either, but know only boxes and balls, at any slant: no hills and no
-other shapes. A walker still needs blocks under the feet. So the smooth ground of step G is no layer over blocks alone, but ground of its own:
+textures, lamps, shadows and water need no block. Rigid bodies need none either: boxes, balls and capsules, at any slant, on ground of triangles with hills (`rigid/shapes/ground`), and a
+walker that needs no block under the feet (`rigid/people/walker`). The smooth ground of step G is no layer over blocks alone, but ground of its own:
 drawn, walked on and hit by bodies in a scene without a single block.
 Whatever is built from here on is tried in a scene of the lab without blocks too, if it can be.
 
@@ -63,7 +63,7 @@ finished only when the owner has seen it as well.
 - [x] Models of boxes with joints on the graphics card, turned any way, in many colours, with glass and lamps: the same picture as the software painter's (`engine_card_test`). They throw shadows on the land, on each other and on themselves, right to the pixel but for soft edges (`engine_shadow_models_test`)
 - [x] Meshes of triangles beside the rectangles of the blocks, turned, tilted and stretched: a cube of triangles gives the same picture as the same box, with its shadows, and they hide each other rightly (`engine_card_shape_test`); balls and rings are made in code (`engine_shape_test`)
 - [x] A converter from glTF 2.0 to a packed file of our own (`engine_convert`): it puts everything in its place, with colours, metal, roughness and light of its own, and tells what it leaves out. 4000 files damaged at random are read or refused, never more (`engine_gltf_test`, also with the sanitizers)
-- [x] Textures in arrays, with mipmaps made in linear light, and anisotropic filtering: black and white points far away are as bright as plain grey, stripes on a floor stay sharp at 25 m, and layers never mix (`engine_card_texture_test`, `engine_texture_test`). A model from a file brings its picture of colour, PNG or JPEG, the right way up (`engine_gltf_test`, `engine_lab_model`); those of roughness, metal and bumps are still left out
+- [x] Textures in arrays, with mipmaps made in linear light, and anisotropic filtering: black and white points far away are as bright as plain grey, stripes on a floor stay sharp at 25 m, and layers never mix (`engine_card_texture_test`, `engine_texture_test`). A model from a file brings its picture of colour, PNG or JPEG, the right way up (`engine_gltf_test`, `engine_lab_model`); those of roughness, metal, glow, shade and bumps are drawn point by point (`engine_card_maps_test`)
 - [x] One surface function for blocks and models: GGX, Smith, Schlick, Lambert. No surface gives back more light than it gets, and white ones lose none, to 3 in 100 against the exact sums (`engine_surface_test`); card and software painter agree (`engine_card_test`)
 - [x] A panel in the lab for materials and lights: Tab shows knobs for the sun and for a ball. A mouse played by the test turns them, clicks on the panel never reach the game, and another sun gives the same picture as if it had always been there (`engine_panel_test`). Made with Dear ImGui, which the owner allowed on 30 December for developers' tools; no game has it (`engine_layers`)
 - [ ] The lab shows a grid of spheres from rough to smooth and from plastic to metal, and a model from Blender stands there and in a street under the same light (the spheres and a chair from Blender stand in the lab: `engine_lab_scenes`, `engine_lab_model`; the chair stands in a street of the city too, on the ground and with its shadow, in a picture by `MODEL=chair.shape MODEL_AT=X,Y,Z,DEGREES engine_card_look`: still to be seen by the owner)
@@ -104,12 +104,12 @@ robust and comprehensive. Each part is built when its step needs it, and measure
 |---|---|---|---|
 | Strict layers: the core knows nothing of a game | nearly all | Yes, checked by a test (`tests/layers.cmake`) | done |
 | Fixed simulation step, drawing in between | nearly all | Yes, `base/fixed_steps` | done |
-| Work spread over all threads | Naughty Dog, Unity | `base/jobs`, `base/errands`. Missing: jobs that wait for other jobs, and priorities | H |
+| Work spread over all threads | Naughty Dog, Unity | `base/jobs`, `base/errands`. Jobs can wait for others (`run_after`). Missing: priorities | H |
 | World loaded in pieces, with levels of detail | Unreal (World Partition) | Yes, `view/world_loader`, within a fixed amount of memory | done |
 | Many draws in few calls to the card | most | Yes, indirect draws from shared buffers | done |
 | Things as plain data in tables (ECS) | Unity (DOTS), Unreal (Mass) | Yes, `things/`; `creatures/` walk with it | done; systems that say what they read and write come with the jobs that wait for others |
-| Built-in profiler, always on | Unreal (Insights) | Only times of whole frames; the profiler is on a branch | A |
-| Record and replay of what a player did | id Software (demos), fighting games | The step repeats exactly; recording is on a branch | A |
+| Built-in profiler, always on | Unreal (Insights) | Yes, `base/profiler` | done |
+| Record and replay of what a player did | id Software (demos), fighting games | Yes, `base/recording` and `app/record` | done |
 | Changes to the world as one list | games with multiplayer | Yes, `change/` | done |
 | Textures and models prepared beforehand, exchanged while running | Unreal, Unity | No | D |
 | Render graph: each pass says what it reads and writes | Frostbite | No. A few passes in a fixed order suffice today | E, once there are more than about eight |

@@ -1,0 +1,7 @@
+if(NOT TARGET engine_card)
+  return()
+endif()
+engine_test(card_look_test NOT_ALONE LINK engine_card ZLIB::ZLIB)
+target_compile_definitions(engine_card_look_test PRIVATE LOOK="$<TARGET_FILE:engine_card_look>")
+add_dependencies(engine_card_look_test engine_card_look)
+set_tests_properties(engine_card_look_test PROPERTIES SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")

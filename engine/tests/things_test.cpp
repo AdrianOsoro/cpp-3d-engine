@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "engine/base/fixed_steps.hpp"
 #include "engine/measure/heap_count.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
@@ -478,14 +479,14 @@ void test_motion() {
     things.set(thing, to);
     CHECK(things.get<Before>(thing)->pose.at.x == 100 && things.get<Before>(thing)->drives.value[3] == 4);
 
-    StepClock clock(0.05);
+    FixedSteps clock(0.05, 5);
     int steps = 0;
     for (int frame = 0; frame < 700; ++frame) {
-        steps += clock.steps_for(0.007);  // 4.9 seconds
-        CHECK(clock.part() >= 0 && clock.part() <= 1);
+        steps += clock.add(0.007);  // 4.9 seconds
+        CHECK(clock.share() >= 0 && clock.share() <= 1);
     }
     CHECK(steps == 97 || steps == 98);
-    CHECK(clock.steps_for(1000) == 5 && clock.steps_for(0) <= 1 && clock.steps_for(-3) == 0);
+    CHECK(clock.dropped() == 0 && clock.add(1000) == 5 && clock.dropped() > 999 && clock.add(0) <= 1 && clock.add(-3) == 0);
 }
 
 // A store that takes the place of another: what named something in the old one names nothing in the new one.

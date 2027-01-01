@@ -7,7 +7,7 @@
 // Two of them run at the same time unless one writes what the other touches; then the one that was added first goes first. So "hunger" runs
 // beside the other two, and the result is always what one after another would give, on any number of threads.
 //
-// What a system has not declared it cannot reach: Things::get() and each() throw std::logic_error, and always, not only when it goes wrong.
+// What a system has not declared it cannot reach: Things::get(), set() and each() throw std::logic_error, and always, not only when it goes wrong.
 // For what is not kept in the store, such as the world of rigid bodies, an empty struct can stand in the list: struct TheBodies {};
 #pragma once
 
