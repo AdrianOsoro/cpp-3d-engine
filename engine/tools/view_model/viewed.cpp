@@ -88,7 +88,7 @@ std::string known_lines(std::string_view scene, const Descriptions& kinds, std::
     return out;
 }
 
-Viewed::Viewed(Renderer& renderer, const std::filesystem::path& file, bool bare, Tell tell)
+Viewed::Viewed(Renderer& renderer, const std::filesystem::path& file, bool bare, const Tell& tell)
     : renderer_(renderer), kinds_(engine_kinds()), scene_(kinds_), models_(scene_, renderer, file.parent_path(), tell) {
     if (kind_of(file) == FileKind::scene) {
         const InputFile from(file);
