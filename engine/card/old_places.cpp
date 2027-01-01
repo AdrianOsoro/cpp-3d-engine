@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <tuple>
 
 #include "engine/card/painter_parts.hpp"
 
@@ -12,11 +13,28 @@ void OldPlaces::begin(bool before) {
     now_.seen.clear();
     now_.placements.clear();
     thens_.clear();
-    known_ = begun_ = 0;
+    known_ = begun_ = next_ = 0;
     if (!before) {
+        sorted_.clear();
         before_.seen.clear();
         before_.placements.clear();
     }
+}
+
+const OldPlaces::Seen* OldPlaces::find(const Seen& wanted) {
+    if (next_ < before_.seen.size() && before_.seen[next_].key() == wanted.key()) {
+        return &before_.seen[next_++];
+    }
+    if (sorted_.empty()) {
+        sorted_ = before_.seen;
+        std::ranges::sort(sorted_, {}, [](const Seen& one) { return std::tuple(one.who, one.kind, one.first); });
+    }
+    const auto same = std::ranges::lower_bound(sorted_, wanted.key(), {}, &Seen::key);
+    if (same == sorted_.end() || same->key() != wanted.key()) {
+        return nullptr;
+    }
+    next_ = static_cast<std::size_t>(std::ranges::lower_bound(before_.seen, same->first, {}, &Seen::first) - before_.seen.begin()) + 1;
+    return &*same;
 }
 
 void OldPlaces::add(std::uint64_t who, std::uint32_t kind, std::span<const Placement> now) {
@@ -27,8 +45,7 @@ void OldPlaces::add(std::uint64_t who, std::uint32_t kind, std::span<const Place
     const Seen seen{who, kind, static_cast<std::uint32_t>(now_.placements.size()), static_cast<std::uint32_t>(now.size())};
     now_.seen.push_back(seen);
     now_.placements.insert(now_.placements.end(), now.begin(), now.end());
-    const auto same = std::ranges::lower_bound(before_.seen, seen.key(), {}, &Seen::key);
-    if (same != before_.seen.end() && same->key() == seen.key() && same->parts == seen.parts) {
+    if (const Seen* const same = find(seen); same != nullptr && same->parts == seen.parts) {
         const auto first = before_.placements.begin() + same->first;
         thens_.insert(thens_.end(), first, first + same->parts);
         ++known_;
@@ -62,7 +79,7 @@ void OldPlaces::send(SDL_GPUCommandBuffer* buffer) {
 
 void OldPlaces::handed_in() {
     std::swap(now_, before_);
-    std::ranges::sort(before_.seen, {}, &Seen::key);
+    sorted_.clear();
 }
 
 }  // namespace engine

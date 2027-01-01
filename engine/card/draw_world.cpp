@@ -126,7 +126,7 @@ void CardParts::take_surroundings(CardView& view, SDL_GPUCommandBuffer* buffer, 
             bind_light(view, pass);
             view.lamps.bind(pass);
             probes->bind(pass, 10);
-            view.shapes.draw_surrounding(buffer, pass, camera.eye - there.eye);
+            view.shapes.draw_surrounding(buffer, pass, camera.eye - there.eye, surroundings->mapped());
         });
     }
     surroundings->finish(buffer);

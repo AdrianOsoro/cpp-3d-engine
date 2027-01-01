@@ -102,13 +102,13 @@ void CardParts::draw(CardView& view, const Camera& camera, std::span<const DrawI
     view.flat_changed = false;
     view.shadows.handed_in();
     view.eye.handed_in();
+    view.shapes.handed_in();
     if (view.smoother) {
         view.smoother->handed_in();
         if (view.occlusion) {
             view.occlusion->handed_in();
         }
         view.models.handed_in();
-        view.shapes.handed_in();
         std::swap(view.seen_before, view.seen_now);
     }
     watch.handed_in(fence);
@@ -136,7 +136,7 @@ void CardParts::smooth_over_time(bool wanted) {
     SDL_GPUSampleCount other_samples = wanted ? SDL_GPU_SAMPLECOUNT_1 : wanted_samples;
     WorldPrograms of_world = world_programs(other_samples, wanted);
     Models::Programs of_models = Models::programs(device, other_samples, wanted);
-    Shapes::Programs of_shapes = Shapes::programs(device, other_samples, wanted);
+    Shapes::Programs of_shapes = Shapes::programs(device, other_samples, wanted, shapes->programs().mapped.has_value());
     WaterPrograms of_waters = waters->programs(other_samples, wanted);
     if (wanted && !smooth_programs) {
         smooth_programs = std::make_unique<SmoothPrograms>(device);
@@ -165,6 +165,20 @@ void CardParts::smooth_over_time(bool wanted) {
         change();  // back again. If there is not even room for that any more, that is what the caller hears
         throw;
     }
+}
+
+// Made with the first material that has any, so that nobody else waits for them, and no frame.
+void CardParts::read_maps() {
+    if (shapes->programs().mapped) {
+        return;
+    }
+    CardPipeline around = Surroundings::mapped_program(device);
+    Shapes::MappedPrograms made = Shapes::mapped_programs(device, samples, smooths);
+    CardPipeline of_sun = make_mapped_shadow_program(device, false), of_lamps = make_mapped_shadow_program(device, true);
+    surroundings->take(std::move(around));
+    shadow_programs->of_sun.shapes_mapped = std::move(of_sun);
+    shadow_programs->of_lamps.shapes_mapped = std::move(of_lamps);
+    shapes->take(std::move(made));
 }
 
 void CardParts::draw_mirrors(CardView& view, bool wanted) {

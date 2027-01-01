@@ -33,7 +33,7 @@ The API is Vulkan, through SDL's GPU library; shaders are GLSL, compiled to SPIR
 | AgX | met | `sh/tone.glsl` and `view/tone.cpp`, with a steeper middle and a hue that stays. Switch: `draw_film()` |
 | Order of the last steps | met | Glow comes before exposure, which gives the same sum. Then AgX, sRGB's own curve, and dithering last of all, after FSR 1 if that runs |
 | Tone map once, UI after | met | `card/finish_picture.cpp:46-65` |
-| One material model | partial | Shapes, blocks and models share `sh/surface.glsl`. There is no AO in a material, and the converter drops AO pictures. Of a picture of glow or metal it keeps the mean, `tools/convert/gltf_materials.cpp`. Boxes of models have no pictures |
+| One material model | partial | Shapes, blocks and models share `sh/surface.glsl`. Shapes take roughness, metal, glow, AO and normals point by point (`SurfaceMaterial::maps`), and the converter keeps them all; the lab still draws the mean. Boxes of models have no pictures |
 | GGX, Smith, Schlick | met | `sh/surface.glsl:30-34`. Water has formulas of its own, `sh/water.glsl:23-58` |
 | No more light than arrives, 4 % head-on | met | `sh/surface.glsl:33-35`; `tests/surface_test.cpp` measures it |
 | No pure black or white | not checked | Nothing warns of it. The cars had blacks of 0.6 %, darker than soot; corrected |

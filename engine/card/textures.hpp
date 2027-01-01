@@ -1,22 +1,37 @@
 // Pictures for surfaces, on the graphics card. Those of one size lie in one array, each in a layer of its own, so that they never mix.
 #pragma once
 
+#include <array>
+#include <compare>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
 #include "engine/base/handles.hpp"
 #include "engine/card/parts.hpp"
 #include "engine/platform/painter.hpp"
+#include "engine/view/number_image.hpp"
 #include "engine/view/relief.hpp"
+#include "engine/view/surface_maps.hpp"
 #include "engine/view/texture.hpp"
 
 namespace engine {
 
 struct KeptTextures {
+    enum class Kind : std::uint8_t { colours, relief, shares, normals };
     CardTexture texture;
     std::uint32_t layers = 0;
-    bool relief = false;
+    Kind kind = Kind::colours;
     std::uint64_t changes = 0;
+};
+
+// What a material with SurfaceMaps wears: its five pictures in the order of SurfaceMaps, and how each goes on beyond its edges.
+struct MapPictures {
+    std::array<TextureHandle, 5> pictures{};
+    std::array<std::uint8_t, 5> edges{};  // see Textures::edges()
+    bool both_sides = false;
+    bool fades = false;  // it is mixed with what lies behind, and is no glass: then it throws a shadow
+    friend auto operator<=>(const MapPictures&, const MapPictures&) = default;
 };
 
 class Textures {
@@ -25,24 +40,33 @@ public:
 
     TextureHandle keep(std::span<const Image> layers);
     TextureHandle keep(std::span<const Relief> layers);
+    TextureHandle keep(const NumberImage& numbers);
     void forget(TextureHandle textures);
-    // Others in their place from the next picture on, of any size. False, and nothing happens, if there are none of this kind: colours stay colours.
+    // Others in their place from the next picture on, of any size. False, and nothing happens, if there are none of this kind: colours stay colours, and so on.
     bool change(TextureHandle textures, std::span<const Image> to);
     bool change(TextureHandle textures, std::span<const Relief> to);
+    bool change(TextureHandle textures, const NumberImage& to);
     const KeptTextures* find(TextureHandle textures) const { return kept_.find(textures); }
     // For the next draw. TextureHandle{} and one that was given back are plain white, and as a relief level.
     void bind(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle textures) const;
     void bind_relief(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle reliefs) const;
+    // All five: colour and normals at 8 and 9, where others have their colour and relief, and the rest from `others_at` on. One that is not there is white or
+    // level, and the material says what that means.
+    void bind(SDL_GPURenderPass* pass, const MapPictures& worn, std::uint32_t others_at) const;
+    void bind_colour(SDL_GPURenderPass* pass, std::uint32_t slot, const MapPictures& worn) const;  // that alone, for holes
+    static constexpr std::uint8_t edges(PictureEdge across, PictureEdge down) { return static_cast<std::uint8_t>(static_cast<unsigned>(across) * kEdges + static_cast<unsigned>(down)); }
     std::uint32_t layers(TextureHandle textures) const;  // how many it has; 1 for the plain white
 
 private:
     using Kept = KeptTextures;
     void bind(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle textures, const Kept& otherwise) const;
+    SDL_GPUTextureSamplerBinding read(const MapPictures& worn, std::size_t picture) const;
     template <typename Kind>
     bool change_to(TextureHandle textures, std::span<const Kind> to);
 
     SDL_GPUDevice* device_;
-    CardSampler sampler_;
+    static constexpr std::size_t kEdges = 3;  // PictureEdge
+    std::array<CardSampler, kEdges * kEdges> samplers_;  // the first repeats both ways
     Kept white_, level_;
     Handles<TextureHandle, Kept> kept_;
 };
