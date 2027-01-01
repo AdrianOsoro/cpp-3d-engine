@@ -102,6 +102,8 @@ private:
     std::vector<Ahead> crossings_ahead(const Vehicle& v) const;
     double way_for_a_tram(Vehicle& v, std::size_t self, double time, double horizon);
     bool take_crossing(Vehicle& v, std::size_t self, const Ahead& crossing, double time);
+    bool is_clear(const Ahead& crossing, const std::vector<int>& turns) const;
+    bool next_is_clear(const Vehicle& v, const Ahead& crossing, const std::vector<Ahead>& all);
     void leave_crossings(const Vehicle& v);
     bool tram_comes(int key, int turn) const;
     double clear_of_tracks(const Vehicle& v) const;

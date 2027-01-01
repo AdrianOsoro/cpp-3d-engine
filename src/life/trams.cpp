@@ -63,6 +63,31 @@ bool Traffic::tram_comes(int key, int turn) const {
     return false;
 }
 
+// Is nobody on it who would be in the tram's way?
+bool Traffic::is_clear(const Ahead& crossing, const std::vector<int>& turns) const {
+    bool clear = true;
+    if (crossing.key >= 0) {
+        const auto inside = crossing_.find(crossing.key);
+        for (const ThingId id : inside != crossing_.end() ? inside->second : std::vector<ThingId>{}) {
+            const Vehicle* other = find(id);
+            if (other == nullptr) {
+                continue;
+            }
+            clear = clear && !std::ranges::contains(turns, other->next_turn) && std::ranges::none_of(other->lanes, [&](int on) { return std::ranges::contains(turns, on); });
+        }
+    } else if (const auto on = on_lane_.find(-1 - crossing.key); on != on_lane_.end()) {
+        for (const Taken& other : on->second) {
+            for (const TrackCrossing* part : crossing.parts) {
+                // Whoever has stopped for this tram stands right before the track, and stays there; see clear_of_tracks.
+                const double speed = vehicles_[other.vehicle].speed;
+                const bool waits = speed < 0.05 && other.front < part->lane_from;
+                clear = clear && (other.rear > part->lane_to || waits || other.front < part->lane_from - braking_way(speed) - 1);
+            }
+        }
+    }
+    return clear;
+}
+
 bool Traffic::take_crossing(Vehicle& v, std::size_t self, const Ahead& crossing, double time) {
     const double length = kind(v).whole_length();
     Grant grant{v.id, {}};
@@ -83,26 +108,7 @@ bool Traffic::take_crossing(Vehicle& v, std::size_t self, const Ahead& crossing,
     if (free_way(v, self, crossing.to + length + kGapBehind + 1) < crossing.to + length + kGapBehind) {
         return false;
     }
-    bool clear = true;
-    if (crossing.key >= 0) {
-        for (const ThingId id : crossing_[crossing.key]) {
-            const Vehicle* other = find(id);
-            if (other == nullptr) {
-                continue;
-            }
-            clear = clear && !std::ranges::contains(grant.turns, other->next_turn) && std::ranges::none_of(other->lanes, [&](int on) { return std::ranges::contains(grant.turns, on); });
-        }
-    } else if (const auto on = on_lane_.find(-1 - crossing.key); on != on_lane_.end()) {
-        for (const Taken& other : on->second) {
-            for (const TrackCrossing* part : crossing.parts) {
-                // Whoever has stopped for this tram stands right before the track, and stays there; see clear_of_tracks.
-                const double speed = vehicles_[other.vehicle].speed;
-                const bool waits = speed < 0.05 && other.front < part->lane_from;
-                clear = clear && (other.rear > part->lane_to || waits || other.front < part->lane_from - braking_way(speed) - 1);
-            }
-        }
-    }
-    if (!clear) {
+    if (!is_clear(crossing, grant.turns)) {
         asking_[crossing.key].push_back(std::move(grant));  // nobody else drives onto it now
         return false;
     }
@@ -115,12 +121,26 @@ bool Traffic::take_crossing(Vehicle& v, std::size_t self, const Ahead& crossing,
     return true;
 }
 
+// Somebody may stand across the track so soon after this crossing that the tram would wait for them on it. They may need this
+// very crossing to get away, so the tram does not take it yet; but nobody else drives on to the track there.
+bool Traffic::next_is_clear(const Vehicle& v, const Ahead& crossing, const std::vector<Ahead>& all) {
+    for (const Ahead& next : all) {
+        const bool soon = next.from > crossing.from && next.from < crossing.to + kind(v).whole_length() + kGapBehind;
+        if (soon && next.key < 0 && !is_clear(next, {})) {
+            asking_[next.key].push_back({v.id, {}});
+            return false;
+        }
+    }
+    return true;
+}
+
 // How far a tram may go before a crossing that it does not have yet.
 double Traffic::way_for_a_tram(Vehicle& v, std::size_t self, double time, double horizon) {
     for (auto& [key, trams] : asking_) {
         std::erase_if(trams, [&](const Grant& g) { return g.tram == v.id; });
     }
-    for (const Ahead& crossing : crossings_ahead(v)) {
+    const std::vector<Ahead> all = crossings_ahead(v);
+    for (const Ahead& crossing : all) {
         const double away = crossing.from - kBeforeIt;
         if (away > horizon) {
             break;
@@ -133,7 +153,7 @@ double Traffic::way_for_a_tram(Vehicle& v, std::size_t self, double time, double
         const Lane& l = lane(v.lanes.back());
         const bool stops_first = v.next_stop < l.stops.size() && l.stops[v.next_stop] - v.front < away + kAtTheStop;
         const bool in_time = away < braking_way(v.speed) + v.speed * 0.2 + 3;
-        if (stops_first || !in_time || !take_crossing(v, self, crossing, time)) {
+        if (stops_first || !in_time || !next_is_clear(v, crossing, all) || !take_crossing(v, self, crossing, time)) {
             return std::max(0.0, away);
         }
     }
