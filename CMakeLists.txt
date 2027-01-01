@@ -122,10 +122,8 @@ target_link_libraries(real_trains_test PRIVATE life real)
 target_compile_definitions(real_trains_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME real_trains_test COMMAND real_trains_test)
 add_test(NAME real_trains_tiles_test COMMAND real_trains_test tiles)
-add_failing_test(real_trains_blocks_test COMMAND real_trains_test blocks
-  SAYS "region 0,-1: 9 blocks.*region 0,0: 66 blocks.*region -1,-1: 0 blocks.*region -1,0: 4 blocks"
-  REASON "66 blocks where the street lies less than a train's height over the tunnel, 9 in floors over the tunnels of the station, and 4 of poles for the wires of one viaduct beside the track of the next")
-set_tests_properties(real_trains_tiles_test PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME real_trains_blocks_test COMMAND real_trains_test blocks)
+set_tests_properties(real_trains_tiles_test real_trains_blocks_test PROPERTIES SKIP_RETURN_CODE 77)
 
 add_executable(station_map_test tests/station_map_test.cpp)
 target_link_libraries(station_map_test PRIVATE life)

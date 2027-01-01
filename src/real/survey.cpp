@@ -216,6 +216,34 @@ Meetings find_meetings(const Survey& s) {
     return all;
 }
 
+// A tunnel that begins or ends in the middle of another meets it there, and not the land above: both lie at one height.
+void join_tunnels(Survey& s, const Meetings& meetings) {
+    constexpr int kRounds = 4;  // as many as branch off one from the other
+    for (int round = 0; round < kRounds; ++round) {
+        for (std::size_t c = 0; c < s.courses.size(); ++c) {
+            Course& course = s.courses[c];
+            if (course.storey >= 0 || has_rail_height(course)) {
+                continue;
+            }
+            const auto height_at = [&](const Sample& end) {
+                const auto found = meetings.find(end.node);
+                for (std::size_t k = 0; found != meetings.end() && k < found->second.size(); ++k) {
+                    const Place& p = found->second[k];
+                    const Course& other = s.courses[static_cast<std::size_t>(p.course)];
+                    if (static_cast<std::size_t>(p.course) != c && other.storey < 0 && p.sample > 0 && static_cast<std::size_t>(p.sample) + 1 < other.samples.size()) {
+                        return other.samples[static_cast<std::size_t>(p.sample)].base;
+                    }
+                }
+                return end.base;
+            };
+            const float first = height_at(course.samples.front()), last = height_at(course.samples.back());
+            for (Sample& sample : course.samples) {
+                sample.base = std::lerp(first, last, sample.s / course.length());
+            }
+        }
+    }
+}
+
 // Amounts for every sample of every way, which spread along the network and shrink with the distance.
 class Spread {
 public:
@@ -1140,6 +1168,7 @@ Survey survey_ways(const Tile& tile) {
     look_at_areas(s);
     lay_courses(s);
     const Meetings meetings = find_meetings(s);
+    join_tunnels(s, meetings);
     set_levels(s, meetings);
     s.junctions = find_junctions(s, meetings);
     const Stops along = join_junctions(s);
