@@ -59,7 +59,7 @@ std::vector<Look> far_looks(std::span<const Look> looks) {
     return far;
 }
 
-LookTable::LookTable(std::span<const Look> looks) : traits_(0x10000) {
+LookTable::LookTable(std::span<const Look> looks) : traits_(0x10000), lights_(0x10000) {
     const auto fill = std::ranges::count(looks, true, &Look::fills_under_itself);
     if (looks.size() + static_cast<std::size_t>(fill) >= kUnknown) {
         throw std::length_error("too many looks");
@@ -90,7 +90,7 @@ void LookTable::add(const Look& look, CellId id) {
         throw std::invalid_argument("a look gives more light than 15");
     }
     bodies_.push_back(look.body);
-    lights_.push_back(look.light);
+    lights_[id] = look.light;
     filled_.push_back(id);
     for (const std::uint16_t material : look.material) {
         keys_.push_back(material | static_cast<std::uint32_t>(look.layer) << 16);
