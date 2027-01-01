@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
 #include <numeric>
 #include <print>
 #include <string>
@@ -13,6 +14,7 @@
 
 #include "engine/base/files.hpp"
 #include "engine/card/card.hpp"
+#include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/voxel/region_file.hpp"
 
@@ -72,7 +74,9 @@ int look(const fs::path& folder, const std::string& environment, const std::stri
 
 int main() {
     std::string why;
-    if (!Card::open(Desktop::none, why)) {
+    if (const std::unique_ptr<Card> card = Card::open(Desktop::none, why)) {
+        keep_driver_loaded();
+    } else {
         std::println("skipped: {}", why);
         return kSkipped;
     }
