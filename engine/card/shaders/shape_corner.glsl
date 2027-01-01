@@ -1,5 +1,8 @@
 // A corner of a shape as the picture sees it. Used by shape.vert and shape_moves.vert, after shape.glsl.
 #include "on_picture.glsl"
+#ifdef MAPPED
+#include "mapped_corner.glsl"
+#endif
 
 layout(location = 0) out vec3 from_eye;
 layout(location = 1) flat out vec4 surface;
@@ -9,6 +12,12 @@ layout(location = 4) out vec2 on_image;
 layout(location = 5) flat out uint layer;
 layout(location = 7) out vec4 along;  // where the picture's right is; w: see ShapeCorner
 layout(location = 8) flat out vec4 over;
+#ifdef MAPPED  // see mapped_colour.glsl
+layout(location = 9) out vec4 on_others;
+layout(location = 10) out vec4 on_more;
+layout(location = 11) flat out vec4 more;
+layout(location = 12) out vec4 tint;
+#endif
 
 invariant gl_Position;  // two programs of the card draw what has holes, and have to agree to the last bit
 
@@ -20,7 +29,20 @@ void put_corner() {
     surface = made.surface;
     own = made.own;
     over = made.over;
+#ifdef MAPPED
+    const Maps maps = all_maps[thing.made.x];
+    surface.w = maps.look.x;
+    own = vec4(maps.glows.rgb, maps.look.y);
+    over.w = maps.there.y;
+    const vec2 one = corner.normal.zw, two = second_place();
+    on_image = place_on(kOnColour, thing.made.x, one, two);
+    on_others = vec4(place_on(kOnNormals, thing.made.x, one, two), place_on(kOnRoughMetal, thing.made.x, one, two));
+    on_more = vec4(place_on(kOnShade, thing.made.x, one, two), place_on(kOnGlow, thing.made.x, one, two));
+    more = vec4(maps.look.zw, maps.there.x, maps.glows.w);
+    tint = own_colour();
+#else
     on_image = corner.normal.zw;
+#endif
     layer = first.y;
     // A shape that is stretched leans its surface the other way round, so normals do not turn as places do. These cross products are
     // right for both, but for the length, which the next program makes 1.

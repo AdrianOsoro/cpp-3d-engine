@@ -58,8 +58,9 @@ void find_needs(const Snapshot& snapshot, const SurfaceMaterials& materials, Dra
         if (material[i] != last) {
             last = material[i];
             const SurfaceMaterial* const found = materials.find(last);
-            clear = found != nullptr && found->surface.clear > 0 && found->surface.holes == 0;
-            holed = found != nullptr && found->surface.holes > 0;
+            const float holes = found != nullptr && !found->maps ? found->surface.holes : 0;  // maps have words of their own for that
+            clear = found != nullptr && found->surface.clear > 0 && holes == 0;
+            holed = holes > 0;
             ENGINE_SHOULD(found != nullptr || last == MaterialId{});
         }
         const bool bent = bones[i].count > 0, moves = ids[i] != InstanceId{};

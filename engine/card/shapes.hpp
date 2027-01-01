@@ -26,16 +26,22 @@ namespace engine {
 
 class Shapes {  // all that are kept, and the programs that draw them
 public:
+    struct MappedPrograms {  // for materials that have SurfaceMaps
+        CardPipeline still, moving, clear;
+    };
     struct Programs {
         CardPipeline ahead, cut;     // everything is drawn twice: first how near it is, whole or with holes,
         CardPipeline still, holed;   // and then its colour, only where nothing hides it
         CardPipeline moving, holed_moving;  // only for smoothing over time
         CardPipeline clear;
+        std::optional<MappedPrograms> mapped{};  // from the first such material on
     };
     // Its pipelines are made at once, so that no frame has to wait for them. `over_time`: see make_scene_pipeline().
-    static Programs programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time);
-    Shapes(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), programs_(programs(device, samples, false)), textures_(device), skin_program_(device), worn_(device) {}
+    static Programs programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time, bool mapped);
+    static MappedPrograms mapped_programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time);
+    Shapes(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), programs_(programs(device, samples, false, false)), textures_(device), skin_program_(device), worn_(device), no_extra_(filled(device, "no extras", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, std::as_bytes(std::span(&kNoExtra, 1)))) {}
     void change(Programs& programs) { std::swap(programs_, programs); }
+    void take(MappedPrograms&& programs) { programs_.mapped = std::move(programs); }
 
     ShapeHandle keep(const Shape& shape);
     void forget(ShapeHandle shape);
@@ -48,6 +54,7 @@ public:
     struct Kept {
         Corners corners;     // as they lie now
         CardBuffer indices;
+        CardBuffer extra;  // ShapeExtra of each corner, of those that have any
         Skins::Kept skin;  // only of a shape that bends with bones
         std::uint32_t count = 0;  // of indices
         Caster around{};
@@ -61,6 +68,7 @@ public:
     const Kept* find(ShapeHandle shape) const { return kept_.find(shape); }
     void send_changes(SDL_GPUCommandBuffer* buffer, ShapeHandle shape);  // the corners from change(), if the card does not have them yet
     const Programs& programs() const { return programs_; }
+    SDL_GPUBuffer* no_extra() const { return no_extra_.get(); }  // that of one corner, for shapes that have none
     const SkinProgram& skin_program() const { return skin_program_; }
     bool tell_once() { return !std::exchange(told_, true); }  // of a shape without a skin
 
@@ -70,6 +78,8 @@ private:
     Textures textures_;
     SkinProgram skin_program_;
     WornSurfaces worn_;
+    static constexpr ShapeExtra kNoExtra{};
+    CardBuffer no_extra_;
     Handles<ShapeHandle, Kept> kept_;
     bool told_ = false;
 };
@@ -89,6 +99,7 @@ struct ShapeRun {
     bool clear = false, holed = false;  // the two never together
     TextureHandle textures{}, reliefs{};
     std::uint32_t layer = 0;
+    const MapPictures* maps = nullptr;  // if its materials have SurfaceMaps; then they say all of the pictures
     std::span<const std::uint64_t> who{};
     // One for each of `who`. Then things are known by their number and this part, whatever shape they have: so one that gets a shape with fewer triangles goes on
     // where it was. Those of a ShapeGroup are known by number and shape.
@@ -122,8 +133,8 @@ public:
     std::uint64_t staying() const { return staying_; }  // one number for all of this picture that stays; 0 if nothing does
     // Into a picture of depths as the eye sees them, whose own pipeline is bound. Without what only throws a shadow, or is clear; and as if nothing had holes.
     void draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const;
-    // Those that surround others, into a picture of the surroundings, whose own pipeline is bound. `shift`: from there to the eye.
-    void draw_surrounding(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const;
+    // Those that surround others, into a picture of the surroundings, whose own pipeline is bound. `shift`: from there to the eye. `mapped`: the pipeline for those with maps.
+    void draw_surrounding(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift, SDL_GPUGraphicsPipeline* mapped) const;
     bool any_in_view() const;
     bool any_clear() const { return !panes_.empty(); }  // that draw_clear() would draw
     std::span<const Caster> casters() const { return casters_; }  // of this picture
@@ -146,6 +157,7 @@ private:
         bool only_shadow, no_shadow, clear, holed;
         TextureHandle textures, reliefs;
         std::uint32_t layer;
+        const MapPictures* maps;
         bool moves;  // they say who they are, and somebody wants to know
         bool surrounds;
         bool stays;
@@ -165,16 +177,17 @@ private:
     bool bends(const Kept& shape, const ShapeRun& group);
     bool list_bending(const Kept& shape, const ShapeRun& group, Shown shown);
     // These return how many triangles that were. The first draws `things` of a group's from `from` on, the second those that are `wanted`, a call for each run of them.
-    std::size_t draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things) const;
-    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift, const Wanted& wanted) const;
+    enum class Reads : std::uint8_t { plain, maps };  // what the corners' program in use asks for: with maps it has MAPPED, see shape.glsl
+    std::size_t draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things) const;
+    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, const Wanted& wanted) const;
     bool seen(const Caster& ball) const;
 
     SDL_GPUDevice* device_;
-    void bind(SDL_GPURenderPass* pass, const Shown& shown) const;
-    void bind_things(SDL_GPURenderPass* pass) const;  // what all calls of a program read
+    void bind(SDL_GPURenderPass* pass, const Shown& shown, std::uint32_t maps_at = kPicturesOfLit) const;
+    void bind_things(SDL_GPURenderPass* pass, Reads reads) const;  // what all calls of a program read
     void draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving);
-    std::size_t draw_with(const CardPipeline& pipeline, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::optional<bool> moving, bool holed, std::size_t& calls) const;  // how many triangles. `moving`: only those, or only the others, or all
-    bool any(std::optional<bool> moving, bool holed) const;
+    template <typename Takes>
+    std::size_t draw_with(const char* name, const CardPipeline& pipeline, Reads reads, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::size_t& calls, const Takes& takes) const;  // how many triangles. Without what only throws a shadow, or is clear
 
     Shapes& all_;
     std::vector<ShapeRun> groups_;

@@ -97,12 +97,15 @@ Textures::Textures(SDL_GPUDevice* device) : device_(device) {
     SDL_GPUSamplerCreateInfo info{};
     info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
     info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
-    info.address_mode_u = info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
     info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     info.enable_anisotropy = true;
     info.max_anisotropy = kSlanted;
     info.max_lod = 32;  // all of them
-    sampler_ = make_sampler(device, "pictures on surfaces", info);
+    constexpr std::array<SDL_GPUSamplerAddressMode, kEdges> kBeyond{SDL_GPU_SAMPLERADDRESSMODE_REPEAT, SDL_GPU_SAMPLERADDRESSMODE_MIRRORED_REPEAT, SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE};  // in the order of PictureEdge
+    for (std::size_t i = 0; i < samplers_.size(); ++i) {
+        info.address_mode_u = kBeyond[i / kEdges], info.address_mode_v = kBeyond[i % kEdges];
+        samplers_[i] = make_sampler(device, "pictures on surfaces", info);
+    }
     const Image white{1, 1, {255, 255, 255, 255}};
     white_ = sent(device_, std::span(&white, 1));
     const Relief level{1, 1, {128, 128, 0, 255}};
@@ -133,11 +136,21 @@ bool Textures::change(TextureHandle textures, const NumberImage& to) { return ch
 
 void Textures::bind(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle textures, const Kept& otherwise) const {
     const Kept* const kept = textures == TextureHandle{} ? &otherwise : kept_.find(textures);
-    const SDL_GPUTextureSamplerBinding read{(ENGINE_SHOULD(kept != nullptr) ? kept : &otherwise)->texture.get(), sampler_.get()};
+    const SDL_GPUTextureSamplerBinding read{(ENGINE_SHOULD(kept != nullptr) ? kept : &otherwise)->texture.get(), samplers_[0].get()};
     SDL_BindGPUFragmentSamplers(pass, slot, &read, 1);
 }
 void Textures::bind(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle textures) const { bind(pass, slot, textures, white_); }
 void Textures::bind_relief(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle reliefs) const { bind(pass, slot, reliefs, level_); }
+
+void Textures::bind(SDL_GPURenderPass* pass, const MapPictures& worn, std::uint32_t others_at) const {
+    std::array<SDL_GPUTextureSamplerBinding, 5> read{};
+    for (std::size_t i = 0; i < read.size(); ++i) {
+        const Kept* const kept = kept_.find(worn.pictures[i]);
+        read[i] = {(kept != nullptr ? kept : &white_)->texture.get(), samplers_[worn.edges[i]].get()};
+    }
+    SDL_BindGPUFragmentSamplers(pass, 8, read.data(), 2);
+    SDL_BindGPUFragmentSamplers(pass, others_at, read.data() + 2, 3);
+}
 
 std::uint32_t Textures::layers(TextureHandle textures) const {
     const Kept* const kept = kept_.find(textures);

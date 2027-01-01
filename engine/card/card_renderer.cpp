@@ -16,6 +16,7 @@
 #include "engine/base/profiler.hpp"
 #include "engine/card/surroundings.hpp"
 #include "engine/card/view_state.hpp"
+#include "engine/card/worn_maps.hpp"
 #include "engine/render/from_eye.hpp"
 #include "engine/render/order.hpp"
 #include "engine/render/probe_light.hpp"
@@ -63,6 +64,7 @@ struct CardRenderer::Inside {
     };
     struct Pictures {  // what a material wears; that it does not change with each picture saves asking for it once for each run
         TextureHandle colour{}, relief{};
+        std::optional<MapPictures> maps{};
         friend auto operator<=>(const Pictures&, const Pictures&) = default;
     };
     struct Wears {  // of each material, by its number
@@ -92,8 +94,15 @@ struct CardRenderer::Inside {
 
     // Its number in WornSurfaces. 0 is plain, for what has no material, or one that is not there.
     static std::uint32_t number_of(MaterialId material) { return static_cast<std::uint32_t>(material) % SurfaceMaterials::kPlaces + 1; }
+    void read_maps_of(const SurfaceMaterial& material) {
+        if (material.maps) {
+            with_room([&] { parts.read_maps(); });
+        }
+    }
     void tell(MaterialId id, const SurfaceMaterial& material);
     void find_pictures();
+    Pictures pictures_of(const SurfaceMaterial& material) const;  // those that are there
+    bool put(std::uint32_t number, const SurfaceMaterial& material, const Pictures& pictures);  // on the card. False if it is there already
 
     OfView& of(ViewId view);
     CardView* find(ViewId view) const;
@@ -159,6 +168,7 @@ void CardRenderer::forget(MeshId mesh) { inside_->parts.shapes->forget(handle_of
 
 MaterialId CardRenderer::keep(const SurfaceMaterial& material) {
     must_fit(material);
+    inside_->read_maps_of(material);
     const MaterialId id = inside_->materials.add(material);
     inside_->tell(id, material);
     return id;
@@ -167,6 +177,7 @@ void CardRenderer::change(MaterialId material, const SurfaceMaterial& to) {
     must_fit(to);
     SurfaceMaterial* const kept = inside_->materials.find(material);
     if (ENGINE_SHOULD(kept != nullptr)) {
+        inside_->read_maps_of(to);
         *kept = to;
         inside_->tell(material, to);
     }
@@ -313,14 +324,36 @@ TextureHandle CardRenderer::Inside::texture_of(TextureId texture, KeptTextures::
 
 void CardRenderer::Inside::tell(MaterialId id, const SurfaceMaterial& material) {
     const std::uint32_t number = number_of(id);
-    parts.changes += parts.shapes->worn().change(number, material.surface) ? 1U : 0U;
     wears.resize(std::max<std::size_t>(wears.size(), number + std::size_t{1}));
     Wears& own = wears[number];
-    const Pictures pictures{handle_of(material.colour), handle_of(material.relief)};
+    const Pictures pictures = material.maps ? pictures_of(material) : Pictures{handle_of(material.colour), handle_of(material.relief)};
+    parts.changes += put(number, material, pictures) ? 1U : 0U;
     if (own.id != id || own.pictures != pictures) {
         own = {.id = id, .pictures = pictures};
         pictures_found = false;
     }
+}
+
+CardRenderer::Inside::Pictures CardRenderer::Inside::pictures_of(const SurfaceMaterial& material) const {
+    if (!material.maps) {
+        return {texture_of(material.colour, KeptTextures::Kind::colours), texture_of(material.relief, KeptTextures::Kind::relief)};
+    }
+    using Kind = KeptTextures::Kind;
+    constexpr std::array kKinds{Kind::colours, Kind::normals, Kind::shares, Kind::shares, Kind::colours};
+    const auto uses = engine::pictures_of(*material.maps);
+    std::array<TextureHandle, kKinds.size()> there{};
+    for (std::size_t i = 0; i < there.size(); ++i) {
+        there[i] = texture_of(uses[i]->picture, kKinds[i]);
+    }
+    return {.maps = worn_pictures(*material.maps, there)};
+}
+
+bool CardRenderer::Inside::put(std::uint32_t number, const SurfaceMaterial& material, const Pictures& pictures) {
+    if (!pictures.maps) {
+        return parts.shapes->worn().change(number, material.surface);
+    }
+    const WornMaps maps = worn_maps(*material.maps, *pictures.maps);
+    return parts.shapes->worn().change(number, material.surface, &maps);
 }
 
 // Which pictures are still there, and which materials wear the same.
@@ -330,9 +363,13 @@ void CardRenderer::Inside::find_pictures() {
     }
     listed_at.reset();
     std::vector<Pictures> all{Pictures{}};
-    for (Wears& one : wears) {
+    for (std::uint32_t number = 0; number < wears.size(); ++number) {
+        Wears& one = wears[number];
         const SurfaceMaterial* const material = materials.find(one.id);
-        one = material == nullptr ? Wears{} : Wears{.id = one.id, .pictures = {texture_of(material->colour, KeptTextures::Kind::colours), texture_of(material->relief, KeptTextures::Kind::relief)}};
+        one = material == nullptr ? Wears{} : Wears{.id = one.id, .pictures = pictures_of(*material)};
+        if (one.pictures.maps) {  // one that is gone is as if it had never been asked for, and the card is told so with the other numbers
+            parts.changes += put(number, *material, one.pictures) ? 1U : 0U;
+        }
         all.push_back(one.pictures);
     }
     std::ranges::sort(all);
@@ -408,6 +445,7 @@ void CardRenderer::Inside::list(const Snapshot& snapshot) {
                 group.shape = handle_of(run.mesh);
                 group.clear = run.needs.clear, group.holed = run.needs.holed;
                 group.textures = pictures.colour, group.reliefs = pictures.relief;
+                group.maps = pictures.maps ? &*pictures.maps : nullptr;  // it stays there until pictures or materials change, and then all is listed anew
                 group.only_shadow = run.needs.only_shadow, group.no_shadow = run.needs.no_shadow, group.surrounds = run.needs.surrounds;
                 group.who = run.needs.moves ? std::span(who).first(1) : std::span<const std::uint64_t>{};  // end_group() says which
                 begins = false;

@@ -65,6 +65,7 @@ struct ShaderReads {
     std::uint32_t samplers = 0, buffers = 0, uniforms = 0;
 };
 constexpr std::uint32_t kPicturesOfLit = 12;  // whatever includes light.glsl, which says what they are, reads so many. SDL allows 16
+constexpr std::uint32_t kPicturesOfMapped = kPicturesOfLit + 3;  // and three more where a material has SurfaceMaps, see mapped_colour.glsl
 CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const ShaderReads& reads);
 enum class Cover : std::uint8_t {
     whole,  // hides what lies behind it
@@ -163,6 +164,7 @@ struct CardParts {
     void draw_glow(CardView& view, bool wanted);
     void adapt_eye(CardView& view, const std::optional<EyeRules>& rules);
     void smooth_over_time(bool wanted);
+    void read_maps();  // from now on there are materials with SurfaceMaps
     void throw_light(const LightProbes& light);
     void mirror_around(const std::optional<MirrorBox>& box);
     void use_patterns(const Patterns& now);

@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <utility>
 
 #include "engine/card/named.hpp"
 #include "engine/card/painter_parts.hpp"
@@ -17,6 +18,9 @@ class Surroundings {
 public:
     explicit Surroundings(SDL_GPUDevice* device);
     void use(const std::optional<MirrorBox>& box);
+    static CardPipeline mapped_program(SDL_GPUDevice* device);
+    void take(CardPipeline&& mapped) { mapped_ = std::move(mapped); }
+    SDL_GPUGraphicsPipeline* mapped() const { return mapped_.get(); }  // for shapes with maps; nothing before there are any
     // How many sides want to be drawn for this picture: all six at first, and then one after another, a new one for each frame, since things move and the light changes.
     std::size_t sides_due(bool new_frame) const { return !box_ ? 0 : !complete_ ? kSides : new_frame ? 1 : 0; }
     Camera next_side();  // and what it looks at
@@ -40,7 +44,7 @@ private:
     SDL_GPUDepthStencilTargetInfo depth_target() const;
 
     SDL_GPUDevice* device_;
-    CardPipeline program_;
+    CardPipeline program_, mapped_;
     CardSampler mixing_;
     CardTexture cube_, depth_;  // the first is a single point until somebody wants more
     std::optional<MirrorBox> box_;
