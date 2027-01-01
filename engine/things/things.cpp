@@ -5,6 +5,8 @@
 #include <bit>
 #include <mutex>
 #include <span>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace engine {
@@ -102,6 +104,9 @@ std::uint32_t Things::table_for(std::uint64_t kinds) {
 }
 
 Thing Things::new_thing(std::uint64_t kinds) {
+    if (free_.empty() && slots_.size() >= most_) {
+        throw std::length_error("there are as many things as there may be: " + std::to_string(most_));
+    }
     const std::uint32_t table = table_for(kinds);
     std::uint32_t slot = 0;
     if (free_.empty()) {
@@ -297,6 +302,7 @@ void Things::carry_out(const Later& later) {
             }
             kinds |= std::uint64_t{1} << part.kind;
         }
+        too_late_ += order.what != Later::What::make && !alive(order.thing) ? 1 : 0;
         if (order.what == Later::What::remove) {
             remove(order.thing);
             continue;

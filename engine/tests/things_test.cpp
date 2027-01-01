@@ -210,6 +210,28 @@ void test_changes_in_loops() {
     things.make(Name{1});
 }
 
+// What used to be lost without a word: changes for things that are gone by then, and a store that is full.
+void test_what_is_lost() {
+    Things things(3);
+    const Thing a = things.make(Name{1}), b = things.make(Name{2});
+    Later later;
+    later.set(a, Name{5}), later.set(a, Asleep{}), later.take_away<Asleep>(a), later.take_away<Speed>(a), later.remove(b);
+    things.carry_out(later);
+    CHECK(things.came_too_late() == 0 && things.get<Name>(a)->number == 5 && !things.alive(b));  // not to have what is taken away is no mistake of this kind
+    later.clear();
+    later.remove(b), later.set(b, Name{7}), later.set(a, Name{6}), later.take_away<Name>(b), later.set(Thing{}, Name{8});
+    things.carry_out(later);
+    CHECK(things.came_too_late() == 4 && things.get<Name>(a)->number == 6 && things.size() == 1);
+
+    // Full: nothing is made, all there is stays, and there is room again as soon as something goes.
+    const Thing c = things.make(Name{3}), d = things.make(Name{4}, Asleep{});
+    later.clear();
+    later.make(Name{9});
+    CHECK(throws<std::length_error>([&] { things.make(Name{9}); }) && throws<std::length_error>([&] { things.make(Weight{}); }) && throws<std::length_error>([&] { things.carry_out(later); }));
+    CHECK(things.size() == 3 && things.count<Name>() == 3 && things.count<Weight>() == 0 && things.get<Name>(c)->number == 3 && things.get<Name>(d)->number == 4);
+    CHECK(things.remove(c) && things.alive(things.make(Name{9})) && things.size() == 3);
+}
+
 // A small world where things are born, die, meet and change, as a list of numbers to compare.
 std::vector<std::uint64_t> play(unsigned threads) {
     Jobs jobs(threads);
@@ -472,6 +494,7 @@ int main() {
     test_basics();
     test_against_plain();
     test_changes_in_loops();
+    test_what_is_lost();
     test_arrange();
     test_arrange_threads();
     test_arrange_without_the_heap();

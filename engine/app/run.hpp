@@ -9,6 +9,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 
 #include "engine/app/game.hpp"
@@ -27,11 +28,11 @@ struct AppRules {
     std::string title = "Game";
     ActionTable actions{};           // the usual keys; a game with settings tells the window of others by itself
     int width = 1280, height = 720;  // of the window at the start, in the desktop's units
-    int samples = 4;                 // 1, 2, 4 or 8: how many points of each pixel are looked at along edges
+    std::optional<int> samples{};    // 1, 2, 4 or 8: how many points of each pixel are looked at along edges. None: 4, or as smooth_over_time has it
     Vec3 to_sun = kAfternoonSun;     // from where the light comes: the sky, its colours and the shade follow from it (view/daylight.hpp)
     bool clouds = false;             // in the sky. They come a few seconds after the start, see CardPainter::draw_clouds() and PictureNumbers::sky_ready
     bool glow = false;               // a faint one round what is very bright, such as the sun
-    bool smooth_over_time = false;   // edges, by mixing each picture with those before (CardPainter::smooth_over_time()). Then `samples` does not matter
+    bool smooth_over_time = false;   // edges, by mixing each picture with those before (CardPainter::smooth_over_time()). Then `samples` does not count. What is asked for here and not there, the log tells: app/effects.hpp
     bool occlusion = false;           // soft shade where things stand close together; only with smooth_over_time, see CardPainter::draw_occlusion()
     bool mirrors = false;             // smooth things and water mirror what is around them; only with occlusion, see CardPainter::draw_mirrors()
     bool shadows = false;            // of the sun, thrown by what the game puts into Picture::casters. ScreenRules::shadows says how fine

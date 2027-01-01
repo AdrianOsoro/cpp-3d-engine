@@ -14,11 +14,12 @@ public:
     explicit FixedSteps(double seconds = 1.0 / 60, int most = 8) : step_(seconds), most_(most) {}
 
     // How many steps to take now that a frame of that many seconds has passed. When the limit is reached, after a long halt or
-    // on a computer that is too slow, all time that is left over is dropped: the world goes on from now. A frame that says it
+    // on a computer that is too slow, all time that is left over is dropped, and dropped() counts it: the world goes on from now. A frame that says it
     // took less than nothing, or no number at all, counts as none.
     int add(double seconds) {
         waiting_ += seconds > 0 ? seconds : 0;
         if (waiting_ >= most_ * step_) {
+            dropped_ += waiting_ - most_ * step_;
             waiting_ = 0;
             return most_;
         }
@@ -27,11 +28,12 @@ public:
         return steps;
     }
     double step() const { return step_; }
+    double dropped() const { return dropped_; }  // seconds that the world did not go on by, since the start
     // How far the picture is on its way from the step before the last one (0) to the last one (1).
     double share() const { return waiting_ / step_; }
 
 private:
-    double step_, waiting_ = 0;
+    double step_, waiting_ = 0, dropped_ = 0;
     int most_;
 };
 

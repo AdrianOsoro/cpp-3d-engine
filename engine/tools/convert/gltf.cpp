@@ -250,6 +250,9 @@ private:
         if (places == nullptr || places->count == 0) {
             return;  // glTF says: skip it
         }
+        if (piece.material != nullptr && is_nothing(*piece.material)) {
+            return;  // nobody sees it, and it throws no shadow
+        }
         const double size = where.size();
         if (!std::isfinite(size) || size == 0) {
             tell(true, "the mesh " + named(name) + ", which is squeezed flat");

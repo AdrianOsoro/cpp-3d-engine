@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "engine/app/blind_stage.hpp"
+#include "engine/app/effects.hpp"
 #include "engine/app/loop.hpp"
 #include "engine/base/log.hpp"
 #include "engine/base/profiler.hpp"
@@ -28,19 +29,11 @@ namespace {
 
 class CardStage final : public Stage {
 public:
-    CardStage(Card& card, const AppRules& rules) : painter_(card, 64, 64, rules.samples, rules.to_sun), window_(card, painter_, rules.title.c_str(), rules.width, rules.height), has_shadows_(rules.shadows) {
+    CardStage(Card& card, const AppRules& rules) : painter_(card, 64, 64, samples_near(rules.samples.value_or(kUsualSamples)), rules.to_sun), window_(card, painter_, rules.title.c_str(), rules.width, rules.height), has_shadows_(rules.shadows) {
         window_.use_bindings(Bindings(rules.actions));
         painter_.draw_clouds(rules.clouds, Clouds::little_by_little);
         painter_.draw_glow(rules.glow);
-        if (rules.smooth_over_time) {
-            try {
-                painter_.smooth_over_time(true);
-                painter_.draw_occlusion(rules.occlusion);
-                painter_.draw_mirrors(rules.mirrors);
-            } catch (const std::runtime_error& error) {
-                log_warning("card", "edges are not smoothed over time but with samples: {}", error.what());
-            }
-        }
+        begin_effects({.samples = rules.samples, .smooth_over_time = rules.smooth_over_time, .occlusion = rules.occlusion, .mirrors = rules.mirrors});
         if (rules.panel) {
             panel_ = rules.panel(card, painter_, window_);
         }
@@ -98,6 +91,31 @@ public:
     }
 
 private:
+    // Each of them needs the one before. What the game does not get is told here, once for the whole game.
+    void begin_effects(const Effects& asked) {
+        std::string refused;
+        const auto granted = [&refused](bool wanted, const auto& begin) {
+            try {
+                if (wanted) {
+                    begin();
+                }
+                return wanted;
+            } catch (const std::runtime_error& error) {
+                refused = error.what();
+                return false;
+            }
+        };
+        Effects done;
+        done.smooth_over_time = granted(asked.smooth_over_time, [&] { painter_.smooth_over_time(true); });
+        done.samples = painter_.samples();
+        done.occlusion = granted(asked.occlusion && done.smooth_over_time, [&] { painter_.draw_occlusion(true); });
+        done.mirrors = asked.mirrors && done.occlusion;
+        painter_.draw_mirrors(done.mirrors);
+        for (const std::string& sentence : not_done(asked, done, refused)) {
+            log_warning("card", "{}", sentence);
+        }
+    }
+
     CardPainter painter_;
     SdlWindow window_;
     std::unique_ptr<CardPanel> panel_;  // ends before the two above
