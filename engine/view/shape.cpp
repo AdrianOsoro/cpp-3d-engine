@@ -51,6 +51,9 @@ void must_fit(const Shape& shape) {
             }
         }
     }
+    if (!shape.extra.empty() && (shape.extra.size() != shape.corners.size() || !std::ranges::all_of(shape.extra, [](const ShapeExtra& c) { return std::isfinite(c.texture[0]) && std::isfinite(c.texture[1]); }))) {
+        throw std::invalid_argument("a shape has second places on pictures, or colours, that are not those of its corners");
+    }
     if (!shape.skin.empty() && shape.skin.size() != shape.corners.size()) {
         throw std::invalid_argument("a shape has a skin for other corners than its own");
     }
