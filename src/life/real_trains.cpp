@@ -297,6 +297,8 @@ enum LookIndex : int { kMetroEnd, kMetroMiddle, kMetroFar, kRegionalEnd, kRegion
 constexpr std::array<std::string_view, kLooks> kLookNames{"metro train end", "metro train middle", "metro train far", "regional train end", "regional train middle", "regional train far", "train doors"};
 constexpr std::array kDoorsAt{-7.6, 0.0, 7.6};  // the same in every car, from its middle
 constexpr double kDoorHalf = 0.75, kFloor = 1.05;
+constexpr double kInside = 0.1, kOutside = 0.045;  // of open doors, from the side of the car
+constexpr double kShut = 0.06;                     // so far further in they are out of sight, within the car
 
 class Shape {
 public:
@@ -371,7 +373,7 @@ std::vector<Model> train_models() {
     Shape open(kLookNames[kDoors]);
     const double side = train_kinds()[kMetro].width / 2;
     for (const double z : kDoorsAt) {
-        open.box("ochre_froglight[axis=y]", side - 0.1, side + 0.045, kFloor + 0.05, 2.95, z - kDoorHalf + 0.12, z + kDoorHalf - 0.12);
+        open.box("ochre_froglight[axis=y]", side - kInside, side + kOutside, kFloor + 0.05, 2.95, z - kDoorHalf + 0.12, z + kDoorHalf - 0.12);
     }
     models.push_back(open.done());
     return models;
@@ -477,10 +479,25 @@ void RealTrains::step(Scene& scene) {
         seen.push_back(std::move(s));
     }
     std::ranges::stable_sort(seen, {}, &Seen::away);
-    constexpr double kShow = 118, kKeep = 140, kNear = 62, kStayNear = 70, kDoorsSeen = 56;
+    constexpr double kShow = 118, kKeep = 140, kNear = 66, kStayNear = 74;
     std::vector<int> spent(scene.viewers.size(), 0);
     displays_ = 0;
     std::set<int> there;
+    const auto fits = [&](const Body& b, int more) {
+        for (std::size_t v = 0; v < spent.size(); ++v) {
+            if (from_eye(b.middle, scene.viewers[v].at) < kKeep && spent[v] + more > kMostDisplays) {
+                return false;
+            }
+        }
+        return true;
+    };
+    const auto spend = [&](const Body& b, int more) {
+        displays_ += more;
+        for (std::size_t v = 0; v < spent.size(); ++v) {
+            spent[v] += from_eye(b.middle, scene.viewers[v].at) < kKeep ? more : 0;
+        }
+    };
+    const auto parts = [&](int l) { return looks_[static_cast<std::size_t>(l)].parts; };
     for (const Seen& s : seen) {
         const Train& t = *s.train;
         there.insert(t.number);
@@ -498,40 +515,42 @@ void RealTrains::step(Scene& scene) {
             if (away > (was_near ? kStayNear : kNear)) {
                 look = metro ? kMetroFar : kRegionalFar;
             }
-            const auto fits = [&](int more) {
-                for (std::size_t v = 0; v < spent.size(); ++v) {
-                    if (from_eye(b.middle, scene.viewers[v].at) < kKeep && spent[v] + more > kMostDisplays) {
-                        return false;
-                    }
-                }
-                return true;
-            };
-            const auto spend = [&](int more) {
-                displays_ += more;
-                for (std::size_t v = 0; v < spent.size(); ++v) {
-                    spent[v] += from_eye(b.middle, scene.viewers[v].at) < kKeep ? more : 0;
-                }
-            };
-            const auto parts = [&](int l) { return looks_[static_cast<std::size_t>(l)].parts; };
-            if (!fits(parts(look))) {
+            // Nobody sees it change, as they would if it comes nearer deep under the street: that counts as far from the eye.
+            if (car.body.id != 0 && !scene.may_appear(b.middle)) {
+                look = car.body.look;
+            }
+            if (!fits(b, parts(look))) {
                 look = metro ? kMetroFar : kRegionalFar;
             }
-            if (away > (car.body.id != 0 ? kKeep : kShow) || !fits(parts(look))) {
+            if (away > (car.body.id != 0 ? kKeep : kShow) || !fits(b, parts(look))) {
                 hide(scene, car.body);
                 hide(scene, car.doors);
                 continue;
             }
-            spend(parts(look));
+            spend(b, parts(look));
             const bool turned = i > 0 && i + 1 == cars.size();
             const float yaw = yaw_of(b.along_x, b.along_z);
             show(scene, car.body, look, b.middle, turned ? yaw + 180 : yaw, static_cast<float>(turned ? -b.pitch : b.pitch));
-            if (metro && t.doors_open && away < kDoorsSeen && fits(parts(kDoors))) {
-                const bool left = t.stops.front().side < 0;
-                show(scene, car.doors, kDoors, b.middle, left ? yaw : yaw + 180, static_cast<float>(left ? b.pitch : -b.pitch));
-                spend(parts(kDoors));
-            } else {
+        }
+    }
+    // Then the doors, as far as there is room. They come with the car and wait within it, so that none appears out of nothing when they open.
+    for (const Seen& s : seen) {
+        const Train& t = *s.train;
+        std::vector<Car>& cars = cars_[t.number];
+        for (std::size_t i = 0; i < cars.size(); ++i) {
+            const Body& b = s.cars[i];
+            Car& car = cars[i];
+            const bool near = car.body.id != 0 && (car.body.look == kMetroEnd || car.body.look == kMetroMiddle);
+            // The model is made for the left side; to the other it is moved across, and not turned, which would be seen.
+            const bool right = !t.stops.empty() && t.stops.front().side > 0;
+            const double to_left = (right ? -(b.width + kOutside - kInside) : 0) + (t.doors_open ? 0 : right ? kShut : -kShut);
+            const Spot at{b.middle.x + b.along_z * to_left, b.middle.y, b.middle.z - b.along_x * to_left};
+            if (!near || !fits(b, parts(kDoors)) || (car.doors.id == 0 && !scene.may_appear(at))) {
                 hide(scene, car.doors);
+                continue;
             }
+            show(scene, car.doors, kDoors, at, yaw_of(b.along_x, b.along_z), static_cast<float>(b.pitch));
+            spend(b, parts(kDoors));
         }
     }
     std::erase_if(cars_, [&](auto& entry) {

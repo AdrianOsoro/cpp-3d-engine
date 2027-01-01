@@ -144,8 +144,8 @@ add_executable(moving_life_test tests/moving_life_test.cpp)
 target_link_libraries(moving_life_test PRIVATE life real)
 target_compile_definitions(moving_life_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 add_failing_test(moving_life_test COMMAND moving_life_test MAY_PASS
-  SAYS "failed: seen == 0"
-  REASON "the open doors of a train are shown from 56 blocks on, and trains deep under the street change to their finer model within the 55 that count as in view")
+  SAYS "failed: enough.*leg 2 on 8 trips: [^\n]* 2\\.[0-9]+ on average|leg 2 on 8 trips: [^\n]* 2\\.[0-9]+ on average.*failed: enough"
+  REASON "vehicles near by on the second leg must be 2.5 on average over 8 trips; they are 2.9 over 64 (and were 2.8 over 40 before the doors and the people at the kerb were mended), but from 0.9 to 6.4 on a single one, so that one run in several comes out below")
 add_executable(crossing_life_test tests/crossing_life_test.cpp)
 target_link_libraries(crossing_life_test PRIVATE life real)
 target_compile_definitions(crossing_life_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
