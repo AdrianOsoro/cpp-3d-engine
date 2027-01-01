@@ -59,7 +59,7 @@ void measure() {
     Jobs all;
     Jobs one(1);
     std::println("2048 x 2048 points and all smaller ones, the best of five with {} threads, and of one with one", all.threads());
-    const auto time = [&](const char* what, auto pack) {
+    const auto time = [&](const char* what, const auto& pack) {
         double wall = 1e9, worked = 1e9;
         for (int i = 0; i < 5; ++i) {
             const double from = seconds(), from_worked = processor_seconds();
@@ -160,7 +160,7 @@ void look(const std::filesystem::path& folder, const std::vector<std::filesystem
                     squares += std::pow(static_cast<double>(seen.before.rgba[i + c]) - static_cast<double>(seen.after.rgba[i + c]), 2);
                 }
             }
-            squares /= static_cast<double>(seen.before.rgba.size() / 4 * which.size());
+            squares /= static_cast<double>(seen.before.rgba.size()) / 4 * static_cast<double>(which.size());
             seen.likeness = squares > 0 ? 10 * std::log10(255.0 * 255.0 / squares) : 99;
             std::println("{:<52} {:>4} x {:>4} {:>6.1f} MB {:>6.1f} MB {:>7.1f} {:>8.3f}", seen.name, seen.before.width, seen.before.height, static_cast<double>(raw) * 1e-6, static_cast<double>(small) * 1e-6, seen.likeness, time);
             before += raw, after += small, took += time;

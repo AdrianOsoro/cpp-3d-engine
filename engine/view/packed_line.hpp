@@ -244,7 +244,8 @@ void polish(const Cloud& cloud, Line& best, bool solid, int rounds) {
 // The index of this point has to lie in the first half. Turned round, a line gives the very same points.
 template <Way kWay>
 void turn_for(Line& line, std::size_t point) {
-    if (line.index.of[point] >= static_cast<float>(kWay.steps / 2)) {
+    constexpr int kHalf = kWay.steps / 2;
+    if (line.index.of[point] >= static_cast<float>(kHalf)) {
         std::swap(line.ends[0], line.ends[1]);
         line.index = all_sixteen(static_cast<float>(kWay.steps - 1)) - line.index;
     }
