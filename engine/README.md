@@ -52,8 +52,8 @@ Each world is saved by itself every few seconds, and when you leave it or quit. 
 never written to. So all worlds begin as the same city.
 
 A gamepad works too: left stick to walk, right stick to look, A to jump, B to crouch, Y to fly, Start for the menu, right trigger to take, left trigger to put down, shoulders to choose, the left stick pressed to run.
-If it is slow on a very fine screen, press F4, or start with `scripts/fly.sh --sharp auto` or `--sharp 0.67`; `--smooth 1`
-leaves edges rough and is quicker too. `--view 1000` sees less far, and `--from X,Y,Z,TO_X,Y,Z` starts elsewhere,
+If it is slow on a very fine screen, press F4, or start with `scripts/fly.sh --sharp auto` or `--sharp 0.67`; `--smooth 4`
+draws without soft shade and mirrors, which is quicker too, and `--smooth 1` also leaves edges rough. `--view 1000` sees less far, and `--from X,Y,Z,TO_X,Y,Z` starts elsewhere,
 and `--through-walls` flies without a body that walls could stop. Where the regions end there is a wall, and a line says so.
 
 ## The parts
@@ -165,10 +165,10 @@ scripts/lab.sh --model chair.glb
 
 The script converts it with `engine_convert`, which says what it leaves out, and the lab shows it as large as it is, turning slowly, beside a post as high as
 a person. Colours with their pictures (PNG or JPEG), metal, roughness, bumps and light of its own are there, and so are bones and movements: the lab plays them one after another. A surface is as much metal
-as its picture says on average; pictures of light and shade are not there yet.
+as its picture says on average, and glows as much as its picture of light does on average: a small screen on a dark thing is a faint glow all over, and the converter says so. Pictures of shade are not there yet.
 `tests/models/lamp.gltf`, `crate.gltf`, `chair.glb`, `chest.glb` and `person.glb` are five to try; Blender made the last three, by the scripts beside them. A `.shape` from before 1 January 2027 has to be converted anew.
 Glass comes along too (glTF's transmission, or a colour that is partly clear), and clear varnish as on a car. Panes are drawn from far to near, each as a whole, throw no shadow, and mirror as brightly as anything else.
-Hair, leaves and fences are pictures with holes (glTF's alpha mode MASK, `Surface::holes` in a game): both sides are seen, the shadow has the holes too, and what is thin stays as thick as it is at any
+Hair, leaves and fences are pictures with holes (glTF's alpha mode MASK, `Surface::holes` in a game; the colour's own alpha counts too, and what it leaves nothing of is not taken along): both sides are seen, the shadow has the holes too, and what is thin stays as thick as it is at any
 distance. A fence of which a quarter is bars hides 25, 26 and 24 of 100 points from 12, 25 and 50 m; with the usual fixed limit it was 35, 38 and nothing. (The
 way: Wyman and McGuire, [Hashed alpha testing](https://cwyman.org/papers/i3d17_hashedAlpha.pdf), 2017.)
 
@@ -403,7 +403,8 @@ things.each<const Wheels>([](engine::Later& later, engine::Thing thing, const Wh
 
 - **Changes wait.** Inside a loop nothing may be made or removed; `Later` writes it down, and it is done when the loop is over, in the
   order in which one thread would have met it.
-- **A handle never lies.** The place of a thing that is gone is used again, but an old `Thing` does not name the new one.
+- **A handle never lies.** The place of a thing that is gone is used again, but an old `Thing` does not name the new one. What a `Later` wanted of a thing that is
+  gone by then does not happen, and `Things::came_too_late()` counts it. A store that is full throws `std::length_error`; `Things(most)` says when.
 - **Pictures lie between two steps**, so everything has a `Before`. Whoever puts a thing elsewhere sets that too, or it is seen
   flying there. `Creatures::put` and `Player::put` do.
 
@@ -716,7 +717,7 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   high its neighbours stand before the sky (`shaders/occlusion.frag`, GTAO). Only light from around gets less, never the sun's: each surface
   notes how much of its light that was. Beside a ball on a floor it comes within 0.04 of the exact share (`engine_card_occlusion_test`). It takes
   0.95 ms at 1920 x 1080 where near things fill the picture, for it is worked out for each second pixel and far looks take smaller depth
-  pictures; the budget is 1.5. It needs edges that are smoothed over time (`AppRules::smooth_over_time`), as the lab has them.
+  pictures; the budget is 1.5. It needs edges that are smoothed over time (`AppRules::smooth_over_time`), as the lab has them. What a game asks for and does not get, because one thing needs another or the card refuses, its log says once (`app/effects.hpp`).
 - **What is neither smooth nor dull mirrors a blurred sky.** `soften()` in `view/daylight.cpp` works out the sky with land under it as surfaces
   of six roughnesses show it, each direction as the mean of 96 looks, spread as GGX says. The sky is the same on both sides of the sun, so 16 x 24
   directions are enough, and all lies in the sky's own small picture on the card. It takes 5 ms for each new place of the sun.
@@ -1063,7 +1064,7 @@ with the 67 % it chose.
   small teeth of 8 mm, because things do not lie on the texels as blocks do.
 - Water and models of cells mirror only what the picture shows: not what lies outside it, behind something, or behind the eye. There they show the
   sky, or an even ground. Things with a shape also mirror the shapes that a game says surround them, in one box at a time; lamps and whatever moves are
-  not in that. How thick things are is a guess, 0.7 m, and 0.2 m at their rims. Without `--smooth time` what the picture shows is not mirrored at all.
+  not in that. How thick things are is a guess, 0.7 m, and 0.2 m at their rims. With `--smooth SAMPLES` what the picture shows is not mirrored at all.
 - Waves are only slopes, painted on flat water: the shore has the steps of the cells, there is no foam, and what lies in the water is not
   bent. From a bank the far waves look like long streaks. An eye under water sees no water.
 - When a player digs a new lake, far away it stands as high as its coarse cells, until its region is loaded again.

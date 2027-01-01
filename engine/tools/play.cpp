@@ -1,8 +1,8 @@
 // Walk and fly through saved regions in a window:
 //   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--shadows off|normal|fine] [--smooth SAMPLES|time] [--through-walls] [--creatures N] [--borders] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--record FILE | --replay FILE] [--traces FOLDER] [--logs FOLDER] [--test SECONDS,WIDTH,HEIGHT PICTURE.png] [--most-requests N]
 // --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
-// frame takes decides. --enlarge says how. --shadows: of the sun, instead of what the settings say. --smooth is 1, 2, 4 or 8,
-// or one sample, mixed with the pictures before.
+// frame takes decides. --enlarge says how. --shadows: of the sun, instead of what the settings say. --smooth is "time",
+// one sample, mixed with the pictures before, unless something else is said; or 1, 2, 4 or 8 samples, without soft shade and mirrors.
 // --route: in a test, run from place to place instead, until the last one or until something stays in the way.
 // --through-walls flies freely, without a body that walls could stop.
 // --traces: where to write what every thread did, when a frame takes over 33 ms, on F8 and when the program fails (build/traces).

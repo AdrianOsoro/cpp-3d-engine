@@ -150,7 +150,7 @@ public:
         (add(things_detail::kind_of<Data>(), &data, sizeof(Data)), ...);
     }
     void remove(Thing thing) { begin(What::remove, thing, 0); }
-    // As in Things. Nothing happens if the thing is gone by then.
+    // As in Things. Nothing happens if the thing is gone by then, but Things::came_too_late() counts it.
     template <ThingData Data>
     void set(Thing thing, const Data& data) {
         begin(What::set, thing, 1);
@@ -213,11 +213,14 @@ public:
     // How many things one job handles. Enough to be worth a job, few enough that the threads finish together.
     static constexpr std::size_t kBlock = 2048;
 
+    static constexpr std::size_t kMostThings = 0xffffffff;  // at a time; the last number for a slot is that of Thing{}, which means nothing
+
     Things() = default;
+    explicit Things(std::size_t most) : most_(std::min(most, kMostThings)) {}  // at a time, for a game that wants to hear of it when they become too many
     Things(const Things&) = delete;
     Things& operator=(const Things&) = delete;
 
-    // The kinds must all differ. make, remove, set (of a new kind), take_away and clear throw std::logic_error inside a loop:
+    // Throws std::length_error, and changes nothing, when there are as many things as there may be. The kinds must all differ. make, remove, set (of a new kind), take_away and clear throw std::logic_error inside a loop:
     // there, use Later.
     template <ThingData... Data>
     Thing make(Data... data) {  // by value: what is given may lie in an array that has to grow
@@ -291,6 +294,9 @@ public:
     }
 
     void carry_out(const Later& later);
+    // How many changes in a Later, since the start, were for a thing that was gone when their turn came. Nothing happens then, and in a loop where two
+    // can remove the same thing that is right; a number that grows where nobody expects it tells of an old handle that somebody kept.
+    std::uint64_t came_too_late() const { return too_late_; }
 
     // See events.hpp. Not inside a loop, nor in a system that runs beside others: there, use Later.
     template <EventData Event>
@@ -461,6 +467,8 @@ private:
     std::vector<std::unique_ptr<things_detail::Table>> tables_;  // in order of first use
     std::unordered_map<std::uint64_t, std::uint32_t> table_of_;  // only looked up, never looped over
     std::vector<Slot> slots_;
+    std::size_t most_ = kMostThings;
+    std::uint64_t too_late_ = 0;
     std::vector<std::uint32_t> free_;
     // Only for arrange(), and kept, so that it asks for memory only when there are more things than ever before.
     things_detail::Rows order_, order_beside_;

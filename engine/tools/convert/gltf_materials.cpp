@@ -58,6 +58,27 @@ std::array<float, 5> place_of(const cgltf_texture_view& view) {
 }
 bool same_place(const cgltf_texture_view& a, const cgltf_texture_view& b) { return place_of(a) == place_of(b); }
 
+// What has the alpha mode MASK is there where the colour's alpha times the picture's reaches this. Of anything else all is there.
+float cutoff_of(const cgltf_material& from) { return from.alpha_mode == cgltf_alpha_mode_mask ? from.alpha_cutoff : 0; }
+float alpha_of(const cgltf_material& from) { return from.has_pbr_metallic_roughness ? from.pbr_metallic_roughness.base_color_factor[3] : 1; }
+
+struct Glow {
+    std::array<float, 3> mean{};  // as light: red, green and blue
+    std::array<bool, 3> mixed{};  // some of it glows more than the rest
+};
+Glow glow_of(const Image& picture) {
+    constexpr int kAlike = 8;  // of 255. A JPEG of one colour is never quite even
+    Glow out{.mean = mean_light(picture)};
+    for (std::size_t i = 0; i < 3; ++i) {
+        std::uint8_t least = 255, most = 0;
+        for (std::size_t at = i; at < picture.rgba.size(); at += 4) {
+            least = std::min(least, picture.rgba[at]), most = std::max(most, picture.rgba[at]);
+        }
+        out.mixed[i] = most - least > kAlike;
+    }
+    return out;
+}
+
 constexpr std::int64_t kMostPoints = std::int64_t{1} << 28;  // of all pictures together: a gigabyte
 
 class Materials {
@@ -78,6 +99,9 @@ public:
         }
         const float strength = from.has_emissive_strength ? from.emissive_strength.emissive_strength : 1;
         to.glows = {from.emissive_factor[0] * strength, from.emissive_factor[1] * strength, from.emissive_factor[2] * strength};
+        if (from.emissive_texture.texture != nullptr) {
+            glow_like(from.emissive_texture, to);
+        }
         if (from.has_pbr_metallic_roughness && look.base_color_texture.texture != nullptr) {
             to.picture = picture_of(look.base_color_texture);
         }
@@ -85,7 +109,7 @@ public:
         for (const cgltf_texture_view* const other : pictures_on(from)) {
             tell(other->texture != nullptr && !same_place(*other, *leading(from)), "that the pictures of a surface lie on it in different ways: all lie as its colour does");
         }
-        tell(from.occlusion_texture.texture != nullptr || from.emissive_texture.texture != nullptr, "its pictures of shade and of light of its own");
+        tell(from.occlusion_texture.texture != nullptr, "its pictures of shade");
         add_layers(from, to);
         tell(from.double_sided != 0 && to.holes == 0, "the back of its surfaces, which matters only for thin sheets such as leaves (if it has none, tick 'Backface Culling' in Blender's material, and this line goes)");
         out_.model.materials.push_back(std::move(to));
@@ -117,11 +141,34 @@ private:
         to.varnish = from.has_clearcoat ? part(from.clearcoat.clearcoat_factor) : 0;
         to.varnish_rough = to.varnish > 0 ? part(from.clearcoat.clearcoat_roughness_factor) : ShapeMaterial{}.varnish_rough;
         if (from.alpha_mode == cgltf_alpha_mode_mask && to.picture != kNoPicture) {
-            to.holes = part(from.alpha_cutoff);
+            constexpr float kWhole = 254.5F / 255;  // above every point but the whole ones. At 1 itself the painter would keep only half of each of those
+            const float cutoff = cutoff_of(from);
+            to.holes = std::min(part(cutoff > 0 ? cutoff / alpha_of(from) : cutoff), kWhole);  // it asks the picture alone
             colour_holes(out_.model.pictures[to.picture]);
         }
     }
     void tell(bool there, std::string what) { convert::tell(out_.left_out, there, std::move(what)); }
+
+    // A material of ours glows alike all over. So much as its picture does on average, or one small screen would make the whole thing a lamp.
+    void glow_like(const cgltf_texture_view& from, ShapeMaterial& to) {
+        if (to.glows == std::array<float, 3>{}) {
+            return;
+        }
+        const cgltf_image* const image = from.texture->image;  // not by image_of(): where and how it lies does not matter to the mean
+        if (image == nullptr) {
+            tell(true, "pictures that are neither PNG nor JPEG");
+            to.glows = {};  // nobody knows where it glows, and dark is the smaller mistake
+            return;
+        }
+        const auto [at, is_new] = glows_.try_emplace(image);
+        if (is_new) {
+            at->second = glow_of(picture_in(*image));
+        }
+        for (std::size_t i = 0; i < 3; ++i) {
+            tell(at->second.mixed[i] && to.glows[i] > 0, "which spots of a surface have light of its own: all of it glows as much as it does on average");
+            to.glows[i] *= at->second.mean[i];
+        }
+    }
 
     void add_relief(const cgltf_material& from, ShapeMaterial& to) {
         const cgltf_image* const bumps = image_of(from.normal_texture);
@@ -228,6 +275,7 @@ private:
     const std::filesystem::path& folder_;
     std::unordered_map<const cgltf_image*, std::uint32_t> pictures_;  // only looked up in, never walked through
     std::map<std::tuple<const cgltf_image*, const cgltf_image*, float>, std::pair<std::uint32_t, Metal>> reliefs_;  // by bumps, roughness and strength
+    std::unordered_map<const cgltf_image*, Glow> glows_;  // only looked up in, too
     std::int64_t points_ = 0;
 };
 
@@ -239,6 +287,8 @@ void add_materials(Read& out, std::span<const cgltf_material> materials, const s
         reader.add(material);
     }
 }
+
+bool is_nothing(const cgltf_material& material) { return alpha_of(material) < cutoff_of(material); }
 
 // The extension KHR_texture_transform. The matrix that its text prints turns the other way round than its own example; three.js and Blender follow the example.
 bool lay_as_told(const cgltf_material* material, std::vector<std::array<float, 2>>& textures) {

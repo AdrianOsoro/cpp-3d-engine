@@ -78,6 +78,9 @@ int Loop::run(const Start& start) {
     recorder_.reset();
     hand_out_pictures();
     write_sound();
+    if (steps_.dropped() > steps_.step()) {  // less is only what rounding leaves
+        log_warning("steps", "the world is {:.1f} s behind its time: some frames had more steps to make up for than are made at once", steps_.dropped());
+    }
     return code_;
 }
 

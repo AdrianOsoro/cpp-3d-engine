@@ -229,6 +229,12 @@ void test_fixed_steps() {
         CHECK(steps.add(0.9 / 60) == 0);
         CHECK(steps.add(0.2 / 60) == 1);
     }
+    // What is dropped can be read, and nothing else counts as dropped: what the steps took, what waits for the next one, or no time at all.
+    FixedSteps late(0.25, 4);
+    CHECK(late.dropped() == 0);
+    CHECK(late.add(0.875) == 3 && late.add(-1) == 0 && late.add(std::nan("")) == 0 && late.dropped() == 0);
+    CHECK(late.add(0.875) == 4 && late.dropped() == 0);  // just the limit: nothing is left over
+    CHECK(late.add(1.5) == 4 && late.dropped() == 0.5 && late.add(3) == 4 && late.dropped() == 2.5 && late.add(0.25) == 1 && late.dropped() == 2.5);
     // A computer that needs longer for eight steps than they last does not fall behind further and further.
     FixedSteps slow;
     for (int frame = 0; frame < 100; ++frame) {

@@ -2,6 +2,7 @@
 // stranger, or a broken disk, might think of: each has to be refused in words, and none may read what it should not.
 #include <unistd.h>
 
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -12,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 #include "engine/base/files.hpp"
 #include "engine/tests/check.hpp"
@@ -302,7 +304,7 @@ void test_layers() {
     CHECK(near_to(glass.clear, 0.6F * (0.9F + 0.5F + 0.3F) / 3) && near_to(glass.varnish, 0.8F) && near_to(glass.varnish_rough, 0.1F));
     // The painter throws colour * (1 - clear) back. That must be the 40 % that did not go through, in the colour of the glass, and not what it swallowed.
     CHECK(near_to(glass.colour[0] * (1 - glass.clear), 0.4F * 0.9F) && near_to(glass.colour[2] * (1 - glass.clear), 0.4F * 0.3F));
-    // Holes come from the picture, so without one there are none; and a surface with holes is seen from both sides, so nothing is lost.
+    // The colour alone is whole here, so without a picture there are no holes; and a surface with holes is seen from both sides, so nothing is lost.
     const auto cut = [](const std::string& from) { return with(from, R"("name":"copper",)", R"("name":"copper","alphaMode":"MASK","alphaCutoff":0.4,"doubleSided":true,)"); };
     CHECK(got(cut(text)).holes == 0 && !read(glb(cut(text), square_data())).left_out.empty());
     const convert::Read leaf = read(glb(cut(in_text(kSmallPngText)), square_data()));
@@ -316,6 +318,53 @@ void test_layers() {
         wrong.materials[0].*part = 1.5F;
         CHECK(throws<std::invalid_argument>([&] { packed(wrong); }));
     }
+}
+
+// The alpha mode MASK as glTF 2.0 says: the alpha is the colour's times the picture's; below the cutoff there is nothing, at it and above it is whole.
+void test_masks() {
+    const auto two = [](const std::string& from, float alpha, std::string_view mask) {  // two squares, of which the second has no material, and so it is always there
+        const std::string both = with(from, R"("material":0}])", R"("material":0},{"attributes":{"POSITION":0,"NORMAL":1,"TANGENT":2,"TEXCOORD_0":3},"indices":4}])");
+        return read(glb(with(with(both, "[0.9,0.5,0.3,1]", std::format("[0.9,0.5,0.3,{}]", alpha)), R"("name":"copper",)", std::format(R"("name":"copper",{})", mask)), square_data()));
+    };
+    constexpr std::string_view kMask = R"("alphaMode":"MASK","alphaCutoff":0.4,)", kUsual = R"("alphaMode":"MASK",)";
+    const std::string plain(kSquare), leaf = in_text(kSmallPngText);
+    for (const std::string& text : {plain, leaf}) {
+        for (const auto& [alpha, mask, there] : {std::tuple{0.0F, kMask, false}, {0.39F, kMask, false}, {0.4F, kMask, true}, {0.41F, kMask, true}, {1.0F, kMask, true}, {0.49F, kUsual, false}, {0.5F, kUsual, true},
+                                                 {0.0F, std::string_view(R"("alphaMode":"MASK","alphaCutoff":0,)"), true}, {1.0F, std::string_view(R"("alphaMode":"MASK","alphaCutoff":1.5,)"), false}, {0.0F, std::string_view(R"("alphaMode":"OPAQUE",)"), true}}) {
+            const convert::Read got = two(text, alpha, mask);
+            CHECK(got.model.parts.size() == (there ? 2 : 1) && got.model.parts.back().material == 1 && got.model.materials[0].clear == 0);
+        }
+        CHECK(two(text, 0.4F, kMask).model.materials[0].holes == (text == plain ? 0 : 254.5F / 255));  // only the picture's whole points are left. At 1 itself the painter would keep half of each
+    }
+    // Half of the colour's alpha is gone already, so the picture's has to be twice the cutoff.
+    CHECK(std::abs(two(leaf, 0.5F, R"("alphaMode":"MASK","alphaCutoff":0.2,)").model.materials[0].holes - 0.4F) < 1e-5F);
+    refused("no triangles", with(with(plain, "[0.9,0.5,0.3,1]", "[0.9,0.5,0.3,0]"), R"("name":"copper",)", std::format(R"("name":"copper",{})", kMask)));
+}
+
+// A picture of light of its own. Our materials glow all alike, so each colour glows as its picture does on average, in light and not in the numbers of a screen.
+void test_glowing_pictures() {
+    const auto got = [](const std::string& text) { return read(glb(text, square_data())); };
+    const auto glowing = [](std::string_view picture, std::string_view how = R"("index":0)") {  // the square glows with 0, 2, 0 without a picture
+        return with(with(std::string(kSquare), R"("buffers")", std::format(R"("textures":[{{"source":0}}],"images":[{{"uri":"{}"}}],"buffers")", picture)), R"("emissiveFactor":[0,0.5,0])", std::format(R"("emissiveTexture":{{{}}},"emissiveFactor":[0.25,0.5,0])", how));
+    };
+    write_file(kFolder / "black.png", kBlackPng), write_file(kFolder / "white.png", kWhitePng), write_file(kFolder / "screen.png", kScreenPng), write_file(kFolder / "grey.png", kGreyPng);
+    // All dark, and all bright: nothing is lost, so nothing is said.
+    const convert::Read black = got(glowing("black.png")), white = got(glowing("white.png"));
+    CHECK((black.model.materials[0].glows == std::array<float, 3>{}) && black.left_out.empty());
+    CHECK((white.model.materials[0].glows == std::array<float, 3>{1, 2, 0}) && white.left_out.empty());
+    const convert::Read grey = got(glowing("grey.png"));  // 128 of 255 on a screen is 0.2159 of the light
+    CHECK(std::abs(grey.model.materials[0].glows[1] - 2 * 0.21586F) < 1e-4F && grey.left_out.empty());
+    // One of its eight points is lit: an eighth of the light, and the converter says what became of it.
+    for (const std::string_view how : {R"("index":0)", R"("index":0,"texCoord":1)"}) {  // where it lies does not matter to the mean
+        const convert::Read screen = got(glowing("screen.png", how));
+        CHECK(std::abs(screen.model.materials[0].glows[0] - 1.0F / 8) < 1e-6F && std::abs(screen.model.materials[0].glows[1] - 2.0F / 8) < 1e-6F && screen.model.materials[0].glows[2] == 0);
+        CHECK(screen.left_out.size() == 1 && screen.left_out[0].contains("light of its own") && screen.left_out[0].contains("average") && screen.model.pictures.empty());
+    }
+    // One that cannot be read must not become a glow all over.
+    const convert::Read unknown = got(with(glowing("black.png"), R"({"source":0})", "{}"));
+    CHECK((unknown.model.materials[0].glows == std::array<float, 3>{}) && unknown.left_out.size() == 1 && unknown.left_out[0].contains("neither PNG nor JPEG"));
+    const convert::Read shade = got(with(std::string(kSquare), R"("emissiveFactor")", R"("occlusionTexture":{"index":0},"emissiveFactor")").replace(0, 1, R"({"textures":[{}],)"));
+    CHECK(shade.left_out.size() == 1 && shade.left_out[0].contains("shade") && !shade.left_out[0].contains("light"));
 }
 
 // Bytes changed at random and files cut off. The build with sanitizers sees every step outside of the memory.
@@ -385,6 +434,8 @@ int main() {
     test_pictures();
     test_reliefs();
     test_layers();
+    test_masks();
+    test_glowing_pictures();
     test_colour_of_holes();
     test_damage();
     std::filesystem::remove_all(kFolder);
