@@ -12,14 +12,14 @@ CORNER = [(-0.247, 0.843), (-0.287, 0.862), (-0.335, 0.893), (-0.370, 0.921), (-
 
 # What stands out of the smooth skin, and by how many millimetres. Those at 0 are held there (see Facets): within a face that would be a dimple
 PAINTED = {
-    "ring middle": (MIDDLE - 0.02, 0.700, 12), "ring foot": (-1.143, 0.697, 12), "ring bend": (-1.120, 0.700, 12), "ring side": (-0.997, 0.788, 12), "ring top": (-0.961, 0.918, 8),
+    "ring middle": (MIDDLE - 0.02, 0.700, 12), "ring foot": (-1.143, 0.697, 12), "ring bend": (-1.120, 0.700, 12), "ring side": (-0.997, 0.788, 12), "ring top": (-0.961, 0.908, 14),
     "face middle": (MIDDLE - 0.02, 0.725, -3), "face foot": (-1.121, 0.722, -3), "face side": (-1.026, 0.788, -2), "face bend": (-1.031, 0.887, -4), "face top": (-1.055, 0.945, -3), "face lamp": (-0.969, 0.948, 2),
     "hollow middle": (MIDDLE - 0.02, 0.663, -26), "hollow": (-1.113, 0.658, -26), "hollow end": (-1.045, 0.656, -20),
     "slot middle": (MIDDLE - 0.02, 0.620, -32), "slot": (-1.042, 0.620, -32),
     "tip": (-1.011, 0.694, 41), "tip within": (-1.051, 0.695, 4), "ridge": (-0.863, 0.574, 52), "rail top": (-0.994, 0.581, 22), "rail bend": (-0.905, 0.500, 68), "rail foot": (-0.850, 0.396, 74),
     "low bend": (-0.802, 0.487, 62), "low side": (-0.585, 0.501, 34), "foot": (-0.732, 0.380, 62), "foot side": (-0.500, 0.372, 24), "arch foot": (-0.412, 0.372, 8), "arch": (-0.405, 0.560, 4), "arch high": (-0.360, 0.720, 2),
-    "fog inmost": (-0.765, 0.668, -20), "fog foot": (-0.630, 0.581, 10), "fog low": (-0.536, 0.640, 6), "fog side": (-0.537, 0.735, 8), "fog high": (-0.554, 0.878, 6), "fog top": (-0.672, 0.908, 6), "fog bend": (-0.636, 0.786, 22),
-    "block foot": (-0.817, 0.787, 17), "block top": (-0.764, 0.902, 8), "flat": (-0.916, 0.725, 0.1),
+    "fog inmost": (-0.765, 0.668, -20), "fog foot": (-0.630, 0.581, 10), "fog low": (-0.536, 0.640, 6), "fog side": (-0.537, 0.735, 8), "fog high": (-0.554, 0.878, 6), "fog top": (-0.672, 0.898, 13), "fog bend": (-0.636, 0.786, 22),
+    "block foot": (-0.817, 0.787, 17), "block top": (-0.764, 0.893, 16), "flat": (-0.916, 0.725, 0.1),
     "seam": (-0.420, 0.958, 0), "seam arch": (-0.247, 0.843, 0), "lamp": (-0.600, 0.940, 0), "lamp end": (-0.957, 0.955, 0), "beyond": (MIDDLE - 0.02, 1.0, -3), "below": (MIDDLE - 0.02, 0.36, -32)}
 EDGES = [("ring middle", "ring foot", "ring bend", "ring side", "ring top"), ("face middle", "face foot", "face side", "face bend", "face top"), ("fog inmost", "tip", "ridge", "fog foot"), ("tip", "tip within"),
          ("ridge", "rail bend"), ("low side", "low bend", "rail bend"), ("fog bend", "block foot", "ring side"), ("fog top", "block top", "ring top"), ("rail top", "rail bend", "rail foot"), ("hollow middle", "hollow", "hollow end")]
@@ -29,7 +29,7 @@ LOWER = {
     "over middle": (MIDDLE - 0.02, 0.650, 36), "over": (-0.980, 0.650, 36), "beyond": (-0.840, 0.530, 60), "beyond foot": (-0.780, 0.350, 77), "under": (-0.970, 0.350, -6), "under middle": (MIDDLE - 0.02, 0.350, -6)}  # around the rail, so that nothing breaks off at its edge
 LOWER_EDGES = [("top middle", "top", "end"), ("lip middle", "lip", "bend"), ("plate middle", "plate", "plate side", "plate foot")]
 
-FOG = [(-0.577, 0.908), (-0.545, 0.877), (-0.520, 0.734), (-0.523, 0.645), (-0.560, 0.608), (-0.612, 0.580), (-0.700, 0.586), (-0.722, 0.594), (-0.787, 0.662), (-0.787, 0.680), (-0.604, 0.787), (-0.630, 0.884), (-0.660, 0.908)]
+FOG = [(-0.556, 0.914), (-0.512, 0.880), (-0.498, 0.734), (-0.508, 0.645), (-0.560, 0.608), (-0.612, 0.580), (-0.700, 0.586), (-0.722, 0.594), (-0.787, 0.662), (-0.787, 0.680), (-0.604, 0.787), (-0.630, 0.884), (-0.656, 0.913)]
 PAINT, RAIL = Facets(PAINTED, EDGES, 0.005, gives=0.005), Facets(LOWER, LOWER_EDGES, 0.004)
 painted, rail = with_faces(PAINT).across, with_faces(RAIL).across
 
@@ -61,28 +61,29 @@ def shell(arch):
     return fog
 
 
+def fin(uv):
+    """The black field's own face: its upper part is a fin that stands out of the bumper, highest along a line nearer to its inner side."""
+    u, z = MIDDLE + np.abs(uv[:, 0]), uv[:, 1]
+    inner, outer = np.interp(z, (0.787, 0.884, 0.914), (-0.604, -0.630, -0.656)), np.interp(z, (0.734, 0.880, 0.914), (-0.498, -0.512, -0.556))
+    top = inner + 0.38 * (outer - inner)
+    share = np.clip(np.where(u < top, (u - inner) / (top - inner), (outer - u) / (outer - top)), 0, 1)
+    out = 0.014 * np.sin(share * np.pi / 2) * np.clip((z - 0.70) / 0.09, 0, 1) * np.clip((0.918 - z) / 0.022, 0, 1) ** 0.5
+    return painted(uv) + np.column_stack([np.sign(uv[:, 0]) * 0.6 * out, -0.8 * out, np.zeros(len(uv))])
+
+
 def fog_field(fog):
-    lamp = rounded(ahead([(-0.622, 0.690), (-0.690, 0.688), (-0.716, 0.664), (-0.696, 0.630), (-0.672, 0.612), (-0.632, 0.616), (-0.612, 0.636)]), 0.010, 0.012)
-    panel("fog field", "gloss black", painted, grown(fog, -0.0015), FORE, [lamp], roll=0.004, deep=0.03, sunk=0.004, cell=0.013, mirror=True, folds=[ahead([(-0.575, 0.890), (-0.562, 0.735)]), ahead([(-0.562, 0.735), (-0.566, 0.640)])])
-    panel("fog frame", "satin", painted, grown(lamp, 0.0028), FORE, [grown(lamp, 0.0004)], roll=0.0008, deep=0.004, sunk=0.0025, cell=0.02, mirror=True)
-    panel("fog hollow", "gloss black", painted, grown(lamp, 0.004), FORE, sunk=0.030, cell=0.03, mirror=True)
-    glass = rounded(ahead([(-0.624, 0.679), (-0.677, 0.679), (-0.677, 0.636), (-0.624, 0.636)]), 0.017, 0.008)
-    panel("fog lamp ring", "chrome", painted, glass, FORE, [grown(glass, -0.004)], roll=0.001, deep=0.02, sunk=0.012, cell=0.02, mirror=True)
-    panel("fog lamp", "lamp bowl", painted, grown(glass, -0.004), FORE, roll=0.004, deep=0.01, sunk=0.018, cell=0.01, mirror=True)
-    panel("fog lamp light", "lens", painted, rounded(ahead([(-0.640, 0.668), (-0.661, 0.668), (-0.661, 0.647), (-0.640, 0.647)]), 0.004), FORE, roll=0.002, deep=0.01, sunk=0.013, cell=0.01, mirror=True)
-    panel("fog lamp cover", "clear", painted, grown(glass, -0.002), FORE, roll=0.003, deep=0.004, sunk=0.009, cell=0.02, mirror=True)
-    for u, z in ((-0.628, 0.762), (-0.628, 0.738), (-0.628, 0.714), (-0.661, 0.724), (-0.661, 0.700)):  # a hint of the grille's combs above it
-        comb = rounded(ahead([(u + 0.014, z), (u + 0.007, z - 0.010), (u - 0.009, z - 0.010), (u - 0.016, z), (u - 0.009, z + 0.010), (u + 0.007, z + 0.010)]), 0.002, 0.01)
-        panel("fog comb", "satin", painted, comb, FORE, [grown(comb, -0.0016)], roll=0.0006, deep=0.003, sunk=0.0028, cell=0.02, mirror=True)
-        panel("fog comb within", "dark", painted, grown(comb, -0.0014), FORE, roll=0.0003, deep=0.001, sunk=0.0036, cell=0.02, mirror=True)
-    ridge = ahead([(-0.592, 0.660), (-0.596, 0.622), (-0.628, 0.597), (-0.700, 0.602)])
-    sweep("fog frame below", "satin", painted(np.array(rounded_line(ridge))) + (0, 0.0025, 0), [(-0.0014, -0.002), (0.0014, -0.002), (0.0014, 0.0016), (-0.0014, 0.0016)], FORE, mirror=True)
-
-
-def rounded_line(line, times=2):  # its corners cut, its ends kept
-    for _ in range(times):
-        line = [line[0], *[tuple(np.add(np.multiply(a, 1 - t), np.multiply(b, t))) for a, b in zip(line, line[1:]) for t in (0.25, 0.75)], line[-1]]
-    return line
+    lamp = rounded(ahead([(-0.597, 0.686), (-0.690, 0.686), (-0.729, 0.657), (-0.714, 0.614), (-0.685, 0.603), (-0.622, 0.603), (-0.590, 0.625), (-0.590, 0.663)]), [0.006, 0.010, 0.010, 0.012, 0.012, 0.012, 0.012, 0.006], 0.012)
+    panel("fog field", "gloss black", fin, grown(fog, -0.0015), FORE, [lamp], roll=0.004, deep=0.03, sunk=0.003, cell=0.009, mirror=True)
+    panel("fog frame", "satin", painted, grown(lamp, 0.0022), FORE, [grown(lamp, 0.0004)], roll=0.0006, deep=0.004, sunk=0.0018, cell=0.02, mirror=True)
+    panel("fog hollow", "gloss black", painted, grown(lamp, 0.004), FORE, sunk=0.022, cell=0.03, mirror=True)
+    glass = circle((-0.649 - MIDDLE, 0.657), 0.0285, 40)
+    panel("fog lamp ring", "gloss black", painted, grown(glass, 0.006), FORE, [grown(glass, -0.001)], roll=0.002, deep=0.02, sunk=0.008, cell=0.02, mirror=True)
+    panel("fog lamp", "lamp bowl", painted, glass, FORE, roll=0.004, deep=0.01, sunk=0.020, cell=0.01, mirror=True)
+    panel("fog lamp light", "lens", painted, circle((-0.649 - MIDDLE, 0.657), 0.013, 28), FORE, roll=0.005, deep=0.01, sunk=0.014, cell=0.01, mirror=True)
+    panel("fog lamp cover", "clear", painted, glass, FORE, roll=0.004, deep=0.004, sunk=0.006, cell=0.02, mirror=True)
+    for u, z in ((-0.619, 0.735), (-0.619, 0.716), (-0.619, 0.697), (-0.663, 0.725), (-0.663, 0.706)):  # of the combs above it only the lower lips catch the light
+        lip = ahead([(u + 0.021, z + 0.003), (u + 0.014, z - 0.005), (u - 0.014, z - 0.005), (u - 0.021, z + 0.003)])
+        sweep("fog comb", "satin", painted(np.array(lip)) + (0, 0.0022, 0), [(-0.0008, -0.0016), (0.0008, -0.0016), (0.0008, 0.0010), (-0.0008, 0.0010)], FORE, mirror=True)
 
 
 def in_the_slot():
