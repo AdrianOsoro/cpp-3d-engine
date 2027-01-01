@@ -1,7 +1,7 @@
 """The rounder ute behind its nose: doors, windscreen, roof, the cab's back, mirrors and steps."""
 import numpy as np
 
-from cab import LEFT, aerial, cowl, mud_flap, panes, running_board, wipers
+from cab import glass_edge, LEFT, aerial, cowl, mud_flap, panes, running_board, wipers
 from cabin import window
 from handles import Hollows, grip
 from panels import box, grown, loft, panel, rounded, sweep
@@ -43,11 +43,21 @@ def doors():
         grip(side, y, z, GRIP, "gloss black")
 
 
+GLASS_CORNER = 0.09, 0.14  # of the windscreen, above: see glass_edge()
+AT_DITCH, DITCH = 0.604, 0.007  # how far from the middle a black strip parts the roof from the rails over the doors, and half its width
+
+
+def along(line, count):
+    """As many places, evenly along the line."""
+    far = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
+    return np.stack([np.interp(np.linspace(0, far[-1], count), far, line[:, k]) for k in (0, 1)], 1)
+
+
 def windscreen():
-    panes(screen)
+    panes(screen, GLASS_CORNER)
     # The posts beside it, from the wing up into the roof's edge.
-    up, rim = np.linspace(0, 1, 22), roof_edge(0.008)
-    inner = np.concatenate([screen(np.column_stack([screen.rim(up) + 0.001, up])), roof(np.maximum(rim, 0))])
+    rim = roof_edge(-DITCH)
+    inner = np.concatenate([screen(along(glass_edge(screen, GLASS_CORNER, AT_DITCH - DITCH) * (1, 0.994) - (0.005, 0), 22)), roof(np.maximum(rim, 0))])
     door = table([DOOR[-1], *TOP, *BACK[:3]], 0.02)
     y = np.concatenate([np.linspace(0.482, 1.055, 22), np.linspace(1.070, 2.33, 39)])
     outer = side(np.column_stack([y, door(y) + GAP]))
@@ -56,20 +66,22 @@ def windscreen():
     behind = np.concatenate([np.linspace(2.345, turned, 14), turned + wide - np.maximum(rim[40 + 13:, 0], 0)])
     outer = np.concatenate([outer, hind_corner(np.column_stack([behind, np.full(len(behind), CORNER)]))])
     rounds = smooth((np.arange(len(outer)) - 61) / 13)[:, None]
-    loft("front post", "paint", outer, inner, 0.010, np.array((0.8, -0.4, 0.5)) * (1 - rounds) + np.array((0, 1, 0.5)) * rounds)
+    joint = np.exp(-(((np.arange(len(outer)) - 20) / 7) ** 2))  # where the post has become the rail it is roundest
+    loft("front post", "paint", outer, inner, 0.010 + 0.016 * joint, np.array((0.8, -0.4, 0.5)) * (1 - rounds) + np.array((0, 1, 0.5)) * rounds, calm=5)
     cowl(screen, 0.735, 0.172, 0.105, 1.268)
     wipers(screen, lower=0.030)
     box("eye behind the glass", "black plastic", (-0.075, 0.915, 1.620), (0.075, 1.050, 1.695), 0.015)
 
 
 def top():
-    lead = [(x, float(screen(np.array([(min(abs(x), 0.636), 1.0)]))[0, 1])) for x in np.linspace(-0.628, 0.628, 24)]
-    rim = roof_edge()
-    line = rounded([*lead, *rim[1:], *(rim[-2:0:-1] * (-1, 1))], [0.02, *[0.4] * 22, 0.02, *[0.4] * (2 * len(rim) - 3)], 0.04)
+    edge = screen(glass_edge(screen, GLASS_CORNER))
+    lead = [(x, float(np.interp(abs(x), edge[::-1, 0], edge[::-1, 1]))) for x in np.linspace(DITCH - AT_DITCH, AT_DITCH - DITCH, 30)]
+    rim = roof_edge(DITCH)
+    line = rounded([*lead, *rim[1:], *(rim[-2:0:-1] * (-1, 1))], [0.001, *[0.4] * 28, 0.001, *[0.4] * (2 * len(rim) - 3)], 0.04)
     panel("roof", "paint", roof, grown(line, -0.001), (0, 0, 1), cell=0.03)
-    ys = np.linspace(1.32, 2.36, 40)
-    ditch = roof(np.column_stack([np.full(40, roof.fold - 0.008), ys]))
-    sweep("roof strip", "black rubber", ditch - (0.001, 0, 0.004), [(-0.007, -0.004), (0.007, -0.004), (0.007, 0.004), (-0.007, 0.004)], mirror=True)
+    ys = np.linspace(0.940, 2.36, 60)
+    ditch = roof(np.column_stack([np.full(60, AT_DITCH), ys]))
+    sweep("roof strip", "black rubber", ditch - (0.001, 0, 0.004), [(-0.008, -0.004), (0.008, -0.004), (0.008, 0.002), (-0.008, 0.002)], mirror=True)
     panel("ceiling", "trim light", roof, rounded([(-0.55, 1.07), (0.55, 1.07), (0.60, 2.40), (-0.60, 2.40)], 0.03), (0, 0, -1), sunk=-0.03)
     aerial(2.10, 1.845)
 
@@ -82,12 +94,12 @@ def back_at(z):  # upright, and bent towards the roof at the top
 
 
 def roof_edge(inset=0.0):
-    """The left half of the line round the roof, from the windscreen's corner to the middle behind: it runs outwards to the doors, round the corner and across. So
-    the roof and the posts beside it end at the same line."""
-    back, bend, half = np.linspace(0.966, 2.365, 40), np.linspace(0, np.pi / 2, 14)[1:], np.linspace(roof.fold - 0.090, 0, 20)
-    corner = np.column_stack([roof.fold - 0.070 + 0.070 * np.cos(bend), 2.365 + 0.070 * np.sin(bend)])
-    across = np.column_stack([half, 2.475 - 0.040 * (half / (roof.fold - 0.070)) ** 4])
-    return np.concatenate([np.column_stack([np.full(40, roof.fold), back]), corner, across]) - (inset, 0)
+    """The left half of the line round the roof, from the windscreen to the middle behind: along the strip, round the corner and across. So the roof and the rails
+    beside it end at the same line."""
+    back, bend, half = np.linspace(0.962, 2.365, 40), np.linspace(0, np.pi / 2, 14)[1:], np.linspace(AT_DITCH - 0.090, 0, 20)
+    corner = np.column_stack([AT_DITCH - 0.070 + 0.070 * np.cos(bend), 2.365 + 0.070 * np.sin(bend)])
+    across = np.column_stack([half, 2.475 - 0.040 * (half / (AT_DITCH - 0.070)) ** 4])
+    return np.concatenate([np.column_stack([np.full(40, AT_DITCH), back]), corner, across]) - (inset, 0)
 
 
 def hind_corner(uv):  # like side(), but round the cab's back

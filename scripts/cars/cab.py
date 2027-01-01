@@ -15,12 +15,26 @@ def wheel_house(side, edge, middle):
     sweep("wheel house", "dark", path, [(0.0, 0.006), (0.0, 0.014), (into, 0.045), (into, 0.035)], out, mirror=True)
 
 
-def panes(screen):
+def glass_edge(screen, corner, end=0.0, straight=14, bend=10):
+    """The left edge of a windscreen from its foot up, round its corner and in along its top as far as x = `end`: places on `screen`.
+    `corner`: how far it reaches along the top, and as a share of the height down the side."""
+    wide, tall = corner
+    up, turn = np.linspace(0, 1 - tall, straight), np.linspace(0, np.pi / 2, bend)[1:]
+    bent = 1 - tall + tall * np.sin(turn)
+    round_ = screen.rim(bent) - wide * (1 - np.cos(turn))  # bends away from the slanting side, so that it leaves it without a kink
+    line = np.array([*zip(screen.rim(up), up), *zip(round_, bent), *[(x, 1.0) for x in np.linspace(round_[-1], 0, 8)[1:]]])
+    if end <= 0:
+        return line
+    last = int(np.argmax(line[:, 0] < end))  # the top lies lower there than in the middle of the corner
+    share = (line[last - 1, 0] - end) / (line[last - 1, 0] - line[last, 0])
+    return np.array([*line[:last], line[last - 1] + share * (line[last] - line[last - 1])])
+
+
+def panes(screen, corner=(0.03, 0.04)):
     """The windscreen in its rubber."""
-    t = np.linspace(0, 1, 14)
-    edge = screen.rim(t)
-    whole = np.array([*zip(edge, t), *zip(-edge[::-1], t[::-1])])
-    line = rounded(whole, [0.03, *[1.0] * 12, 0.05, 0.05, *[1.0] * 12, 0.03], 0.05)
+    half = glass_edge(screen, corner)
+    whole = np.array([*half, *(half[-2::-1] * (-1, 1))])
+    line = rounded(whole, [0.03, *[0.0] * (len(whole) - 2), 0.03], 0.05)
     ahead = (0, -1, 0.9)
     panel("screen rubber", "black rubber", screen, grown(line, -0.002), ahead, [grown(line, -0.020)], roll=0.004, deep=0.02, sunk=0.002, cell=0.06)
     panel("screen pane", "glass", screen, grown(line, -0.016), ahead, roll=0.001, deep=0.003, sunk=0.004, cell=0.05)
