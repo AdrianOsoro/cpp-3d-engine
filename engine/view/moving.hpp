@@ -31,7 +31,7 @@ public:
     std::uint16_t add(BoxModel model);
     const BoxModel& model(std::uint16_t number) const { return models_.at(number); }
 
-    // Before each picture. `part` says how far it lies between the last two steps (StepClock::part). Shows all things that
+    // Before each picture. `part` says how far it lies between the last two steps (FixedSteps::part). Shows all things that
     // have a Pose and a Shown; with a Before they move smoothly, with Drives their parts move.
     void show(Things& things, const Camera& camera, float part, const MovingRules& rules, Jobs& jobs);
 

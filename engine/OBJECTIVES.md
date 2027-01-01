@@ -36,7 +36,7 @@ The CPU and GPU work in parallel, so each gets its own 16.67 ms.
 
 ## Foundations
 
-The loop, platform layer, file loading and jobs already work. What remains is measurement, memory control and job dependencies.
+The loop, platform layer, file loading and jobs already work. So do the profiler and jobs that wait for others. What remains is open in the lists below.
 
 ### Main loop
 
@@ -199,7 +199,7 @@ Ray-traced shadows and reflections, dynamic global illumination, virtual geometr
 
 ## World, entities, physics and saving
 
-The ECS is written but not in main, so it is the largest unproven part of the design. Put one walking creature through it before extending it.
+The ECS is in main (`things/`), and creatures walk with it (`creatures/`).
 
 ### Block world
 
