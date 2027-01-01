@@ -41,10 +41,6 @@ struct Gap {
 // Against the shape, which gets all light there is.
 constexpr std::array kGaps{
     Gap{"each block its own", cell, "lit() in light.glsl makes each block without a pattern up to 8% lighter or darker"},
-    Gap{"thrown light", cell, "only shape_colour.glsl reads probes.glsl"},
-    Gap{"thrown light", box, "only shape_colour.glsl reads probes.glsl"},
-    Gap{"surroundings", cell, "only shape_colour.glsl defines TAKES_SURROUNDINGS"},
-    Gap{"surroundings", box, "only shape_colour.glsl defines TAKES_SURROUNDINGS"},
 };
 
 constexpr int kCell = 7;  // the cube is this cell of its section each way. Not any: some blocks are by chance as light as without "each block its own"

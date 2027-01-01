@@ -1,6 +1,5 @@
-// The light from around on a dull face, from the grid of view/bounced_light.hpp: look_up() there does the same. Needs `frame` and surface.glsl. Without
-// PROBES_AT, which says where the grid lies, there is only the sky.
-#ifdef PROBES_AT
+// The light from around on a dull face, from the grid of view/bounced_light.hpp: look_up() there does the same. Needs `frame` and surface.glsl.
+// PROBES_AT says where the grid lies.
 // x and z lie in each picture. The pictures: a row upwards for light from the east, then one for the west and so on, as Side has them. The fourth number:
 // whether the probe counts, and the light of one that does not is 0. So a mean of neighbours, divided by the mean of that, is the mean of those that do.
 layout(set = 2, binding = PROBES_AT) uniform sampler2DArray probes;
@@ -28,6 +27,3 @@ vec3 light_around_on(vec3 from_eye, vec3 side, vec3 normal) {
     const vec4 found = probes_on(normal.x >= 0.0 ? 0 : 1, held) * share.x + probes_on(normal.y >= 0.0 ? 2 : 3, held) * share.y + probes_on(normal.z >= 0.0 ? 4 : 5, held) * share.z;
     return found.a < 1.0 / 256.0 ? sky : mix(sky, found.rgb / found.a, inside);
 }
-#else
-vec3 light_around_on(vec3 from_eye, vec3 side, vec3 normal) { return sky_light_on(normal); }
-#endif
