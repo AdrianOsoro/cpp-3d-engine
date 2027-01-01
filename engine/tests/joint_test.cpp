@@ -227,6 +227,54 @@ void test_load() {
     CHECK(weak.remove(one) && !weak.alive(strong) && !weak.disconnect(strong));
 }
 
+// A pure twist, without any pull, on each kind of joint and in each way in which it holds: 9 tenths of what it bears it bears, 11 tenths break it. One
+// without such a limit bears all, and a hinge breaks by nothing about the axis that it leaves free.
+void test_twist_breaks() {
+    constexpr float kBears = 50;  // newton metres
+    struct Case {
+        const char* name;
+        JointSetup joint;
+        Vec3 about;
+        bool free = false;
+    };
+    const float one_sided = 0;  // a limit that is reached already, as the cone below is: what swings into one hits it harder than it pushes
+    const std::vector<Case> cases{
+        {"weld", {.kind = JointKind::weld}, {0.6f, 0, 0.8f}},
+        {"slider", {.kind = JointKind::slider}, {0, 1, 0}},
+        {"hinge, across its axis", {.kind = JointKind::hinge}, {1, 0, 0}},
+        {"hinge, against its limit", {.kind = JointKind::hinge, .high = one_sided}, {0, 1, 0}},
+        {"hinge, against its brake", {.kind = JointKind::hinge, .motor = {.speed = 0, .strength = 1000}}, {0, 1, 0}},
+        {"hinge, free", {.kind = JointKind::hinge}, {0, 1, 0}, true},
+        {"ball, against its limit", {.kind = JointKind::ball, .high = one_sided}, {0, 1, 0}},
+        {"ball, against its cone", {.kind = JointKind::ball, .lean = 0}, {1, 0, 0}},
+        {"ball, against its brake", {.kind = JointKind::ball, .motor = {.speed = 0, .strength = 1000}}, {1, 0, 0}},
+    };
+    for (const Case& c : cases) {
+        for (const float share : {0.9f, 1.1f}) {
+            for (const bool limited : {true, false}) {
+                World world({.gravity = {}});
+                const BodyId fixed = wall(world, {0, 0, 0}), held = box(world, {0, 0.5, 0}, {0.2f, 0.2f, 0.2f});
+                JointSetup s = c.joint;
+                s.a = fixed, s.b = held, s.at = {0, 0.2, 0};
+                s.breaks_turning = limited ? kBears : s.breaks_turning;
+                const JointId joint = world.connect(s);
+                float turning = 0;
+                for (int i = 0; i < 120 && world.alive(joint); ++i) {
+                    world.carry(held, {}, c.about * (kBears * share * std::min(1.0f, static_cast<float>(i) / 60)));  // slowly more, so that nothing swings
+                    world.step(kStep);
+                    turning = world.alive(joint) ? world.turning(joint) : turning;
+                }
+                const bool holds = world.alive(joint), should = c.free || !limited || share < 1;
+                if (limited) {
+                    std::println("{}: twisted with {:.0f} Nm of {:.0f} it {}, and last passed on {:.1f}", c.name, kBears * share, kBears, holds ? "holds" : "breaks", turning);
+                }
+                CHECK(holds == should);
+                CHECK(!holds || std::abs(turning - (c.free ? 0 : kBears * share)) < 0.02f * kBears);
+            }
+        }
+    }
+}
+
 // 200 chains and doors among each other on a floor: the same on any number of threads, and in the end asleep.
 void test_threads() {
     std::vector<Place> first;
@@ -286,6 +334,7 @@ int main() {
     test_motor();
     test_limits();
     test_load();
+    test_twist_breaks();
     test_threads();
     test_refused();
 }

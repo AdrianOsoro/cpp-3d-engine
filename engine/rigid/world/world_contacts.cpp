@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <span>
 #include <utility>
 
@@ -71,11 +72,24 @@ World::Bound World::just_round(std::uint32_t slot) const {
     return {low(at.x, wide.x), low(at.x, -wide.x), low(at.y, wide.y), low(at.y, -wide.y), low(at.z, wide.z), low(at.z, -wide.z), slot, b.lead, active(slot)};
 }
 
+// What the forces of carry() will do to the body in this step is known before. A light one that is pushed hard would be at the other side of a wall
+// before it had any speed to be seen by.
+bool World::carries(const Body& b) { return b.force != Vec3{} || b.turning != Vec3{} || b.along != 0; }
+Vec3 World::pulled(const Body& limb) const {
+    const Body& b = bodies_[limb.lead];
+    return carries(b) ? (b.force - rules_.gravity * b.along) * (b.per_kilo / (1 + b.along * b.per_kilo)) : Vec3{};
+}
+float World::whirled(const Body& limb) const {
+    const Body& b = bodies_[limb.lead];
+    return carries(b) ? length(b.loose * b.turning) * (length(limb.lies.at) + limb.reach) : 0;
+}
+float World::hurries(const Body& b, float seconds) const { return carries(bodies_[b.lead]) ? (length(pulled(b)) + whirled(b)) * seconds : 0; }
+
 // Also what it will reach within this step: a fast body must not be on the other side of a wall before anybody looks.
 World::Bound World::bound_of(std::uint32_t slot, float seconds) const {
     Bound all = just_round(slot);
     if (const Body& b = bodies_[slot]; all.active) {
-        const double ahead = kLook + (length(b.velocity) + length(rules_.gravity) * seconds + length(b.spin) * b.reach) * seconds;
+        const double ahead = kLook + (length(b.velocity) + length(rules_.gravity) * seconds + length(b.spin) * b.reach + hurries(b, seconds)) * seconds;
         all.x0 -= ahead, all.y0 -= ahead, all.z0 -= ahead, all.x1 += ahead, all.y1 += ahead, all.z1 += ahead;
     }
     return all;
@@ -132,20 +146,23 @@ void World::find_pairs(float seconds) {
 
 // The gap up to which two bodies could close in within this step.
 float World::look_ahead(const Body& a, const Body& b, float seconds) const {
-    const float nearing = length(b.velocity - a.velocity) + length(rules_.gravity) * seconds + length(a.spin) * a.reach + length(b.spin) * b.reach;
+    const float nearing = length(b.velocity - a.velocity) + length(rules_.gravity) * seconds + length(a.spin) * a.reach + length(b.spin) * b.reach + hurries(a, seconds) + hurries(b, seconds);
     return kLook + nearing * seconds;
 }
 
 // A contact pushes as if both were endless flat walls there. That is right for two that will meet, but one that is fast is stopped by the nearest
 // edge of what it would only have passed. So where they are still far apart it is looked at whether they meet at all. How they turn and fall
-// within the step is not known yet, and so by that much they may miss each other and count as meeting.
+// within the step is not known yet, and so by that much they may miss each other and count as meeting. What carry() does to their speed is known: a
+// push from a standstill goes only a little more than half as far as one at the end speed, and its way bends off the straight one by an eighth of that.
 bool World::flies_past(const Body& a, const Body& b, const Touch& t, float seconds) const {
-    const Vec3 way = (b.velocity - a.velocity) * seconds;
+    const Vec3 pull = (pulled(b) - pulled(a)) * (seconds * seconds);
+    const float finer = 1 / static_cast<float>(2 * rules_.parts);  // the speed changes at the beginning of each part, so it goes that much farther
+    const Vec3 way = (b.velocity - a.velocity) * seconds + pull * (0.5f + finer);
     const float thin = std::min(thinnest(a.solid), thinnest(b.solid));
     if (dot(way, way) <= thin * thin || std::ranges::any_of(t.point.begin(), t.point.begin() + t.count, [&](const TouchPoint& p) { return p.gap < thin; })) {
         return false;
     }
-    const float unsure = kLook + (length(rules_.gravity) * seconds + length(a.spin) * a.reach + length(b.spin) * b.reach) * seconds;
+    const float unsure = kLook + (length(rules_.gravity) * seconds + length(a.spin) * a.reach + length(b.spin) * b.reach + (whirled(a) + whirled(b)) * seconds) * seconds + length(pull) * (0.125f + finer / 2);
     return !touches_on_way(a.solid, a.where, b.solid, {b.where.at + way, b.where.turn}, way, unsure);
 }
 
@@ -205,10 +222,14 @@ void World::find_contacts(float seconds, Jobs* jobs) {
         c.away = t.away;
         c.count = t.count;
         const Vec3 more_a = from_lead({c.limb_a, 0}), more_b = from_lead({c.limb_b, 0});
+        // touch() gives the point halfway between the two. While they are still far apart that is far from both, and a push there is one on a long lever:
+        // of fast spin that makes ever more, from nothing, a ball of 5 cm by another one 2 m away. So those are pushed where their own surface is.
+        const bool whirls = std::max(length(bodies_[c.a].spin), length(bodies_[c.b].spin)) * seconds > std::numbers::pi_v<float> / 4 * static_cast<float>(rules_.parts);
         for (int i = 0; i < t.count; ++i) {
             const TouchPoint& from = t.point[static_cast<std::size_t>(i)];
             Contact::Point& p = c.point[static_cast<std::size_t>(i)];
-            p.on_a = from.on_a + more_a, p.on_b = from.on_b + more_b, p.gap = from.gap, p.name = from.name;
+            const Vec3 half = whirls && from.gap > kLook ? t.away * (from.gap / 2) : Vec3{};
+            p.on_a = from.on_a + more_a - half, p.on_b = from.on_b + more_b + half, p.gap = from.gap, p.name = from.name;
         }
     };
     std::size_t next_on_ground = 0;

@@ -1,6 +1,7 @@
 // The last safeguard for what is fast: no middle ever gets into another body. The contacts look ahead as well, but they think of flat surfaces and of
 // bodies that hardly turn; a small one that hits a wall at a slant spins like a drill.
 #include <algorithm>
+#include <cmath>
 
 #include "engine/rigid/shapes/on_way.hpp"
 #include "engine/rigid/shapes/ray.hpp"
@@ -12,25 +13,43 @@ namespace {
 
 // How much of `way` a point can go from `start`, both counted from the wall's middle, until it enters the wall made thicker by `core`. Where it is so
 // close already that it is in that, half of what is left until the wall itself, so that it never gets there. 1: it does not meet it.
-float free_part(const Solid& solid, const Ground* ground, Quat turn, Vec3 start, Vec3 way, float core, Vec3& out) {
-    const auto until = [&](float thicker) {
+// What a force of carry() has `pressed` on comes back step after step and would halve its way until no number is small enough to keep it outside. So it
+// never goes more than half of what is left, and not towards a wall that is as near as half of `core`.
+float free_part(const Solid& solid, const Ground* ground, Quat turn, Vec3 start, Vec3 way, float core, bool pressed, Vec3& out) {
+    const auto until = [&](float thicker, Vec3 by) {
         if (ground != nullptr) {
-            const float enter = ground->stops(turned(back(turn), start), turned(back(turn), way), thicker, &out);
+            const float enter = ground->stops(turned(back(turn), start), turned(back(turn), by), thicker, &out);
             out = enter < 1 ? turned(turn, out) : out;
             return enter == 0 ? 1.0f : enter;
         }
         Solid grown = solid;
         grown.half = grown.half + (grown.shape == Shape::box ? Vec3{thicker, thicker, thicker} : Vec3{thicker, 0, 0});
-        return enters(grown, turn, start, way, &out);
+        return enters(grown, turn, start, by, &out);
     };
-    if (const float enter = until(core); enter < 1) {
+    if (const float enter = until(core, way); enter < 1) {
         return enter;
     }
-    const float at_wall = until(0);
+    if (pressed) {
+        const float half = until(0, way * 2);  // of the way until the wall itself
+        return half == 1 || half * 2 * std::abs(dot(way, out)) > core / 2 ? half : 0;
+    }
+    const float at_wall = until(0, way);
     return at_wall < 1 ? at_wall / 2 : 1;
 }
 
 }  // namespace
+
+// Halves of halves come to nothing as well, only later. So a middle that is pressed on is lifted back to where it is `least` away from the wall. Ground
+// of triangles cannot say in which direction that would be.
+void World::keep_off(std::uint32_t slot, const Body& wall, float least) {
+    if (wall.ground) {
+        return;
+    }
+    const Vec3 at = bodies_[slot].where.at - wall.where.at, off = at - nearest_in(wall.solid, wall.where.turn, at);
+    if (const float is = length(off); is > 0 && is < least) {
+        shift(slot, off * (least / is - 1));
+    }
+}
 
 void World::stop_at_walls() {
     slid_.clear();
@@ -46,13 +65,17 @@ void World::stop_at_walls() {
         // Only one bone of a person would be put back, by as much as 16 cm at 10 m/s, and that tears its joints open. At a wall that has to be. Two that
         // move are left to their contacts, which push them apart, and the joints have the last word.
         const auto held = [&](std::uint32_t slot) { return moves(slot) && bodies_[bodies_[slot].lead].family != UINT32_MAX; };
-        if (!moves(who) || length(nearing) < thin / 4 || (held(who) && moves(whose))) {
+        const bool pressed = bodies_[b.lead].pressed && !moves(whose);  // then it may also creep in, too slowly for the others to be looked at
+        if (!moves(who) || (!pressed && length(nearing) < thin / 4) || (held(who) && moves(whose))) {
             continue;
         }
         const Vec3 start = b.where.at - wall.where.at - nearing;
         Vec3 out;
-        const float enter = free_part(wall.solid, wall.ground.get(), wall.where.turn, start, nearing, thin / 4, out);
+        const float enter = free_part(wall.solid, wall.ground.get(), wall.where.turn, start, nearing, thin / 4, pressed, out);
         if (enter == 1) {
+            if (pressed) {
+                keep_off(who, wall, thin / 8);
+            }
             continue;
         }
         if (held(whose)) {
@@ -68,7 +91,10 @@ void World::stop_at_walls() {
             continue;
         }
         const Vec3 rest = nearing * (1 - enter), along = rest - out * std::min(dot(rest, out), 0.0f);
-        shift(who, along * free_part(wall.solid, wall.ground.get(), wall.where.turn, start + nearing * enter, along, thin / 4, out));
+        shift(who, along * free_part(wall.solid, wall.ground.get(), wall.where.turn, start + nearing * enter, along, thin / 4, pressed, out));
+        if (pressed) {
+            keep_off(who, wall, thin / 8);
+        }
         slid_.push_back(who);
     }
 }
