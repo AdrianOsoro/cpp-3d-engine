@@ -31,7 +31,8 @@ inline void keep_driver_loaded() {
 // Before the card is opened for the first time, in tests that open it more than about a thousand times. Mesa's driver for Android's emulator (gfxstream),
 // which Fedora installs with the others, takes one of the 1024 keys for data of a thread each time and never gives it back, whichever card is then used.
 // After that libusb gets none when SDL looks for gamepads, and ends the program. A game opens the card once.
-inline void leave_out_driver_that_takes_keys() { setenv("VK_LOADER_DRIVERS_DISABLE", "*gfxstream*", 0); }
+// The driver that draws without a card (lvp) stays out too: the engine refuses it anyway, and alone it is gone before keep_driver_loaded() can keep its name.
+inline void leave_out_driver_that_takes_keys() { setenv("VK_LOADER_DRIVERS_DISABLE", "*gfxstream*,*lvp*", 0); }
 
 // Loses memory of our own, to see that this is still noticed.
 [[gnu::noinline]] inline void forget_on_purpose() {
