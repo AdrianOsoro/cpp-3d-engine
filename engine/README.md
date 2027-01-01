@@ -83,7 +83,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom, `systems` what a game does to them in each step, side by side where that is safe, `events` what has happened, `description` what a struct consists of, `prefab` things made as a text says. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
 | `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `material` (what a surface is made of), `surface` (how much light a rough, smooth or metal surface throws back), `sun_view` (what the sun sees: where its shadow maps lie and when each is drawn anew), `water` (what a game says of its waters, and their waves), `puff` (smoke, fire and sparks), `blast` (how an explosion looks), `soft_look` (a fine surface over what bends), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games; nine files, and `world_loader_parts.hpp` says what each does), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
-| `render/` | What a picture shows, for games of any kind; of `view/` it uses only headers without cells. `snapshot`: all things, lamps, smoke and water of one moment, copied out of the game, with places in the world as doubles. `order`: in which order they are drawn, whichever way they were added. `from_eye`: from the world to what the card needs. `surface_material`, `view` (one look at a snapshot), `ids`, and `renderer`, the interface that the card will fulfil; nobody does yet. |
+| `render/` | What a picture shows, for games of any kind; of `view/` it uses only headers without cells. `snapshot`: all things, lamps, smoke and water of one moment, copied out of the game, with places in the world as doubles. `order`: in which order they are drawn, whichever way they were added. `from_eye`: from the world to what the card needs. `surface_material`, `view` (one look at a snapshot), `ids`, and `renderer`, the interface that the card fulfils (`card/card_renderer`). |
 | `scene/` | `scene`: things in a file that people can read, each with an id, a name and a model that stay the same from file to file, and from there into a `Snapshot`. It knows no renderer and no glTF: what the path of a model means it asks the game. |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. It is `painter` and `window` together with the meshes of cells; who draws without cells includes those two. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. `stick`: what a push of a gamepad's stick means. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
@@ -158,7 +158,7 @@ const std::vector<std::uint8_t> picture = renderer.rgb(view.id);  // three bytes
 ```
 
 What moves gets an `InstanceId`, and smoothing over time then knows where it was, also when it gets another mesh. `card/card_renderer.hpp` says more. The window
-(`SdlWindow`) still shows only what a `CardPainter` draws.
+of a game (`SdlWindow`) still shows only what a `CardPainter` draws; `card/view_window` is a small one for viewers and tools.
 
 `GIT_SHALLOW` saves fetching the whole past, but CMake can do it for tags and branches only. With a commit, leave it out. A copy on the
 disk goes too: `add_subdirectory(../cpp-3d-engine/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
@@ -202,7 +202,7 @@ The script converts it with `engine_convert`, which says what it leaves out, and
 a person. Colours with their pictures (PNG or JPEG), metal, roughness, bumps and light of its own are there, and so are bones and movements: the lab plays them one after another. A surface is as much metal
 as its picture says on average, and glows as much as its picture of light does on average: a small screen on a dark thing is a faint glow all over, and the converter says so. Pictures of shade are not there yet.
 `tests/models/lamp.gltf`, `crate.gltf`, `chair.glb`, `chest.glb` and `person.glb` are five to try; Blender made the last three, by the scripts beside them. A `.shape` from before 1 January 2027 has to be converted anew.
-Glass comes along too (glTF's transmission, or a colour that is partly clear), and clear varnish as on a car. Panes are drawn from far to near, each as a whole, throw no shadow, and mirror as brightly as anything else.
+Glass comes along too (glTF's transmission, or a colour that is partly clear), and clear varnish as on a car. Panes of shapes are drawn from far to near, each as a whole (but after all glass of cells and boxes, see "Known limits"), throw no shadow, and mirror as brightly as anything else.
 Hair, leaves and fences are pictures with holes (glTF's alpha mode MASK, `Surface::holes` in a game; the colour's own alpha counts too, and what it leaves nothing of is not taken along): both sides are seen, the shadow has the holes too, and what is thin stays as thick as it is at any
 distance. A fence of which a quarter is bars hides 25, 26 and 24 of 100 points from 12, 25 and 50 m; with the usual fixed limit it was 35, 38 and nothing. (The
 way: Wyman and McGuire, [Hashed alpha testing](https://cwyman.org/papers/i3d17_hashedAlpha.pdf), 2017.)
@@ -242,12 +242,12 @@ stand, walk and run as a real person was recorded: `tools/lab/people/CREDITS.md`
 
 ## From a cell to a pixel
 
-Where to begin if you want to change how the world looks. Five places, in this order:
+Where to begin if you want to change how the world looks. Six places, in this order:
 
 1. `voxel/mesh.cpp`, `Mesher::build`: finds the faces that can be seen (`cube_faces`), joins equal neighbours to larger rectangles
    (`join_squares`, which asks a `key` whether two faces are equal), and writes four corners for each (`add`).
 2. `voxel/mesh.hpp`, `Vertex`: what a corner knows. 8 bytes: its place, its material, its side.
-3. `card/mesh_store.cpp`, `to_rectangle`: packs the four corners into one rectangle of 16 bytes and sends it to the card.
+3. `card/cell_meshes.cpp`, `to_rectangle`: packs the four corners into one rectangle of 16 bytes and sends it to the card.
 4. `card/shaders/world.vert`: runs once for each corner. It unpacks the rectangle (`rectangles.glsl`), finds where the corner lies on the screen, and
    hands over (`out`) what the next step needs. Marked `flat`, a value is the same on the whole rectangle; without it, the card blends
    it from corner to corner.
@@ -391,7 +391,8 @@ be a text in the program. `cmake -DENGINE_PROFILER=OFF` compiles all scopes away
 
 Of the graphics card it knows only how long a picture took from handing it in until the card was done, waiting for the picture
 before included: the lines "card 1" to "card 3", and a number on F3. SDL_GPU 3.4.22 has no function for the time of a single
-pass. The previews of SDL 3.6 have one (`SDL_GPUTimestampInfo`).
+pass. The previews of SDL 3.6 have one (`SDL_GPUTimestampInfo`). From outside it can be measured: `tools/card_clock.cpp` lies between SDL and Vulkan
+and has the card note the time at each pass (`scripts/render-check.sh`).
 
 ## Finding a way
 
@@ -760,7 +761,7 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **A slow frame is no halt.** Only when the window was hidden, the computer slept or a world was opened, or for a single frame of
   over a second, is the time left out of the numbers and of the automatic sharpness, and `--test` says how much that was. All
   other long frames count: a row of them is a slow computer, which needs fewer pixels most of all.
-- **The game knows actions, never keys.** `platform/bindings` says which key does what; only `card/` knows SDL, and
+- **The game knows actions, never keys.** `platform/bindings` says which key does what; only `card/` and, for tools, `panel/` know SDL, and
   `tests/layers.cmake` keeps it so. If a key already does something else, the two swap, so nothing is lost by accident.
 - **Each game names its own actions**, in one table (`platform/action_table`; the city's is `tools/play/keys.hpp`). Every row says which
   action it belongs to, and a missing row, name, label or key does not compile. The engine has only what all games need: going, the menu,
@@ -1043,7 +1044,7 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 3. **Camera and walking.** Done: `physics/walker`, and `view/flight` for flying through walls.
 4. **Loading round the player.** Done: `view/world_loader`.
 5. **Physics.** Done for upright boxes: `physics/`.
-6. **Light and textures.** Begun: `view/daylight`, the land's shadows from the sun, `view/sun_view` and `card/shadows`, and corners, `voxel/corners`. Then shadows of what moves, textures, lamps at night.
+6. **Light and textures.** Done: `view/daylight`, shadows of the land and of what moves, `view/sun_view` and `card/shadows`, corners, `voxel/corners`, patterns of materials, `view/texture`, and lamps, `view/lamps` and `view/land_light`.
 7. **Things that move.** Begun: `things/`, `creatures/`, `sound/`.
 8. **Changing the world.** Done: `change/`, `view/land_changes`.
 
@@ -1089,7 +1090,7 @@ The difference is sorting, and gathering what lies in the order of the snapshot.
 Of the city's 6.55 million triangles, 59 % belong to closed rooms, which nobody outside sees except through a window, and
 46 % to small shapes (much of them the furniture in those rooms). Joining faces of different blocks would save only 10 %. In
 the suburb 41 % is grass. So the next savings are: rooms in a part of their own, drawn only when near; grass as two crossed
-pictures; 16 bytes for a rectangle instead of 32.
+pictures. (A third is done: a rectangle takes 16 bytes on the card and no longer 32.)
 
 The graphics card, a Radeon 780M that shares the computer's memory, at 1920 x 1080 with four samples and a view of 2 km. Other
 programs ran beside it. "Alone" is a picture asked for and waited for, half of them quicker than this:
@@ -1102,7 +1103,7 @@ programs ran beside it. "Alone" is a picture asked for and waited for, half of t
 | Straight down from 300 m | 7.1 to 9.5 ms | 4.4 ms | 1.10 M | 0.83 |
 
 Of this the processor needs 0.3 to 0.5 ms. The first picture comes 0.5 to 1.1 s after the start, full detail after 1.6 to 2.3 s, and
-134 MB are set aside on the card. In the 36 regions
+134 MB are set aside on the card for the meshes of the land; its pictures, shapes and shadow maps are not in that number. In the 36 regions
 of `fly.sh`, someone ran from the station up Swanston Street to RMIT, 1.2 km in 175 s, at 1920 x 1200: 6.8 ms a frame, one in a hundred
 longer than 17.7 ms, the longest 56 ms. No picture had a gap or anything too coarse, with at most 372 MB of world in memory.
 
@@ -1155,10 +1156,11 @@ with the 67 % it chose.
 
 ## Known limits
 
-- Glass is sorted from far to near by sections, not by single panes: within one section a pane may be tinted in the wrong order.
-- SDL_GPU has no clock on the card, so the times above include the way there and back.
+- Glass is sorted from far to near by sections, not by single panes: within one section a pane may be tinted in the wrong order. And each kind is sorted by itself: first
+  the glass of the land, then that of models of boxes, then that of shapes, whichever is nearer.
+- SDL_GPU gives a program no clock on the card, so the times above include the way there and back. `tools/card_clock.cpp` measures without it.
 
-- Creatures have no aim and find no way: they go straight on until something stops them. A closed door is a wall until someone clicks on it.
+- The city's creatures have no aim and find no way, though `minds/` and `ways/` could give them both: they go straight on until something stops them. A closed door is a wall until someone clicks on it.
 - A figure turns in quarters and has no joints. `view/moving` can do both, and the graphics card draws its models, but the creatures do not use them yet.
 - No test here cuts the power. SIGKILL ends the program, but the system still brings to the disk whatever it was given, in full. What is
   tested is that everything is brought to the disk in the order that a power cut asks for; a disk that says "done" too early can still
@@ -1175,8 +1177,8 @@ with the 67 % it chose.
   no roof. All cells that glow give light of one colour. The light of a change waits while the box moves on, up to 0.15 s in the city. Water in a dark room mirrors the sky
   wherever its look finds nothing in the picture.
 - Debug lines do not follow the eye: with it they are as much too bright or too dark as the picture is changed.
-- Lamps (`Picture::lamps`) throw shadows only if they ask (`Lamp::shadows`), and only the eight nearest; the light of all others goes through walls. The lamps of the city are not among them yet: they shine but
-  light nothing around them. A deep room gets as much light from around as an open street.
+- Lamps (`Picture::lamps`) throw shadows only if they ask (`Lamp::shadows`), and only the eight nearest; the light of all others goes through walls. The lamps of the city are not among them: they are
+  cells that glow, and their light spreads from cell to cell (`view/land_light`), only near the eye. A deep room gets as much light from around as an open street.
 - People and loose boxes throw shadows only up to about 80 m from the eye. At very close range the edge of a shadow has
   small teeth of 8 mm, because things do not lie on the texels as blocks do.
 - Water and models of cells mirror only what the picture shows: not what lies outside it, behind something, or behind the eye. There they show the

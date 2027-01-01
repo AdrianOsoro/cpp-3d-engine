@@ -30,8 +30,8 @@ Agreed with the owner on 30 December, because the roads of the city look rough i
 step E; and smooth surfaces for roads and hills, laid over the blocks as meshes, come before the vehicle of step G, which would jolt over each step.
 
 The owner's reminder of the same day: **the engine is for other games than those of blocks as well.** Drawing can do that already: meshes, models,
-textures, lamps, shadows and water need no block. Rigid bodies need none either, but know only boxes and balls, at any slant: no hills and no
-other shapes. A walker still needs blocks under the feet. So the smooth ground of step G is no layer over blocks alone, but ground of its own:
+textures, lamps, shadows and water need no block. Rigid bodies need none either: boxes, balls and capsules, at any slant, on ground of triangles with hills (`rigid/shapes/ground`), and a
+walker that needs no block under the feet (`rigid/people/walker`). The smooth ground of step G is no layer over blocks alone, but ground of its own:
 drawn, walked on and hit by bodies in a scene without a single block.
 Whatever is built from here on is tried in a scene of the lab without blocks too, if it can be.
 
@@ -104,12 +104,12 @@ robust and comprehensive. Each part is built when its step needs it, and measure
 |---|---|---|---|
 | Strict layers: the core knows nothing of a game | nearly all | Yes, checked by a test (`tests/layers.cmake`) | done |
 | Fixed simulation step, drawing in between | nearly all | Yes, `base/fixed_steps` | done |
-| Work spread over all threads | Naughty Dog, Unity | `base/jobs`, `base/errands`. Missing: jobs that wait for other jobs, and priorities | H |
+| Work spread over all threads | Naughty Dog, Unity | `base/jobs`, `base/errands`. Jobs can wait for others (`run_after`). Missing: priorities | H |
 | World loaded in pieces, with levels of detail | Unreal (World Partition) | Yes, `view/world_loader`, within a fixed amount of memory | done |
 | Many draws in few calls to the card | most | Yes, indirect draws from shared buffers | done |
 | Things as plain data in tables (ECS) | Unity (DOTS), Unreal (Mass) | Yes, `things/`; `creatures/` walk with it | done; systems that say what they read and write come with the jobs that wait for others |
-| Built-in profiler, always on | Unreal (Insights) | Only times of whole frames; the profiler is on a branch | A |
-| Record and replay of what a player did | id Software (demos), fighting games | The step repeats exactly; recording is on a branch | A |
+| Built-in profiler, always on | Unreal (Insights) | Yes, `base/profiler` | done |
+| Record and replay of what a player did | id Software (demos), fighting games | Yes, `base/recording` and `app/record` | done |
 | Changes to the world as one list | games with multiplayer | Yes, `change/` | done |
 | Textures and models prepared beforehand, exchanged while running | Unreal, Unity | No | D |
 | Render graph: each pass says what it reads and writes | Frostbite | No. A few passes in a fixed order suffice today | E, once there are more than about eight |
