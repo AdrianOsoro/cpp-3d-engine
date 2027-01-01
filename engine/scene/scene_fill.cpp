@@ -84,11 +84,11 @@ const Scene::Seen& Scene::see(Thing thing, float part) {
         const Before* const before = things_->get<const Before>(*one);
         const Sized* const own = things_->get<const Sized>(*one);
         const Hangs* const hangs = things_->get<const Hangs>(*one);
-        const Pose* const parent_now = hangs != nullptr ? things_->get<const Pose>(hangs->on) : nullptr;
+        const bool carried = hangs != nullptr && things_->get<const Pose>(hangs->on) != nullptr;
         const bool rests = before == nullptr || same(before->pose, now);
         Seen& seen = seen_[one->slot];
-        seen = {.fill = fills_, .pose = now, .size = own != nullptr ? own->by : Vec3{1, 1, 1}, .still = rests};
-        if (parent_now == nullptr) {
+        seen = {.fill = fills_, .pose = now, .was = before != nullptr ? before->pose : now, .size = own != nullptr ? own->by : Vec3{1, 1, 1}, .still = rests};
+        if (!carried) {
             if (!rests) {
                 seen.pose = between(before->pose, now, part);
             }
@@ -100,11 +100,12 @@ const Scene::Seen& Scene::see(Thing thing, float part) {
             throw std::logic_error(std::string("a thing carries others, but ") + kSkewed);
         }
         const float larger = parent.size.x;
-        if (rests) {
+        // What stood still while its parent moved has been hung there only now: at the step before it was where it is.
+        if (before == nullptr || (rests && parent.still)) {
             seen.pose = carried_pose(parent.pose, hangs->where, larger);
+            seen.was = before == nullptr ? carried_pose(parent.was, hangs->where, larger) : seen.was;
         } else {
-            const Before* const parent_before = things_->get<const Before>(hangs->on);
-            const Local was = seen_from(parent_before != nullptr ? parent_before->pose : *parent_now, before->pose);
+            const Local was = seen_from(parent.was, before->pose);
             seen.pose = carried_pose(parent.pose, between_locals(was, {hangs->where.at * larger, hangs->where.turn}, part), 1);
         }
         seen.size = seen.size * larger;

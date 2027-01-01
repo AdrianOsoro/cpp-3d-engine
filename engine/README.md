@@ -88,11 +88,11 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. It is `painter` and `window` together with the meshes of cells; who draws without cells includes those two. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. `stick`: what a push of a gamepad's stick means. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
-| `card/` | `card_painter`: draws with the graphics card, in this order: `draw_lists` (what is to be drawn), `draw_world` (land, models, sky, water, glass; `debug_lines` among them) and `finish_picture` (from light to colours, and the menu on top). `view_state`: what belongs to one view of the world, such as its pictures, its shadows and what is placed in it. `clouds`: the map of the clouds, drawn once in small pieces between the first pictures. `glow`: round what is very bright. `shadows`: draws the shadow maps of the sun. `water`: rivers and lakes. `puffs`: smoke, fire and sparks. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: the window. `sdl_input`: keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. Beside `panel/` the only folder that knows SDL. |
+| `card/` | `card_painter`: draws worlds of cells with the graphics card, and `card_renderer`: draws snapshots (`render/`) of any game. Both use `card_parts`, which makes a picture in this order: `draw_lists` (what is to be drawn), `draw_world` (land, models, sky, water, glass; `debug_lines` among them) and `finish_picture` (from light to colours, and the menu on top). `view_state`: what belongs to one view of the world, such as its pictures, its shadows and what is placed in it. `clouds`: the map of the clouds, drawn once in small pieces between the first pictures. `glow`: round what is very bright. `shadows`: draws the shadow maps of the sun. `water`: rivers and lakes. `puffs`: smoke, fire and sparks. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: the window. `sdl_input`: keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. Beside `panel/` the only folder that knows SDL. |
 | `panel/` | Knobs for developers' tools, over the picture: sliders, ticks, colours. Made with Dear ImGui 1.93.1 (`imgui/`, MIT, unchanged), which no other folder knows. A tool asks for it with `AppRules::panel` and says through `platform/knobs.hpp` what can be turned; a finished game has nothing of it. |
 | `app/` | What every game would otherwise write again: `game` (what a game is to the engine), `loop` (the order of a frame), `run` (opens card and window, catches errors, closes all). The only part that nothing else in the engine may use. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks, and what follows when one of them changes (`replica_rules`). |
-| `tools/` | `engine_export` (map to region files), `engine_convert` (a glTF model to the engine's own `.shape` file), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_lab` (small worlds that each show one thing, see below), `engine_card_bench` (times of the graphics card), `engine_card_look` (pictures from the graphics card, from any place; with `card_clock` also what each part of a picture costs it), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
+| `tools/` | `engine_export` (map to region files), `engine_convert` (a glTF model to the engine's own `.shape` file), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_lab` (small worlds that each show one thing, see below), `engine_view_model` (one model or scene by itself, see below), `engine_card_bench` (times of the graphics card), `engine_card_look` (pictures from the graphics card, from any place; with `card_clock` also what each part of a picture costs it), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
 
@@ -133,12 +133,32 @@ What a program can link, each with all that it needs:
 |---|---|
 | `engine_core` | `base`, `animation`, `sound`, `minds`, `things`: for a game of any kind. No cells, no window |
 | `engine_rigid` | `rigid`, on `engine_core` alone. A server or a tool that only reckons needs no more than these two (`engine_core_alone_test`) |
-| `engine_render` | `render`, on `engine_core` alone: what a picture shows, without cells |
+| `engine_render` | `render` and what of `view` knows no cells, on `engine_core` alone: what a picture shows |
+| `engine_card_core` | `CardRenderer`, on those and SDL: the graphics card for games without cells (`engine_card_alone_test`) |
 | `engine_scene` | `scene`, on `engine_core` and `engine_render`: things in files, and from there into a picture |
 | `engine` | all the rest that needs no graphics card: cells, and what is to be drawn |
 | `engine_card`, `engine_app` | the graphics card with the window, and the whole frame round a game |
 
 `measure` is in none of them, for it takes the place of `new` and `delete`.
+
+A game without cells draws like this, with `engine_card_core` alone:
+
+```cpp
+std::string why;
+const std::unique_ptr<Card> card = Card::open(Desktop::none, why);  // none, and why, if there is no graphics card
+CardRenderer renderer(*card);
+const MeshId round = renderer.keep(ball(32));
+const MaterialId red = renderer.keep(SurfaceMaterial{.surface = {.red = 0.8F, .green = 0.02F, .blue = 0.02F, .rough = 0.4F}});
+
+Snapshot snapshot;  // for each picture: clear() it, add what there is, draw
+snapshot.add({.at = {0, 1, 0}, .mesh = round, .material = red});
+const View view{.camera = Camera::looking({0, 1, 4}, {0, 1, 0}, 50, 320, 200), .width = 320, .height = 200};
+renderer.draw(snapshot, std::array{view});
+const std::vector<std::uint8_t> picture = renderer.rgb(view.id);  // three bytes a pixel
+```
+
+What moves gets an `InstanceId`, and smoothing over time then knows where it was, also when it gets another mesh. `card/card_renderer.hpp` says more. The window
+(`SdlWindow`) still shows only what a `CardPainter` draws.
 
 `GIT_SHALLOW` saves fetching the whole past, but CMake can do it for tags and branches only. With a commit, leave it out. A copy on the
 disk goes too: `add_subdirectory(../cpp-3d-engine/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
@@ -186,6 +206,18 @@ Glass comes along too (glTF's transmission, or a colour that is partly clear), a
 Hair, leaves and fences are pictures with holes (glTF's alpha mode MASK, `Surface::holes` in a game; the colour's own alpha counts too, and what it leaves nothing of is not taken along): both sides are seen, the shadow has the holes too, and what is thin stays as thick as it is at any
 distance. A fence of which a quarter is bars hides 25, 26 and 24 of 100 points from 12, 25 and 50 m; with the usual fixed limit it was 35, 38 and nothing. (The
 way: Wyman and McGuire, [Hashed alpha testing](https://cwyman.org/papers/i3d17_hashedAlpha.pdf), 2017.)
+
+**A model or a scene by itself.** `engine_view_model` shows a `.glb`, `.gltf`, `.shape` or `.scene` without converting it and without the lab; drag to turn, wheel to come nearer, Left and
+Right for the time of day, S for smoothing, N for the next movement. With `--picture` it needs no window, for scripts and tests:
+
+```bash
+build/engine/engine_view_model car.glb
+build/engine/engine_view_model car.glb --picture car.png --size 1280x800 --from 30,15,6 --time 15:30   # --bare leaves out the ground; --help shows the rest
+```
+
+First it says what of the file is not shown, every extension that it does not know among it, and one that the file cannot do without is an error. A scene names its models by their place beside it; a missing one is named and
+the rest is shown; data of a kind that only the game knows are named and passed over. Scenes with things made from prefabs are refused, for the viewer has not got the prefabs. It links `engine_scene`, `engine_card_core` and `engine_gltf` and nothing with cells
+(`engine_view_model_no_cells`), and its pictures are to the last byte those of a `ShownModel` in a `CardPainter` (`engine_view_model_test`).
 
 **Cars of our own.** `scripts/build-cars.sh` draws them with Blender from measures (`scripts/cars/`: `panels.py`, `nets.py`, `wheels.py`, `cabin.py`, `signs.py` and `studio.py` serve any car, `tyres.py`, `pictures.py` and `pressing.py` draw treads, lamps from their traced lines and hollows pressed into metal, `round_skin.py`, `cab.py`, `handles.py`, `mirrors.py`, `tub.py` and `bumpers.py` serve any with rounded sides, a cab, door handles over a hollow, mirrors traced from ahead, a load tub, or a bumper with a hitch or with the round eyes that help to park, `s70_*.py` is what two of them share, `ute_8_*.py` are the parts of the rounder ute, `ute_6_*.py` those of the square-nosed one and `sedan_8_*.py` those of the sedan, and `ute_70.py`, `wagon_70.py`, `ute_8.py`, `ute_6.py` and `sedan_8.py` are one car each; `list.txt` names them all; every car wears the wheel its maker gives it, each a function in `wheels.py` measured from photographs; nothing in them is
 from anybody's model, and they wear no maker's name; `SIGNS=FOLDER` before it adds the names and badges that a folder of your own describes, flat ones, ones that run round a wheel and ones that follow a badge which swells out, see `signs.py`) and makes them ready to drive; a colour can follow the folder, and `ONLY=sedan_8` before it builds that one alone:
@@ -1043,6 +1075,16 @@ A snapshot (`render/`) on one thread, with 300 meshes and 80 materials in every 
 |---|---|---|---|---|
 | 10,000 | 0.08 ms | 0.17 to 0.25 ms | 0.30 ms | 0.06 ms |
 | 100,000 | 0.9 ms | 2.2 to 3.2 ms | 4.2 ms | 0.8 ms |
+
+What the processor does for one picture of 10,000 things that all move, with 300 meshes, 80 materials and 8 pictures, which are 3,012 calls to the card either way;
+`build/engine/engine_renderer_bench` measures it. Middle of 120 pictures, six runs in turns, the card waited for in between:
+
+| | Telling what there is | `draw()` | `draw()` with the sun's shadows |
+|---|---|---|---|
+| `CardPainter`, lists kept by the game | 0.1 to 0.4 ms | 4.3 to 4.8 ms | 5.4 to 5.6 ms |
+| `CardRenderer`, a snapshot | 0.1 to 0.25 ms | 5.1 to 5.4 ms | 6.3 to 6.5 ms |
+
+The difference is sorting, and gathering what lies in the order of the snapshot. Most of the rest is SDL's and the driver's work for each call.
 
 Of the city's 6.55 million triangles, 59 % belong to closed rooms, which nobody outside sees except through a window, and
 46 % to small shapes (much of them the furniture in those rooms). Joining faces of different blocks would save only 10 %. In

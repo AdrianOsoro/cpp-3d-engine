@@ -10,6 +10,7 @@
 #include "engine/view/relief.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/texture.hpp"
+#include "engine/view/water.hpp"
 
 namespace engine {
 
@@ -35,6 +36,13 @@ public:
     virtual void change(TextureId texture, const Image& to) = 0;  // of any size, but colours stay colours and a relief a relief
     virtual void change(TextureId texture, const Relief& to) = 0;
     virtual void forget(TextureId texture) = 0;
+
+    // What WaterSurface::water means, from now on: 1 is the first of these, and there are at most kMostWaters, or it throws std::invalid_argument. Until it is
+    // told, no water is drawn. Kept here and not in each snapshot, for a game has few and they seldom change.
+    virtual void use_waters(std::span<const Water> waters) = 0;
+    // The same for what Material::pattern means, see Painter::use_patterns(). Only materials of cells have such a number; those of a snapshot name their own
+    // pictures, so without cells nothing wears them.
+    virtual void use_patterns(const Patterns& patterns) = 0;
 
     // One picture for each view, all of the same moment. Each ViewId may be there once; a view that cannot be drawn (can_draw()) is left out, and the log
     // tells. The snapshot is the caller's again as soon as this returns.

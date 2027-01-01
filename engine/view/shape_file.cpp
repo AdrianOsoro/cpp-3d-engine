@@ -216,6 +216,10 @@ ShapeModel unpacked(ByteView bytes) {
 
 void save_shape_model(const std::filesystem::path& path, const ShapeModel& model) { write_file(path, packed(model)); }
 
+Surface surface_of(const ShapeMaterial& m) {
+    return {.red = m.colour[0], .green = m.colour[1], .blue = m.colour[2], .rough = m.rough, .shines = m.glows, .metal = m.metal, .clear = m.clear, .varnish = m.varnish, .varnish_rough = m.varnish_rough, .holes = m.holes};
+}
+
 ShapeModel load_shape_model(const std::filesystem::path& path) {
     const InputFile file(path);
     try {
