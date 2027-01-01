@@ -83,16 +83,17 @@ void Tracks::poles(const Course& c) {
                 break;
             }
             int foot = 0;
+            const Near* other = s_.storeys.at(c.storey).find(c.way->kind == WayKind::tram ? Sort::tram : Sort::train, x, z);
+            constexpr float kTrain = 2.2f;  // a train is wider than a tram
+            const bool on_a_track = other != nullptr && std::abs(other->side) < kTrain;
             if (c.storey == 0) {
-                const Near* other = s_.storeys.at(0).find(c.way->kind == WayKind::tram ? Sort::tram : Sort::train, x, z);
                 if (g_.cover.at(x, z) == Cover::building) {
                     break;
                 }
-                constexpr float kTrain = 2.2f;  // a train is wider than a tram
-                if ((other != nullptr && std::abs(other->side) < kTrain) || !stand_on(world_, g_, x, z, foot)) {
+                if (on_a_track || !stand_on(world_, g_, x, z, foot)) {
                     continue;
                 }
-            } else if (const Near* road = s_.storeys.at(c.storey).find(Sort::road, x, z); out < c.half_at(at) + 1 || (road != nullptr && road->out <= 0.5f)) {
+            } else if (const Near* road = s_.storeys.at(c.storey).find(Sort::road, x, z); on_a_track || out < c.half_at(at) + 1 || (road != nullptr && road->out <= 0.5f)) {
                 continue;
             } else {
                 foot = y + 2;
