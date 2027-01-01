@@ -13,6 +13,7 @@
 #include "engine/draw/debug_lines.hpp"
 #include "engine/draw/flat.hpp"
 #include "engine/platform/screen.hpp"
+#include "engine/render/ids.hpp"
 #include "engine/view/daylight.hpp"
 #include "engine/view/sun_view.hpp"
 #include "engine/view/water.hpp"
@@ -33,9 +34,8 @@ struct CardNumbers {
     std::size_t shadow_bytes = 0;                                      // on the card, for all maps of this view
 };
 
-// A camera of its own, with its own size, eye, shadows and everything that one picture leaves for the next. The game chooses the numbers; kFirstView is there
-// from the start.
-enum class ViewId : std::uint32_t {};
+// A camera of its own (ViewId), with its own size, eye, shadows and everything that one picture leaves for the next. The game chooses the numbers;
+// kFirstView is there from the start.
 inline constexpr ViewId kFirstView{};
 
 enum class Clouds : std::uint8_t { at_once, little_by_little };
