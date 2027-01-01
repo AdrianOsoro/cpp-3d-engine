@@ -29,6 +29,8 @@ struct KeptTextures {
 struct MapPictures {
     std::array<TextureHandle, 5> pictures{};
     std::array<std::uint8_t, 5> edges{};  // see Textures::edges()
+    bool both_sides = false;
+    bool fades = false;  // it is mixed with what lies behind, and is no glass: then it throws a shadow
     friend auto operator<=>(const MapPictures&, const MapPictures&) = default;
 };
 
@@ -51,12 +53,14 @@ public:
     // All five: colour and normals at 8 and 9, where others have their colour and relief, and the rest from `others_at` on. One that is not there is white or
     // level, and the material says what that means.
     void bind(SDL_GPURenderPass* pass, const MapPictures& worn, std::uint32_t others_at) const;
+    void bind_colour(SDL_GPURenderPass* pass, std::uint32_t slot, const MapPictures& worn) const;  // that alone, for holes
     static constexpr std::uint8_t edges(PictureEdge across, PictureEdge down) { return static_cast<std::uint8_t>(static_cast<unsigned>(across) * kEdges + static_cast<unsigned>(down)); }
     std::uint32_t layers(TextureHandle textures) const;  // how many it has; 1 for the plain white
 
 private:
     using Kept = KeptTextures;
     void bind(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle textures, const Kept& otherwise) const;
+    SDL_GPUTextureSamplerBinding read(const MapPictures& worn, std::size_t picture) const;
     template <typename Kind>
     bool change_to(TextureHandle textures, std::span<const Kind> to);
 

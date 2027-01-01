@@ -21,6 +21,12 @@ constexpr std::uint32_t kShapeHoledVert[] =
 constexpr std::uint32_t kShapeHoledFrag[] =
 #include "shape_shadow_holed.frag.inc"
     ;
+constexpr std::uint32_t kShapeMappedVert[] =
+#include "shape_mapped_shadow.vert.inc"
+    ;
+constexpr std::uint32_t kShapeMappedFrag[] =
+#include "shape_mapped_shadow.frag.inc"
+    ;
 constexpr std::uint32_t kShadowFrag[] =
 #include "shadow.frag.inc"
     ;
@@ -44,6 +50,12 @@ CardPipeline map_pipeline(SDL_GPUDevice* device, const char* name, const CardSha
 }
 
 }  // namespace
+
+CardPipeline make_mapped_shadow_program(SDL_GPUDevice* device, bool of_lamp) {
+    const char* const name = "shadow of shapes with maps";
+    return map_pipeline(device, name, make_shader(device, name, kShapeMappedVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 5, .uniforms = 2}),
+                        make_shader(device, name, kShapeMappedFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), of_lamp);
+}
 
 ShadowPrograms make_shadow_programs(SDL_GPUDevice* device, bool of_lamp) {
     const CardShader vertex = make_shader(device, "shadow", kShadowVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 1});

@@ -8,6 +8,7 @@
 #include <print>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -83,7 +84,7 @@ struct Game {
         Instance one = how;
         one.mesh = mesh, one.material = made;
         Snapshot snapshot;
-        snapshot.day = day();
+        snapshot.day = light;
         CHECK(snapshot.add(one));
         Picture out = picture(snapshot, from);
         renderer.forget(mesh), renderer.forget(made);
@@ -94,7 +95,15 @@ struct Game {
         renderer.draw(snapshot, std::array{View{.camera = Camera::looking(from, {0, 0, 0}, 2 * std::atan(1.0F / 3) * 57.29578F, kWide, kWide), .width = kWide, .height = kWide}});
         return renderer.rgb(ViewId{});
     }
+    Picture first_picture(const Snapshot& snapshot) {  // as if there had been none before, whose colours are mixed in while edges are smoothed over time
+        if (std::exchange(drawn, true)) {
+            renderer.forget_view(ViewId{});
+        }
+        return picture(snapshot);
+    }
     CardRenderer renderer;
+    std::shared_ptr<const Daylight> light = day();
+    bool drawn = false;  // by first_picture()
 };
 int furthest(const Picture& a, const Picture& b) {
     int most = 0;
@@ -269,11 +278,16 @@ void test_from_afar(Card& card) {
 }
 
 // WHERE EACH PICTURE LIES: the same for all of them.
+std::shared_ptr<const Daylight> behind() {  // the sun stands behind the sheet, so that all of its light comes from around
+    static const auto light = std::make_shared<const Daylight>(daylight_at(unit({0.3F, 0.45F, -0.85F})));
+    return light;
+}
 struct Slot {
     std::string_view name;
     Use Maps::*use;
     std::function<TextureId(CardRenderer&, const Points&)> keep;
     Points points;  // two by two
+    Maps base(Game& game) const;  // in which it is seen well, and the light for that
 };
 std::vector<Slot> slots() {
     const auto colours = [](CardRenderer& renderer, const Points& points) { return renderer.keep(of<Image>(points)); };
@@ -282,6 +296,7 @@ std::vector<Slot> slots() {
     return {{"normals", &Maps::normals, normals, {2, 2, {{{220, 128, 216, 0}, {50, 128, 228, 0}, {128, 215, 220, 0}, {128, 40, 221, 0}}}}},
             {"colour", &Maps::colour, colours, {2, 2, {{{220, 60, 60, 255}, {60, 220, 60, 255}, {60, 60, 220, 255}, {250, 240, 60, 255}}}}},
             {"rough_metal", &Maps::rough_metal, shares, {2, 2, {{{0, 40, 0, 0}, {0, 255, 0, 0}, {0, 90, 255, 0}, {0, 200, 128, 0}}}}},
+            {"shade", &Maps::shade, shares, {2, 2, {{{0, 9, 9, 9}, {255, 9, 9, 9}, {90, 9, 9, 9}, {160, 9, 9, 9}}}}},
             {"glow", &Maps::glow, colours, {2, 2, {{{220, 60, 60, 255}, {60, 220, 60, 255}, {60, 60, 220, 255}, {250, 240, 60, 255}}}}}};
 }
 Maps base() {
@@ -290,11 +305,18 @@ Maps base() {
     return maps;
 }
 
+Maps Slot::base(Game& game) const {
+    Maps out = ::base();
+    game.light = name == "shade" ? behind() : day();
+    out.glows = name == "shade" ? std::array<float, 3>{} : out.glows;
+    return out;
+}
+
 void test_places(Card& card) {
     Game game(card);
     const std::array<float, 6> turned{0.6F, -0.5F, 0.3F, 0.4F, 0.7F, -0.2F};
     for (const Slot& slot : slots()) {
-        Maps maps = base();
+        Maps maps = slot.base(game);
         Use& use = maps.*slot.use;
         use.picture = slot.keep(game.renderer, slot.points);
         const Shape by_corners = laid(sheet(), [&](float u, float v) { return moved_by(turned, u, v); });
@@ -337,9 +359,9 @@ void test_edges(Card& card) {
     };
     constexpr std::array kAll{PictureEdge::repeats, PictureEdge::mirrored, PictureEdge::ends};
     for (const Slot& slot : slots()) {
-        Maps maps = base();
+        Maps maps = slot.base(game);
         Use& use = maps.*slot.use;
-        const TextureId small = slot.keep(game.renderer, slot.points);
+        const TextureId small = slot.keep(game.renderer, wide(slot.points));
         int most = 0, least = 255;
         for (const PictureEdge across : kAll) {
             for (const PictureEdge down : kAll) {
@@ -349,7 +371,7 @@ void test_edges(Card& card) {
                 for (int i = 0; i < 36; ++i) {
                     all.all.push_back(slot.points.at(beyond(across, i % 6 - 2), beyond(down, i / 6 - 2)));
                 }
-                use = {.picture = slot.keep(game.renderer, all)};
+                use = {.picture = slot.keep(game.renderer, wide(all))};
                 const Picture wanted = game.picture(sheet(), with(maps));
                 game.renderer.forget(use.picture);
                 for (int i = 0; i < 36; ++i) {
@@ -360,9 +382,10 @@ void test_edges(Card& card) {
             }
         }
         std::println("{}: beyond its edges off by {} at most, where another rule makes {} at least", slot.name, most, least);
-        CHECK(most <= 2 && least > 5);
+        CHECK(most <= kSame && least > 5);
     }
     // One picture, used twice with different rules in one material and by two materials in one picture of the view.
+    game.light = day();
     const Slot slot = slots()[1];
     const TextureId both = slot.keep(game.renderer, slot.points);
     Maps one = base(), other = base();
@@ -385,6 +408,325 @@ void test_edges(Card& card) {
         for (const float across : {0.03F, 0.2F, 0.45F}) {
             CHECK(apart(mixed, left, across, down) == 0 && apart(mixed, right, across + 0.5F, down) == 0);
         }
+    }
+}
+
+// HOW MUCH LIGHT ARRIVES. By a day whose sky is black nothing comes from around, so what is wholly in the shade by any day looks as it does then.
+void test_shade(Card& card) {
+    Game game(card);
+    const auto black_sky = [] {
+        Daylight dark = *day();
+        std::ranges::fill(dark.sky_light, Vec3{});
+        std::ranges::fill(dark.sky, std::array<float, 4>{});
+        dark.clear_sky_light = dark.clouds_see = {};
+        soften(dark);
+        return std::make_shared<const Daylight>(dark);
+    }();
+    for (const auto& [rough, varnish] : {std::pair{0.8F, 0.0F}, {0.3F, 0.0F}, {0.8F, 1.0F}}) {  // what varnish mirrors arrives no more than the rest
+        const Surface surface{.red = 0.8F, .green = 0.7F, .blue = 0.6F, .varnish = varnish, .varnish_rough = 0.3F};
+        Maps maps = base();
+        maps.rough = rough, maps.metal = 0.5F, maps.glows = {};
+        const Picture open = game.picture(sheet(), with(maps, surface)), only_sun = [&] {
+            const auto before = std::exchange(game.light, black_sky);
+            Picture out = game.picture(sheet(), with(maps, surface));
+            game.light = before;
+            return out;
+        }();
+        const auto shaded = [&](std::uint8_t share, float strength) {
+            Maps worn = maps;
+            worn.shade.picture = game.renderer.keep(of<NumberImage>(everywhere({share, 7, 7, 7}))), worn.shade_strength = strength;
+            return game.picture(sheet(), with(worn, surface));
+        };
+        const int closed = furthest(shaded(0, 1), only_sun), whole = furthest(shaded(255, 1), open), weak = furthest(shaded(0, 0), open), half = furthest(shaded(0, 0.498039F), shaded(128, 1));
+        std::println("shade at roughness {} with {} of varnish: closed off by {}, open {}, without strength {}, half of each {}; it takes away {}", rough, varnish, closed, whole, weak, half, furthest(open, only_sun));
+        CHECK(closed <= kSame && whole == 0 && weak == 0 && half <= kSame && furthest(open, only_sun) > 5 && furthest(shaded(128, 1), open) > 2);
+    }
+}
+
+// The colour of the corners is light already, and is multiplied in.
+Shape tinted(Shape shape, const std::array<Bytes, 4>& colours) {
+    shape.extra.resize(shape.corners.size());
+    for (std::size_t i = 0; i < shape.extra.size(); ++i) {
+        shape.extra[i].colour = colours[i];
+    }
+    return shape;
+}
+Shape tinted(Shape shape, const Bytes& colour) { return tinted(std::move(shape), {colour, colour, colour, colour}); }
+
+void test_corner_colours(Card& card) {
+    Game game(card);
+    const Maps maps = base();
+    const Bytes tint{51, 204, 102, 77};
+    const int off = furthest(game.picture(tinted(sheet(), tint), with(maps)), game.picture(sheet(), with(maps, {.red = 0.8F * 0.2F, .green = 0.7F * 0.8F, .blue = 0.6F * 0.4F})));
+    // From corner to corner it runs evenly: in the middle of an edge it is the mean.
+    const Picture runs = game.picture(tinted(sheet(), {{{255, 255, 255, 255}, {51, 51, 51, 255}, {51, 51, 51, 255}, {255, 255, 255, 255}}}), with(maps)), mean = game.picture(tinted(sheet(), Bytes{153, 153, 153, 255}), with(maps));
+    std::println("colours of corners: off by {}, and halfway by {}", off, apart(runs, mean, 0.5F, 0.7F));
+    CHECK(off <= kSame && apart(runs, mean, 0.5F, 0.7F) <= 2 && apart(runs, mean, 0.1F, 0.7F) > 5);
+    // Whoever has no maps knows nothing of them, as of all that stands in ShapeExtra.
+    CHECK(furthest(game.picture(tinted(sheet(), tint), {}), game.picture(sheet(), {})) == 0);
+}
+
+// HOW MUCH IS THERE. Before a wall of another colour.
+struct Before {
+    explicit Before(Game& of) : game(of), wall(of.renderer.keep(sheet())), paint(of.renderer.keep({.surface = {.red = 0.1F, .green = 0.3F, .blue = 0.9F}})) {}
+    Snapshot empty() const {
+        Snapshot out;
+        out.day = day();
+        out.add({.at = {0, 0, -1}, .size = {3, 3, 1}, .mesh = wall, .material = paint});
+        return out;
+    }
+    Picture picture(const Shape& shape, const SurfaceMaterial& material, Quat turn = {}) {
+        const MeshId mesh = game.renderer.keep(shape);
+        const MaterialId made = game.renderer.keep(material);
+        Snapshot snapshot = empty();
+        snapshot.add({.at = {}, .turn = turn, .mesh = mesh, .material = made, .id = InstanceId{9}});  // so while edges are smoothed over time the programs for what moves draw it
+        Picture out = game.first_picture(snapshot);
+        game.renderer.forget(mesh), game.renderer.forget(made);
+        return out;
+    }
+    Game& game;
+    MeshId wall;
+    MaterialId paint;
+};
+
+void test_cut(Card& card) {
+    for (const bool smooth : {false, true}) {
+        Game game(card);
+        game.renderer.smooth_over_time(smooth);
+        Before before(game);
+        const Picture nothing = game.first_picture(before.empty());
+        Maps maps = base();
+        const Picture solid = before.picture(sheet(), with(maps));
+        const auto there = [&](const Shape& shape, const Maps& worn) {  // on the left and on the right: 1 if the sheet is there, 0 if the wall is seen, -1 for anything else
+            const Picture seen = before.picture(shape, with(worn));
+            std::array<int, 2> out{};
+            for (int side = 0; side < 2; ++side) {
+                const float right = 0.25F + 0.5F * static_cast<float>(side);
+                out[static_cast<std::size_t>(side)] = apart(seen, solid, right, 0.5F) <= kSame ? 1 : apart(seen, nothing, right, 0.5F) <= kSame ? 0 : -1;
+            }
+            return out;
+        };
+        using Two = std::array<int, 2>;
+        const TextureId halves = game.renderer.keep(of<Image>(wide({2, 1, {{{255, 255, 255, 100}, {255, 255, 255, 160}}}})));
+        maps.colour.picture = halves;
+        CHECK((there(sheet(), maps) == Two{1, 1}));  // solid: nobody asks
+        maps.alpha = SurfaceAlpha::cut;
+        CHECK((there(sheet(), maps) == Two{0, 1}));
+        maps.cut_at = 0.3F;
+        CHECK((there(sheet(), maps) == Two{1, 1}));
+        maps.cut_at = 100 / 255.0F;  // as much as it says is enough
+        CHECK((there(sheet(), maps) == Two{1, 1}));
+        maps.cut_at = 0.7F;
+        CHECK((there(sheet(), maps) == Two{0, 0}));
+        maps.cut_at = 0;
+        CHECK((there(sheet(), maps) == Two{1, 1}));
+        maps.cut_at = 0.5F, maps.opacity = 0.7F;  // of 0.63 are left 0.44
+        CHECK((there(sheet(), maps) == Two{0, 0}));
+        maps.cut_at = 0.3F;
+        CHECK((there(sheet(), maps) == Two{0, 1}));
+        maps.opacity = 1, maps.cut_at = 0.5F;
+        CHECK((there(tinted(sheet(), Bytes{255, 255, 255, 180}), maps) == Two{0, 0}));  // and by the corners
+        CHECK((there(tinted(sheet(), Bytes{255, 255, 255, 230}), maps) == Two{0, 1}));
+        maps.colour.moved = {1, 0, 0.5F, 0, 1, 0};  // the place as well
+        CHECK((there(sheet(), maps) == Two{1, 0}));
+        maps.colour.moved = {1, 0, 0, 0, 1, 0}, maps.colour.set = 1;
+        Shape second = laid(sheet(), [](float, float) { return std::array{0.1F, 0.1F}; });
+        for (const ShapeCorner& corner : sheet().corners) {
+            second.extra.push_back({.texture = {corner.texture[0] + 0.5F, corner.texture[1]}});
+        }
+        CHECK((there(second, maps) == Two{1, 0}));
+        maps = base(), maps.alpha = SurfaceAlpha::cut, maps.opacity = maps.cut_at = 0.5F;  // as much as it says, to the last bit
+        CHECK((there(sheet(), maps) == Two{1, 1}));
+    }
+    std::println("what is cut is there or not, as it should be");
+}
+
+// Two things that only glow, one before the other: what is mixed of them can be worked out.
+void test_mixed(Card& card) {
+    Game game(card);
+    const MeshId flat = game.renderer.keep(sheet());
+    const std::array<float, 3> back{0.6F, 0.1F, 0.2F}, front{0.1F, 0.7F, 0.3F};
+    const auto lamp = [](const std::array<float, 3>& shines) { return SurfaceMaterial{.surface = {.red = 0, .green = 0, .blue = 0, .shines = shines}}; };
+    const MaterialId behind = game.renderer.keep(lamp(back));
+    const auto over_it = [&](const Shape& shape, const SurfaceMaterial& material) {
+        const MeshId mesh = game.renderer.keep(shape);
+        const MaterialId made = game.renderer.keep(material);
+        Snapshot snapshot;
+        snapshot.day = day();
+        snapshot.add({.at = {0, 0, -0.5}, .size = {2, 2, 1}, .mesh = flat, .material = behind});
+        snapshot.add({.at = {}, .mesh = mesh, .material = made});
+        const Picture out = game.picture(snapshot);
+        game.renderer.forget(mesh), game.renderer.forget(made);
+        return out;
+    };
+    int most = 0;
+    for (const auto& [opacity, picture, corner] : {std::tuple{0.25F, 255, 255}, {1.0F, 64, 255}, {1.0F, 255, 64}, {0.5F, 128, 255}, {0.0F, 255, 255}, {1.0F, 255, 255}}) {
+        Maps maps;
+        maps.alpha = SurfaceAlpha::mixed, maps.opacity = opacity, maps.glows = front;
+        maps.colour.picture = game.renderer.keep(of<Image>(everywhere({255, 255, 255, static_cast<std::uint8_t>(picture)})));
+        const float there = opacity * static_cast<float>(picture) / 255 * static_cast<float>(corner) / 255;
+        std::array<float, 3> sum{};
+        for (std::size_t i = 0; i < 3; ++i) {
+            sum[i] = front[i] * there + back[i] * (1 - there);
+        }
+        most = std::max(most, furthest(over_it(tinted(sheet(), Bytes{255, 255, 255, static_cast<std::uint8_t>(corner)}), with(maps, {.red = 0, .green = 0, .blue = 0})), game.picture(sheet(), lamp(sum))));
+    }
+    std::println("mixed: off by {} at most", most);
+    CHECK(most <= 2);
+    // All of it is there: it looks as if it were solid, varnish and all. Nothing of it is: it does not even mirror, as glass would.
+    Maps maps = base();
+    maps.glows = {}, maps.rough = 0.1F;
+    const Surface varnished{.red = 0.8F, .green = 0.7F, .blue = 0.6F, .varnish = 1, .varnish_rough = 0.1F};
+    const Picture solid = over_it(sheet(), with(maps, varnished)), nothing = over_it(sheet(), {.surface = {.red = 0, .green = 0, .blue = 0, .shines = back}});
+    maps.alpha = SurfaceAlpha::mixed;
+    CHECK(furthest(over_it(sheet(), with(maps, varnished)), solid) <= kSame);
+    maps.opacity = 0;
+    CHECK(furthest(over_it(sheet(), with(maps, varnished)), nothing) <= kSame);
+}
+
+// A sheet that is turned round looks as one that was made the other way round, with its right on the left.
+void test_sides(Card& card, bool smooth) {
+    Game game(card);
+    game.renderer.smooth_over_time(smooth);
+    Before before(game);
+    const Quat back = turn_about({0, 1, 0}, 3.14159265F);
+    const Picture nothing = game.first_picture(before.empty());
+    for (const SurfaceAlpha alpha : {SurfaceAlpha::solid, SurfaceAlpha::cut, SurfaceAlpha::mixed}) {
+        Maps maps = base();
+        maps.rough = 0.4F, maps.metal = 0.3F, maps.glows = {}, maps.alpha = alpha, maps.cut_at = 0.1F;
+        maps.colour.picture = slots()[1].keep(game.renderer, slots()[1].points);
+        CHECK(furthest(before.picture(sheet(), with(maps), back), nothing) == 0);
+        const Picture front = before.picture(sheet(), with(maps));
+        maps.both_sides = true;
+        CHECK(furthest(before.picture(sheet(), with(maps)), front) == 0);
+        // Seen from behind, the picture's right is on the left.
+        const Shape mirrored = laid(sheet(), [](float u, float v) { return std::array{1 - u, v}; });
+        const int off = furthest(before.picture(sheet(), with(maps), back), before.picture(mirrored, with(maps)));
+        // And what leans out of the front leans the other way at the back: there and back again, for right is left there.
+        Maps worn = maps;
+        worn.normals.picture = game.renderer.keep(as_normals(everywhere({byte_of(0.4F), byte_of(0.3F), byte_of(std::sqrt(0.75F)), 255})));
+        const Vec3 told = unit({part_of(byte_of(0.4F)), part_of(byte_of(0.3F)), part_of(byte_of(std::sqrt(0.75F)))});
+        // x goes to the left from there and all of it is turned round: (-x, y, -z) times -1.
+        const Shape leans = laid(leaning({told.x, -told.y, told.z}, {1, 0, 0}, -1), [](float u, float v) { return std::array{1 - u, v}; });
+        const int bumps = furthest(before.picture(sheet(), with(worn), back), before.picture(leans, with(maps)));
+        std::println("the back of what is {}: off by {}, and with bumps by {}", alpha == SurfaceAlpha::solid ? "solid" : alpha == SurfaceAlpha::cut ? "cut" : "mixed", off, bumps);
+        CHECK(off <= kSame && bumps <= 2 && furthest(front, nothing) > 20);
+    }
+    // Where both sides of something mixed lie before each other, the one behind comes first.
+    Shape two = sheet();
+    const Shape other = sheet();
+    for (ShapeCorner corner : other.corners) {  // the same a little behind, and looking away; it is the first in the list of triangles in one and the last in the other
+        corner.at.z = -0.3F, corner.normal = {0, 0, -1};
+        two.corners.push_back(corner);
+    }
+    two.triangles = {0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6};
+    Shape turned = two;
+    turned.triangles = {4, 6, 5, 4, 7, 6, 0, 1, 2, 0, 2, 3};
+    Maps maps = base();
+    maps.alpha = SurfaceAlpha::mixed, maps.opacity = 0.5F, maps.both_sides = true;
+    CHECK(furthest(before.picture(two, with(maps)), before.picture(turned, with(maps))) == 0);
+    const int layers = furthest(before.picture(two, with(maps)), before.picture(sheet(), with(maps)));
+    std::println("what stands behind shows through what stands before: {}", layers);
+    CHECK(layers > 3);
+}
+
+// SHADOWS. The sun stands behind the eye, and a sheet that only throws a shadow hangs between it and a wall.
+struct Shadows {
+    explicit Shadows(Card& card) : game(card), wall(game.renderer.keep(sheet())), sheet_is(game.renderer.keep(sheet())), white(game.renderer.keep(SurfaceMaterial{})) { game.renderer.look(ViewId{}, {.shadows = ShadowQuality::normal}); }
+    Picture picture(MeshId mesh, MaterialId material, std::uint64_t stays = 0) {
+        Snapshot snapshot;
+        snapshot.day = game.light;
+        snapshot.add({.at = {0, 0, -1}, .size = {3, 3, 1}, .mesh = wall, .material = white});
+        snapshot.add({.at = {0.18, 0.27, -0.5}, .mesh = mesh, .material = material, .id = InstanceId{5}, .only_shadow = true, .stays = stays});  // so that its shadow falls into the middle
+        for (int i = 0; stays != 0 && i < 3; ++i) {  // the shadow of what stays is drawn anew beside the pictures, and shown when it is done
+            game.picture(snapshot);
+        }
+        return game.picture(snapshot);
+    }
+    Picture by_lamp(MeshId mesh, MaterialId material) {
+        Snapshot snapshot;
+        snapshot.day = behind();
+        snapshot.add(Lamp{.at = {0, 0, 1.5}, .light = {4, 4, 4}, .reach = 9, .shadows = true});
+        snapshot.add({.at = {0, 0, -1}, .size = {3, 3, 1}, .mesh = wall, .material = white});
+        snapshot.add({.at = {0, 0, -0.5}, .mesh = mesh, .material = material, .only_shadow = true});
+        return game.picture(snapshot);
+    }
+    Game game;
+    MeshId wall, sheet_is;
+    MaterialId white;
+};
+
+void test_shadows(Card& card) {
+    Shadows at(card);
+    CardRenderer& renderer = at.game.renderer;
+    const MaterialId solid = at.white;
+    Shape half = sheet();  // its right half
+    for (ShapeCorner& corner : half.corners) {
+        corner.at.x = std::max(corner.at.x, 0.0F);
+    }
+    const MeshId none_is = renderer.keep(Shape{});
+    const Picture whole = at.picture(at.sheet_is, solid), right = at.picture(renderer.keep(half), solid), none = at.picture(none_is, solid);
+    constexpr std::array<std::array<float, 2>, 4> kPoints{{{0.3F, 0.3F}, {0.3F, 0.7F}, {0.7F, 0.3F}, {0.7F, 0.7F}}};
+    const auto same = [&](const Picture& a, const Picture& b) { return std::ranges::all_of(kPoints, [&](const auto& p) { return apart(a, b, p[0], p[1]) <= kSame; }); };
+    CHECK(apart(whole, none, 0.3F, 0.3F) > 20 && apart(right, none, 0.3F, 0.3F) <= kSame && apart(right, whole, 0.7F, 0.7F) <= kSame && apart(right, none, 0.7F, 0.7F) > 20);
+    const TextureId halves = renderer.keep(of<Image>(wide({2, 1, {{{255, 255, 255, 100}, {255, 255, 255, 160}}}})));
+    {  // that of a lamp
+        Maps maps = base();
+        maps.colour.picture = halves, maps.alpha = SurfaceAlpha::cut;
+        const Picture all = at.by_lamp(at.sheet_is, solid), right_half = at.by_lamp(renderer.keep(half), solid), cut = at.by_lamp(at.sheet_is, renderer.keep(with(maps)));
+        CHECK(same(cut, right_half) && !same(cut, all));
+    }
+    for (const std::uint64_t stays : {0, 3}) {
+        Maps maps = base();
+        maps.colour.picture = halves;
+        const MaterialId changes = renderer.keep(with(maps));
+        const auto look = [&](const Maps& to) {  // in the middle of all, as a game would
+            renderer.change(changes, with(to));
+            return at.picture(at.sheet_is, changes, stays);
+        };
+        CHECK(same(at.picture(at.sheet_is, changes, stays), whole));
+        maps.alpha = SurfaceAlpha::cut;
+        CHECK(same(look(maps), right));
+        maps.cut_at = 0.3F;
+        CHECK(same(look(maps), whole));
+        maps.cut_at = 0.5F, maps.opacity = 0.7F;
+        CHECK(same(look(maps), none));
+        maps.opacity = 1;
+        CHECK(same(look(maps), right));
+        maps.colour.moved = {1, 0, 0.5F, 0, 1, 0};
+        const Picture left = look(maps);
+        CHECK(apart(left, whole, 0.3F, 0.3F) <= kSame && apart(left, none, 0.7F, 0.7F) <= kSame);
+        maps.colour.moved = {1, 0, 0, 0, 1, 0};
+        CHECK(same(look(maps), right));
+        renderer.change(halves, of<Image>(everywhere({255, 255, 255, 10})));  // and its picture
+        CHECK(same(at.picture(at.sheet_is, changes, stays), none));
+        renderer.change(halves, of<Image>(wide({2, 1, {{{255, 255, 255, 100}, {255, 255, 255, 160}}}})));
+        CHECK(same(at.picture(at.sheet_is, changes, stays), right));
+        CHECK(same(at.picture(renderer.keep(tinted(sheet(), Bytes{255, 255, 255, 180})), changes, stays), none));
+        // What is mixed takes as much of the light as is there of it.
+        maps = base(), maps.alpha = SurfaceAlpha::mixed;
+        CHECK(same(look(maps), whole));
+        maps.opacity = 0;
+        CHECK(same(look(maps), none));
+        maps.opacity = 0.5F;
+        const Picture some = look(maps);
+        Daylight half_a_sun = *day();
+        half_a_sun.sun_light = half_a_sun.sun_light * 0.5F;
+        at.game.light = std::make_shared<const Daylight>(half_a_sun);
+        const Picture wanted = at.picture(none_is, solid);
+        at.game.light = day();
+        const auto mean = [](const Picture& all) {
+            double sum = 0;
+            for (std::size_t y = 30; y < 66; ++y) {
+                for (std::size_t x = 30; x < 66; ++x) {
+                    sum += all[3 * (y * kWide + x)];
+                }
+            }
+            return sum / (36 * 36);
+        };
+        std::println("the shadow of half a sheet: {:.1f}, and with half a sun {:.1f}; with all of it {:.1f}, with none {:.1f}", mean(some), mean(wanted), mean(none), mean(whole));
+        CHECK(std::abs(mean(some) - mean(wanted)) < 4);
+        renderer.forget(changes);
     }
 }
 
@@ -442,7 +784,7 @@ void test_in_mirrors(Card& card) {
         const MeshId mesh = game.renderer.keep(shape);
         const MaterialId made = game.renderer.keep(material);
         Snapshot snapshot;
-        snapshot.day = day();
+        snapshot.day = game.light;
         snapshot.mirror_around(MirrorBox{.from = {0, 0, 3}, .low = {-6, -6, -1}, .high = {6, 6, 6}});
         snapshot.add({.at = {}, .mesh = flat, .material = mirror});
         snapshot.add({.at = {0, 0, 6}, .turn = turn_about({0, 1, 0}, 3.14159265F), .size = {6, 6, 6}, .mesh = mesh, .material = made, .surrounds = true});
@@ -461,14 +803,26 @@ void test_in_mirrors(Card& card) {
     CHECK(numbers <= kSame);
     const std::array<float, 6> turned{0.6F, -0.5F, 0.3F, 0.4F, 0.7F, -0.2F};
     for (const Slot& slot : slots()) {
+        maps = slot.base(game);
         (maps.*slot.use) = {.picture = slot.keep(game.renderer, slot.points)};
         const Picture straight = seen(sheet(), with(maps)), wanted = seen(laid(sheet(), [&](float u, float v) { return moved_by(turned, u, v); }), with(maps));
         (maps.*slot.use).moved = turned;
         const int moved = furthest(seen(sheet(), with(maps)), wanted);
         std::println("in a mirror, {}: moved off by {}, and what is moved differs by {}", slot.name, moved, furthest(straight, wanted));
         CHECK(moved <= kSame && furthest(straight, wanted) > 2);
-        (maps.*slot.use) = {};
     }
+    game.light = day(), maps = base();
+    // Holes and sides are the same there. What is not seen there looks as if nothing surrounded the mirror.
+    const Picture nothing = seen(Shape{}, with(maps)), whole = seen(sheet(), with(maps));
+    Maps holed = maps;
+    holed.alpha = SurfaceAlpha::cut, holed.colour.picture = game.renderer.keep(of<Image>(wide({2, 1, {{{255, 255, 255, 100}, {255, 255, 255, 160}}}})));
+    const Picture half = seen(sheet(), with(holed));  // the left of the wall is on the right of whoever looks away from it, and in the mirror there too
+    CHECK(furthest(nothing, whole) > 20 && apart(half, nothing, 0.75F, 0.5F) <= 2 && apart(half, whole, 0.25F, 0.5F) <= 2);
+    Shape away = sheet();
+    std::swap(away.triangles[1], away.triangles[2]), std::swap(away.triangles[4], away.triangles[5]);
+    CHECK(furthest(seen(away, with(maps)), nothing) <= kSame);
+    maps.both_sides = true;
+    CHECK(furthest(seen(away, with(maps)), nothing) > 20);
 }
 
 }  // namespace
@@ -489,6 +843,13 @@ int main() {
     test_places(*card);
     test_edges(*card);
     test_side_by_side(*card);
+    test_shade(*card);
+    test_corner_colours(*card);
+    test_cut(*card);
+    test_mixed(*card);
+    test_sides(*card, false);
+    test_sides(*card, true);
+    test_shadows(*card);
     test_other_ways(*card);
     test_in_mirrors(*card);
 }

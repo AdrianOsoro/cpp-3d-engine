@@ -142,14 +142,18 @@ void Textures::bind(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle t
 void Textures::bind(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle textures) const { bind(pass, slot, textures, white_); }
 void Textures::bind_relief(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle reliefs) const { bind(pass, slot, reliefs, level_); }
 
+SDL_GPUTextureSamplerBinding Textures::read(const MapPictures& worn, std::size_t picture) const {
+    const Kept* const kept = kept_.find(worn.pictures[picture]);
+    return {(kept != nullptr ? kept : picture == 1 ? &level_ : &white_)->texture.get(), samplers_[worn.edges[picture]].get()};
+}
 void Textures::bind(SDL_GPURenderPass* pass, const MapPictures& worn, std::uint32_t others_at) const {
-    std::array<SDL_GPUTextureSamplerBinding, 5> read{};
-    for (std::size_t i = 0; i < read.size(); ++i) {
-        const Kept* const kept = kept_.find(worn.pictures[i]);
-        read[i] = {(kept != nullptr ? kept : i == 1 ? &level_ : &white_)->texture.get(), samplers_[worn.edges[i]].get()};
-    }
-    SDL_BindGPUFragmentSamplers(pass, 8, read.data(), 2);
-    SDL_BindGPUFragmentSamplers(pass, others_at, read.data() + 2, 3);
+    const std::array<SDL_GPUTextureSamplerBinding, 5> all{read(worn, 0), read(worn, 1), read(worn, 2), read(worn, 3), read(worn, 4)};
+    SDL_BindGPUFragmentSamplers(pass, 8, all.data(), 2);
+    SDL_BindGPUFragmentSamplers(pass, others_at, all.data() + 2, 3);
+}
+void Textures::bind_colour(SDL_GPURenderPass* pass, std::uint32_t slot, const MapPictures& worn) const {
+    const SDL_GPUTextureSamplerBinding colour = read(worn, 0);
+    SDL_BindGPUFragmentSamplers(pass, slot, &colour, 1);
 }
 
 std::uint32_t Textures::layers(TextureHandle textures) const {

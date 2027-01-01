@@ -1,6 +1,7 @@
 // Shapes of triangles on the graphics card. All things of the same shape go in one call.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -27,7 +28,13 @@ namespace engine {
 class Shapes {  // all that are kept, and the programs that draw them
 public:
     struct MappedPrograms {  // for materials that have SurfaceMaps
-        CardPipeline still, moving, clear;
+        struct Side {  // for those of which only the front is seen, and for those of which both sides are
+            CardPipeline cut, still, moving;
+        };
+        std::array<Side, 2> sides;
+        CardPipeline ahead_both;         // what has no holes and one side needs nothing of its own there
+        CardPipeline clear, clear_back;  // the second draws the sides that look away, before the first
+        const Side& of(const MapPictures& worn) const { return sides[worn.both_sides ? 1 : 0]; }
     };
     struct Programs {
         CardPipeline ahead, cut;     // everything is drawn twice: first how near it is, whole or with holes,
@@ -161,6 +168,7 @@ private:
         bool moves;  // they say who they are, and somebody wants to know
         bool surrounds;
         bool stays;
+        bool throws_shadow() const { return !no_shadow && (!clear || (maps != nullptr && maps->fades)); }
         bool bends = false;                 // then its corners are those of skins_:
         std::uint32_t corners_at = 0;       // where they begin
         std::uint32_t corners_were_at = 0;  // and where in the picture before

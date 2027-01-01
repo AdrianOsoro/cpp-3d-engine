@@ -137,7 +137,9 @@ std::uint64_t ShapesInView::content() const {
         sum = mixed(sum, shape == nullptr ? 0 : shape->changes);
         sum = mixed_bytes(mixed(mixed(sum, static_cast<std::uint32_t>(group.textures)), mixed(static_cast<std::uint32_t>(group.reliefs), group.layer)), std::as_bytes(group.things));
         sum = mixed_bytes(mixed_bytes(sum, std::as_bytes(group.who)), std::as_bytes(group.bones));
-        sum = group.maps == nullptr ? sum : mixed(mixed_bytes(sum, std::as_bytes(std::span(group.maps->pictures))), mixed_bytes(0, std::as_bytes(std::span(group.maps->edges))));
+        if (group.maps != nullptr) {  // that they have others counts in CardParts::changes, as all that their materials say
+            sum = mixed_bytes(sum, std::as_bytes(std::span(group.maps->pictures)));
+        }
         sum = group.parts.empty() ? sum : mixed_bytes(sum, std::as_bytes(group.parts));
     }
     return worn_ == &own_ ? mixed_bytes(sum, std::as_bytes(own_.all())) : sum;  // the others count in CardParts::changes
@@ -179,7 +181,7 @@ void ShapesInView::list() {
         shown.then = shown.moves ? corners_then(*shape, group.shape) : shape->corners->get();
         stiff_ += group.bones.empty() ? 0 : group.things.size();
         shown_.push_back(shown);
-        if (shown.stays && !shown.no_shadow && !shown.clear) {
+        if (shown.stays && shown.throws_shadow()) {
             staying_ = mixed(mixed(mixed(staying_, group.stays), static_cast<std::uint32_t>(group.shape)), shape->changes);
         }
         for (const PlacedShape& thing : group.things) {
@@ -363,8 +365,17 @@ std::size_t ShapesInView::draw_with(const char* name, const CardPipeline& pipeli
 void ShapesInView::draw_ahead(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
     std::size_t calls = 0;  // the numbers of the picture count what is lit
     // Those with holes last: the card can only leave out what is hidden by something whole.
-    ahead_ += draw_with("how near shapes are", all_.programs().ahead, Reads::plain, buffer, pass, calls, [](const Shown& shown) { return !shown.holed; });
-    ahead_ += draw_with("holes of shapes", all_.programs().cut, Reads::plain, buffer, pass, calls, [](const Shown& shown) { return shown.holed; });
+    const Shapes::Programs& programs = all_.programs();
+    const auto both_sides = [](const Shown& shown) { return shown.maps != nullptr && shown.maps->both_sides; };
+    ahead_ += draw_with("how near shapes are", programs.ahead, Reads::plain, buffer, pass, calls, [&](const Shown& shown) { return !shown.holed && !both_sides(shown); });
+    if (programs.mapped) {
+        ahead_ += draw_with("how near shapes with two sides are", programs.mapped->ahead_both, Reads::plain, buffer, pass, calls, [&](const Shown& shown) { return !shown.holed && both_sides(shown); });
+    }
+    ahead_ += draw_with("holes of shapes", programs.cut, Reads::plain, buffer, pass, calls, [](const Shown& shown) { return shown.holed && shown.maps == nullptr; });
+    for (std::size_t i = 0; programs.mapped && i < programs.mapped->sides.size(); ++i) {
+        const auto& side = programs.mapped->sides[i];
+        ahead_ += draw_with("holes of shapes with maps", side.cut, Reads::maps, buffer, pass, calls, [&](const Shown& shown) { return shown.holed && shown.maps != nullptr && &programs.mapped->of(*shown.maps) == &side; });
+    }
 }
 
 void ShapesInView::draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving) {
@@ -373,8 +384,10 @@ void ShapesInView::draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pas
         triangles_ += draw_with(moving ? (holed ? "moving shapes with holes" : "shapes that move") : (holed ? "shapes with holes" : "shapes"), moving ? (holed ? programs.holed_moving : programs.moving) : (holed ? programs.holed : programs.still), Reads::plain, buffer, pass, calls_,
                                 [&](const Shown& shown) { return shown.maps == nullptr && shown.moves == moving && shown.holed == holed; });
     }
-    if (programs.mapped) {
-        triangles_ += draw_with(moving ? "shapes with maps that move" : "shapes with maps", moving ? programs.mapped->moving : programs.mapped->still, Reads::maps, buffer, pass, calls_, [&](const Shown& shown) { return shown.maps != nullptr && shown.moves == moving; });
+    for (std::size_t i = 0; programs.mapped && i < programs.mapped->sides.size(); ++i) {  // holes or not: their depth is there
+        const auto& side = programs.mapped->sides[i];
+        triangles_ += draw_with(moving ? "shapes with maps that move" : "shapes with maps", moving ? side.moving : side.still, Reads::maps, buffer, pass, calls_,
+                                [&](const Shown& shown) { return shown.maps != nullptr && shown.moves == moving && &programs.mapped->of(*shown.maps) == &side; });
     }
 }
 
@@ -386,41 +399,58 @@ void ShapesInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* p
         return;
     }
     const NamedWork work(buffer, "shapes of glass");
-    std::optional<Reads> bound;
-    for (const Pane& pane : panes_) {
-        const Shown& shown = shown_[pane.shown];
-        const Reads reads = shown.maps != nullptr ? Reads::maps : Reads::plain;
-        if (bound != reads) {
-            SDL_BindGPUGraphicsPipeline(pass, (shown.maps != nullptr ? all_.programs().mapped->clear : all_.programs().clear).get());
+    const CardPipeline* bound = nullptr;
+    const auto draw_one = [&](const Pane& pane, const CardPipeline& with, Reads reads) {
+        if (std::exchange(bound, &with) != &with) {
+            SDL_BindGPUGraphicsPipeline(pass, with.get());
             bind_things(pass, reads);
-            bound = reads;
         }
-        bind(pass, shown);
-        triangles_ += draw_run(buffer, pass, reads, shown, {}, pane.thing, 1);
+        bind(pass, shown_[pane.shown]);
+        triangles_ += draw_run(buffer, pass, reads, shown_[pane.shown], {}, pane.thing, 1);
         ++calls_;
+    };
+    for (const Pane& pane : panes_) {
+        const MapPictures* const maps = shown_[pane.shown].maps;
+        if (maps == nullptr) {
+            draw_one(pane, all_.programs().clear, Reads::plain);
+            continue;
+        }
+        if (maps->both_sides) {  // right for all that is not folded: what looks away lies behind what does not
+            draw_one(pane, all_.programs().mapped->clear_back, Reads::maps);
+        }
+        draw_one(pane, all_.programs().mapped->clear, Reads::maps);
     }
 }
 
 std::size_t ShapesInView::draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift, Which which, const Wanted& reaches) const {
-    const auto throws = [&](const Shown& shown) { return !shown.clear && !shown.no_shadow && (which == Which::all || shown.stays == (which == Which::staying)); };
+    const auto throws = [&](const Shown& shown) { return shown.throws_shadow() && (which == Which::all || shown.stays == (which == Which::staying)); };
     if (shown_.empty()) {
         return 0;
     }
+    enum class How : std::uint8_t { whole, holed, mapped };
+    const auto how = [](const Shown& shown) { return shown.maps != nullptr && (shown.holed || shown.clear) ? How::mapped : shown.holed ? How::holed : How::whole; };
     std::size_t triangles = 0;
-    SDL_BindGPUGraphicsPipeline(pass, programs.shapes.get());
-    bind_things(pass, Reads::plain);
-    for (const Shown& shown : shown_) {
-        triangles += shown.holed || !throws(shown) ? 0 : draw(buffer, pass, Reads::plain, shown, shift, reaches);
-    }
-    if (std::ranges::any_of(shown_, &Shown::holed)) {
-        SDL_BindGPUGraphicsPipeline(pass, programs.shapes_holed.get());
+    const auto draw_those = [&](How those, const CardPipeline& with, Reads reads) {
+        bool bound = false;
         for (const Shown& shown : shown_) {
-            if (shown.holed && throws(shown)) {
-                all_.textures().bind(pass, 0, shown.textures);
-                triangles += draw(buffer, pass, Reads::plain, shown, shift, reaches);
+            if (how(shown) != those || !throws(shown)) {
+                continue;
             }
+            if (!std::exchange(bound, true)) {
+                SDL_BindGPUGraphicsPipeline(pass, with.get());
+                bind_things(pass, reads);
+            }
+            if (those == How::mapped) {
+                all_.textures().bind_colour(pass, 0, *shown.maps);
+            } else if (those == How::holed) {
+                all_.textures().bind(pass, 0, shown.textures);
+            }
+            triangles += draw(buffer, pass, reads, shown, shift, reaches);
         }
-    }
+    };
+    draw_those(How::whole, programs.shapes, Reads::plain);
+    draw_those(How::holed, programs.shapes_holed, Reads::plain);
+    draw_those(How::mapped, programs.shapes_mapped, Reads::maps);
     return triangles;
 }
 

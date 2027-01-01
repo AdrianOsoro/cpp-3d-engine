@@ -42,6 +42,9 @@ constexpr std::uint32_t kMappedMovesVert[] =
 constexpr std::uint32_t kMappedFrag[] =
 #include "shape_mapped.frag.inc"
     ;
+constexpr std::uint32_t kMappedCutFrag[] =
+#include "shape_mapped_cut.frag.inc"
+    ;
 constexpr std::uint32_t kMappedMovesFrag[] =
 #include "shape_mapped_moves.frag.inc"
     ;
@@ -72,17 +75,25 @@ Shapes::Programs Shapes::programs(SDL_GPUDevice* device, SDL_GPUSampleCount samp
     return made;
 }
 
-// How near they are is found by the programs of all shapes, for they put a corner at the same place to the last bit.
+// A corner lies at the same place to the last bit for all these programs and for those without maps, so how near something whole is can be found by any.
 Shapes::MappedPrograms Shapes::mapped_programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time) {
-    const ShaderReads reads{.samplers = kPicturesOfMapped, .buffers = 2, .uniforms = 2};
     const CardShader corners = make_shader(device, "shapes with maps", kMappedVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 5, .uniforms = 2});
-    const auto still = [&](const char* name, std::span<const std::uint32_t> code, Cover cover) { return make_scene_pipeline(device, name, corners, make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, reads), cover, samples, over_time); };
-    MappedPrograms made{.still = still("shapes with maps", kMappedFrag, Cover::meets), .moving = {}, .clear = still("shapes of glass with maps", kMappedGlassFrag, Cover::clear)};
-    if (over_time) {
-        const CardShader moving = make_shader(device, "shapes with maps that move", kMappedMovesVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 7, .uniforms = 2});
-        ShaderReads more = reads;
-        more.uniforms = 3;
-        made.moving = make_moving_pipeline(device, "shapes with maps that move", moving, make_shader(device, "shapes with maps that move", kMappedMovesFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, more), Cover::meets, samples);
+    const auto reads = [&](const char* name, std::span<const std::uint32_t> code, std::uint32_t uniforms) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = kPicturesOfMapped, .buffers = 2, .uniforms = uniforms}); };
+    const auto still = [&](const char* name, const CardShader& vertex, const CardShader& fragment, Cover cover) { return make_scene_pipeline(device, name, vertex, fragment, cover, samples, over_time); };
+    const CardShader lit = reads("shapes with maps", kMappedFrag, 2), holes = reads("holes of shapes with maps", kMappedCutFrag, 2), glass = reads("shapes of glass with maps", kMappedGlassFrag, 2);
+    const CardShader plain_corners = make_shader(device, "shapes", kShapeVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 2}), only_depth = make_shader(device, "how near shapes are", kOnlyDepthFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {});
+    MappedPrograms made{.sides = {},
+                        .ahead_both = still("how near shapes with two sides are", plain_corners, only_depth, Cover::cut),
+                        .clear = still("shapes of glass with maps", corners, glass, Cover::clear),
+                        .clear_back = still("the back of shapes of glass with maps", corners, glass, Cover::clear_back)};
+    for (const bool both : {false, true}) {
+        MappedPrograms::Side& side = made.sides[both ? 1 : 0];
+        side.cut = still("holes of shapes with maps", corners, holes, both ? Cover::cut : Cover::ahead);
+        side.still = still("shapes with maps", corners, lit, both ? Cover::kept : Cover::meets);
+        if (over_time) {
+            const CardShader moving = make_shader(device, "shapes with maps that move", kMappedMovesVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 7, .uniforms = 2});
+            side.moving = make_moving_pipeline(device, "shapes with maps that move", moving, reads("shapes with maps that move", kMappedMovesFrag, 3), both ? Cover::kept : Cover::meets, samples);
+        }
     }
     return made;
 }

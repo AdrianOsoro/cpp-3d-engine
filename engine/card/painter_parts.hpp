@@ -72,6 +72,7 @@ enum class Cover : std::uint8_t {
     ahead,  // as whole, but leaves only its depth
     meets,  // whole, but only where it lies at the very depth that is there already
     clear,  // tints it, and hides nothing
+    clear_back,  // as clear, but only the sides that look away
     holed,  // hides it but for its holes, and is seen from both sides
     cut,    // as holed, but leaves only its depth
     kept,   // as meets, but seen from both sides

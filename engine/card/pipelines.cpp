@@ -70,13 +70,13 @@ struct Into {
     bool only_first = false;  // the others are there, and stay as they are
 };
 
-enum class Does : std::uint8_t { hides, hides_from_both_sides, leaves_depth, leaves_depth_from_both_sides, meets_depth, meets_depth_from_both_sides, tints, outlines, fills_rest, finishes, mixes, lies_on_top, connects, connects_through };
+enum class Does : std::uint8_t { hides, hides_from_both_sides, leaves_depth, leaves_depth_from_both_sides, meets_depth, meets_depth_from_both_sides, tints, tints_from_behind, outlines, fills_rest, finishes, mixes, lies_on_top, connects, connects_through };
 
 CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, Does what, SDL_GPUSampleCount samples, SDL_GPUTextureFormat format, Into into = {}) {
     const bool connects = what == Does::connects || what == Does::connects_through;
     SDL_GPUColorTargetDescription target{};
     target.format = format;
-    if (what == Does::tints || what == Does::outlines || what == Does::lies_on_top || what == Does::mixes || connects) {
+    if (what == Does::tints || what == Does::tints_from_behind || what == Does::outlines || what == Does::lies_on_top || what == Does::mixes || connects) {
         target.blend_state.enable_blend = true;
         target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
         target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
@@ -89,7 +89,7 @@ CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader&
     info.fragment_shader = fragment.get();
     info.primitive_type = connects ? SDL_GPU_PRIMITIVETYPE_LINELIST : SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     const bool only_depth = what == Does::leaves_depth || what == Does::leaves_depth_from_both_sides, meets = what == Does::meets_depth || what == Does::meets_depth_from_both_sides;
-    info.rasterizer_state.cull_mode = what == Does::hides || what == Does::tints || what == Does::leaves_depth || what == Does::meets_depth ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
+    info.rasterizer_state.cull_mode = what == Does::hides || what == Does::tints || what == Does::leaves_depth || what == Does::meets_depth ? SDL_GPU_CULLMODE_BACK : what == Does::tints_from_behind ? SDL_GPU_CULLMODE_FRONT : SDL_GPU_CULLMODE_NONE;
     info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
     info.rasterizer_state.enable_depth_clip = true;
     if (only_depth) {
@@ -119,6 +119,7 @@ CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader&
 Does does(Cover cover) {
     switch (cover) {
         case Cover::clear: return Does::tints;
+        case Cover::clear_back: return Does::tints_from_behind;
         case Cover::holed: return Does::hides_from_both_sides;
         case Cover::ahead: return Does::leaves_depth;
         case Cover::meets: return Does::meets_depth;

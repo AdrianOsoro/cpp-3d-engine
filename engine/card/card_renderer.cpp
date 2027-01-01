@@ -109,7 +109,7 @@ struct CardRenderer::Inside {
     const CardView& drawn(ViewId view) const;
     CardView& state_for(const View& view, OfView& own);
     TextureHandle texture_of(TextureId texture, KeptTextures::Kind kind) const;
-    std::uint64_t holes_of(const Surface& surface, TextureHandle colour) const;
+    std::uint64_t holes_of(std::uint32_t number, const Pictures& pictures) const;
     void take_shared(const Snapshot& snapshot);
     void list(const Snapshot& snapshot);
     void turn_to(const Snapshot& snapshot, Place eye);
@@ -345,7 +345,7 @@ CardRenderer::Inside::Pictures CardRenderer::Inside::pictures_of(const SurfaceMa
     for (std::size_t i = 0; i < there.size(); ++i) {
         there[i] = texture_of(uses[i]->picture, kKinds[i]);
     }
-    return {.maps = worn_pictures(*material.maps, there)};
+    return {.maps = worn_pictures(material.surface, *material.maps, there)};
 }
 
 bool CardRenderer::Inside::put(std::uint32_t number, const SurfaceMaterial& material, const Pictures& pictures) {
@@ -380,9 +380,12 @@ void CardRenderer::Inside::find_pictures() {
 }
 
 // One number for the holes that let the sun through. What stays keeps its shadow until this is another one.
-std::uint64_t CardRenderer::Inside::holes_of(const Surface& surface, TextureHandle colour) const {
+std::uint64_t CardRenderer::Inside::holes_of(std::uint32_t number, const Pictures& pictures) const {
+    const TextureHandle colour = pictures.maps ? pictures.maps->pictures[0] : pictures.colour;
     const KeptTextures* const kept = parts.shapes->textures().find(colour);
-    return mixed(mixed(std::bit_cast<std::uint32_t>(surface.holes), static_cast<std::uint32_t>(colour)), kept != nullptr ? kept->changes : 0);
+    const WornSurfaces& worn = parts.shapes->worn();
+    const std::uint64_t cut = pictures.maps ? mixed_bytes(pictures.maps->edges[0], std::as_bytes(worn.all_maps().subspan(number, 1))) : std::bit_cast<std::uint32_t>(worn.all()[number].holes);
+    return mixed(mixed(cut, static_cast<std::uint32_t>(colour)), kept != nullptr ? kept->changes : 0);
 }
 
 void CardRenderer::Inside::list(const Snapshot& snapshot) {
@@ -459,7 +462,7 @@ void CardRenderer::Inside::list(const Snapshot& snapshot) {
             next_bone += own_bones.size();
         }
         if (run.needs.stays) {
-            groups.back().stays = mixed(mixed(groups.back().stays, run.stays), run.needs.holed ? holes_of(parts.shapes->worn().all()[number], pictures.colour) : 0) | 1;
+            groups.back().stays = mixed(mixed(groups.back().stays, run.stays), run.needs.holed || (pictures.maps && pictures.maps->fades) ? holes_of(number, pictures) : 0) | 1;
         }
     }
     end_group();

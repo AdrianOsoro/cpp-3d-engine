@@ -38,7 +38,7 @@ void put_corner() {
     on_image = place_on(kOnColour, thing.made.x, one, two);
     on_others = vec4(place_on(kOnNormals, thing.made.x, one, two), place_on(kOnRoughMetal, thing.made.x, one, two));
     on_more = vec4(place_on(kOnShade, thing.made.x, one, two), place_on(kOnGlow, thing.made.x, one, two));
-    more = vec4(maps.look.zw, maps.there.x, maps.glows.w);
+    more = vec4(maps.look.zw, maps.there.x, maps.glows.w + 2.0 * maps.there.w + 4.0 * maps.there.z);
     tint = own_colour();
 #else
     on_image = corner.normal.zw;

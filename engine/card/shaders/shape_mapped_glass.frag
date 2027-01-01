@@ -2,6 +2,7 @@
 // As shape_glass.frag, for materials that have SurfaceMaps.
 #extension GL_GOOGLE_include_directive : require
 #define MAPPED
+#define BOTH_SIDES
 #include "common.glsl"
 
 layout(set = 3, binding = 0) uniform Frames { Frame frame; };

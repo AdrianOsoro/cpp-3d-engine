@@ -168,7 +168,10 @@ void CardParts::read_maps() {
     }
     CardPipeline around = Surroundings::mapped_program(device);
     Shapes::MappedPrograms made = Shapes::mapped_programs(device, samples, smooths);
+    CardPipeline of_sun = make_mapped_shadow_program(device, false), of_lamps = make_mapped_shadow_program(device, true);
     surroundings->take(std::move(around));
+    shadow_programs->of_sun.shapes_mapped = std::move(of_sun);
+    shadow_programs->of_lamps.shapes_mapped = std::move(of_lamps);
     shapes->take(std::move(made));
 }
 

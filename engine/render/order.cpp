@@ -58,8 +58,8 @@ void find_needs(const Snapshot& snapshot, const SurfaceMaterials& materials, Dra
         if (material[i] != last) {
             last = material[i];
             const SurfaceMaterial* const found = materials.find(last);
-            const float holes = found != nullptr && !found->maps ? found->surface.holes : 0;  // maps have words of their own for that
-            clear = found != nullptr && found->surface.clear > 0 && holes == 0;
+            const float holes = found == nullptr ? 0 : !found->maps ? found->surface.holes : found->maps->alpha == SurfaceAlpha::cut ? found->maps->cut_at : 0;  // maps have words of their own for that
+            clear = found != nullptr && holes == 0 && (found->surface.clear > 0 || (found->maps && found->maps->alpha == SurfaceAlpha::mixed));
             holed = holes > 0;
             ENGINE_SHOULD(found != nullptr || last == MaterialId{});
         }
