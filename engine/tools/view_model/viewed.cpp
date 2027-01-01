@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -66,22 +67,39 @@ std::string known_lines(std::string_view scene, const Descriptions& kinds, std::
         return word;
     };
     bool begun = false;
+    // Of the last thing: whether a line is left that tells of some data, and where in `out` one of those was that are not.
+    bool has_data = true;
+    std::optional<std::size_t> gap;
+    const auto end_thing = [&] {
+        if (!has_data && gap) {
+            out.insert(*gap, "before");
+        }
+        has_data = false, gap.reset();
+    };
     while (!scene.empty()) {
         const std::string_view line = scene.substr(0, scene.find('\n'));
         scene.remove_prefix(std::min(line.size() + 1, scene.size()));
         std::string_view words = line;
         std::string_view kind = next(words);
-        if (kind == "without") {
+        const bool takes_away = kind == "without";
+        if (takes_away) {
             kind = next(words);
         }
         constexpr std::array<std::string_view, 4> kOfTheText{"", "scene", "thing", "end"};
         begun = begun || kind == "scene";
         // Only what could be the name of a kind: anything else is a mistake, and Scene::read() says which.
         const bool is_name = std::ranges::all_of(kind, [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; });
+        if (kind == "thing" || kind == "end") {
+            end_thing();
+        }
         if (!begun || !is_name || std::ranges::contains(kOfTheText, kind) || kinds.find(kind) != nullptr) {
+            has_data = has_data || (!takes_away && kinds.find(kind) != nullptr);
             out.append(line);
-        } else if (!std::ranges::contains(dropped, kind)) {
-            dropped.emplace_back(kind);
+        } else {
+            gap = takes_away ? gap : out.size();
+            if (!std::ranges::contains(dropped, kind)) {
+                dropped.emplace_back(kind);
+            }
         }
         out += '\n';
     }
@@ -112,12 +130,17 @@ Viewed::Viewed(Renderer& renderer, const std::filesystem::path& file, bool bare,
     set_hour(14);
     Snapshot first;
     scene_.fill(first, 1, models_);
+    if (first.size() > 0) {
+        constexpr double kExact = 1024;  // metres: so far from near_ a float still tells tenths of a millimetre apart
+        const Place at = first.places()[0];
+        near_ = {std::round(at.x / kExact) * kExact, std::round(at.y / kExact) * kExact, std::round(at.z / kExact) * kExact};
+    }
     for (std::size_t i = 0; i < first.size(); ++i) {
         const Box& own = models_.box_of(first.meshes()[i]);
         for (int corner = 0; corner < 8 && !own.empty(); ++corner) {
             const Vec3 at{(corner & 1) != 0 ? own.high.x : own.low.x, (corner & 2) != 0 ? own.high.y : own.low.y, (corner & 4) != 0 ? own.high.z : own.low.z};
             const Vec3 size = first.sizes()[i];
-            box_.add((first.places()[i] + turned(first.turns()[i], {at.x * size.x, at.y * size.y, at.z * size.z})) - Place{});
+            box_.add((first.places()[i] + turned(first.turns()[i], {at.x * size.x, at.y * size.y, at.z * size.z})) - near_);
         }
     }
     if (box_.empty()) {
@@ -152,7 +175,7 @@ void Viewed::fill(Snapshot& into) {
     models_.forget_unused();
     if (ground_ != MeshId{}) {
         constexpr double kBelow = 0.002;  // or a floor that the scene has of its own would flicker through it
-        const Place middle{std::round((box_.low.x + box_.high.x) / 2), box_.low.y - kBelow, std::round((box_.low.z + box_.high.z) / 2)};  // so that its lines lie at whole metres
+        const Place middle{near_.x + std::round((box_.low.x + box_.high.x) / 2), near_.y + (box_.low.y - kBelow), near_.z + std::round((box_.low.z + box_.high.z) / 2)};  // so that its lines lie at whole metres
         into.add({.at = middle, .mesh = ground_, .material = stone_, .surrounds = true, .stays = 1});
     }
 }
@@ -164,7 +187,7 @@ double Viewed::fitting() const {
 
 Camera Viewed::camera(const From& from, int width, int height) const {
     const Vec3 half = (box_.low + box_.high) * 0.5F;
-    const Place middle = Place{} + half;
+    const Place middle = near_ + half;
     const double yaw = from.yaw * kRadians, pitch = std::clamp(from.pitch, -kSteepest, kSteepest) * kRadians;
     double away = from.distance;
     if (!(away > 0)) {  // a picture that is wider than high shows less from top to bottom, and the other way round all is as wide as the picture
