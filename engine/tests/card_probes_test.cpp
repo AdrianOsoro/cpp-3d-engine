@@ -118,8 +118,19 @@ void test_cells_do_not_darken_twice(Card& card) {
 }
 
 // Each probe another light: every point of the ball gets what light_on() says.
-void test_as_reckoned(Card& card) {
+// `along`: so far beside the ball the fine grid lies, and then the coarse one round it says more and more.
+void test_as_reckoned(Card& card, double along) {
     Stage stage(card);
+    ProbeBox box = kBox;
+    box.low.x += along;
+    const ProbeBox wide{.low = {-19, -4, -23}, .counts = {6, 3, 5}, .apart = 8};
+    std::vector<Probe> round(6 * 3 * 5);
+    for (std::size_t i = 0; i < round.size(); ++i) {
+        for (std::size_t side = 0; side < 6; ++side) {
+            round[i].light[side] = Vec3{static_cast<float>(i % 3), static_cast<float>(i % 5), static_cast<float>(i % 7)} * 0.08F + Vec3{0.05F, 0.03F, 0.04F};
+        }
+        round[i].counts = i % 11 == 0 ? 0.0F : 1.0F;
+    }
     std::vector<Probe> probes = all_with({});
     for (std::size_t i = 0; i < probes.size(); ++i) {
         for (std::size_t side = 0; side < 6; ++side) {
@@ -127,7 +138,9 @@ void test_as_reckoned(Card& card) {
         }
         probes[i].counts = i % 7 == 0 ? 0.0F : 1.0F;
     }
-    stage.painter.throw_light({kBox, probes});
+    const LightProbes all{.box = box, .probes = probes, .wide = wide, .wide_probes = round};
+    stage.painter.throw_light(all);
+    std::println("the grid lies {} m aside", along);
     const Picture shown = stage.take({});
     const Daylight day = only({});
     double worst = 0;
@@ -138,7 +151,7 @@ void test_as_reckoned(Card& card) {
         const Vec3 way = unit(forward + Vec3{right, 0, 0} + up * high);
         const float half = dot(from, way), far = -half - std::sqrt(half * half - dot(from, from) + 1);
         const Vec3 normal = from + way * far;
-        const Vec3 light = light_on({kBox, probes}, day, Place{0, 2, 0} + normal, normal);
+        const Vec3 light = light_on(all, day, Place{0, 2, 0} + normal, normal);
         const auto is = at(shown, x, y);
         // How bright a picture shows a light is told by red; the other two have to stand to it as they should.
         const auto linear = [](int value) { return std::pow(static_cast<double>(value) / 255, 2.2); };
@@ -161,6 +174,8 @@ int main() {
     keep_driver_loaded();
     test_the_same_everywhere(*card);
     test_cells_do_not_darken_twice(*card);
-    test_as_reckoned(*card);
+    for (const double along : {0.0, 4.5, 30.0}) {  // within the fine grid, between both, and only in the coarse one
+        test_as_reckoned(*card, along);
+    }
     std::println("ok");
 }

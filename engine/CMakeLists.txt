@@ -24,7 +24,7 @@ target_compile_definitions(engine_core PUBLIC ENGINE_PROFILER=$<BOOL:${ENGINE_PR
 
 # What a picture shows, for games of any kind and for whoever draws it, and what of view/ knows no cells: shapes, pictures on them, cameras, light. A library of its
 # own, so that the linker sees too that it needs nothing of cells. A new file in view/ goes here, unless it is named as one of those that are about cells.
-set(view_of_cells figures land_borders land_changes land_light level_cells levels lit_cells loaded_land surface_of_cells world_loader.*)
+set(view_of_cells cells_in_light figures land_borders land_changes land_light level_cells levels lit_cells loaded_land surface_of_cells world_loader.*)
 file(GLOB view_sources CONFIGURE_DEPENDS view/*.cpp)
 list(JOIN view_of_cells "|" view_of_cells)
 set(view_cell_sources ${view_sources})

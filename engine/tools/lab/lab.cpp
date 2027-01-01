@@ -243,21 +243,46 @@ Lab::Light Lab::usual_light() {
 void Lab::light_as_usual() {
     light_ = usual_light();
     const std::optional<Daylight> own = scene_->daylight();
-    BouncedLight* const thrown = scene_->thrown_light();
-    if (own || light_changed_ || thrown != nullptr) {
-        use_light(own ? *own : daylight_at(kSun));
+    beside_ = std::make_unique<LightBeside>(host_.errands());  // another scene, another box
+    if (own || light_changed_ || scene_->thrown_light() != nullptr) {
+        use_light(own ? *own : daylight_at(kSun), true);
+    } else {
+        day_ = daylight_at(kSun), ++day_number_;
     }
-    if (thrown == nullptr) {
+    if (scene_->thrown_light() == nullptr) {
         host_.painter().throw_light({});
     }
     light_changed_ = own.has_value();
 }
 
-void Lab::use_light(const Daylight& day) {
+void Lab::use_light(const Daylight& day, bool waits) {
     host_.painter().use_daylight(day);
-    if (BouncedLight* const thrown = scene_->thrown_light()) {
+    day_ = day, ++day_number_;
+    BouncedLight* const thrown = scene_->thrown_light();
+    throws_ = thrown != nullptr;
+    if (thrown != nullptr && waits) {
         host_.painter().throw_light(thrown->under(day, host_.jobs()));
+        lit_ = thrown->revision();
+        beside_->is_known(*thrown, day_number_);
     }
+}
+
+// A test waits, or its pictures would depend on how fast the computer is. Someone who looks on sees the old light a moment longer.
+void Lab::follow_light() {
+    BouncedLight* const thrown = scene_->thrown_light();
+    if (thrown == nullptr) {
+        if (throws_) {
+            host_.painter().throw_light({});
+        }
+    } else if (!options_.is_test()) {
+        if (beside_->update(*thrown, day_, day_number_)) {
+            host_.painter().throw_light(beside_->last());
+        }
+    } else if (!throws_ || lit_ != thrown->revision()) {
+        host_.painter().throw_light(thrown->under(day_, host_.jobs()));
+        lit_ = thrown->revision();
+    }
+    throws_ = thrown != nullptr;
 }
 
 void Lab::show_knobs() {
@@ -281,7 +306,7 @@ void Lab::show_knobs() {
             Daylight day = daylight_at(unit({flat * std::sin(light_.round * kRadians), std::sin(light_.height * kRadians), flat * std::cos(light_.round * kRadians)}));
             day.sun_light = day.sun_light * light_.sun;
             day.exposure *= light_.eye;
-            use_light(day);
+            use_light(day, options_.is_test());
             light_changed_ = true;
         }
         knobs.heading("Sound");
@@ -325,6 +350,7 @@ void Lab::draw(Picture& picture, double share) {
     host_.mixer().listen({.at = flight_.eye, .right = picture.camera.right, .ahead = picture.camera.forward, .velocity = {}});
     picture.casters.items.clear();  // a scene is so small that all of it can be listed anew for each picture
     scene_->draw(picture, share);
+    follow_light();
     if (options_.is_test() ? options_.words : shows_words_) {
         write(picture.flat, picture.width, picture.height);
     }

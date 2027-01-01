@@ -19,17 +19,17 @@ public:
     void send(SDL_GPUCommandBuffer* buffer);
     void handed_in() { to_send_.clear(); }
     void bind(SDL_GPURenderPass* pass, std::uint32_t slot) const;
-    std::array<std::array<float, 4>, 2> frame(Place eye) const;  // probes_low and probes_size
+    std::array<std::array<float, 4>, 4> frame(Place eye) const;  // probes_low, probes_size, wide_low and wide_size
 
 private:
     static constexpr Uint32 kSides = 6;
-    void make_picture(Uint32 wide, Uint32 high, Uint32 layers);
+    void make_picture(const std::array<Uint32, 3>& size);
 
     SDL_GPUDevice* device_;
     CardSampler mixing_;
     CardTexture picture_;
     CardTransfer way_;
-    ProbeBox box_{};  // its counts are 0 while there is no such light
+    ProbeBox box_{}, wide_{};  // their counts are 0 while there is no such light
     std::array<Uint32, 3> size_{};
     using Half = _Float16;  // as std::float16_t, which clang does not have
     std::vector<Half> to_send_;  // four for each point

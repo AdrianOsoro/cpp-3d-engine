@@ -186,15 +186,50 @@ void test_street(Jobs& jobs) {
     CHECK(at_wall > away * 1.1F && away > open);
     // Towards the ground in the sun it is brighter than Daylight's own guess, and within the wall no probe counts.
     CHECK(std::ranges::count_if(probes.probes, [](const Probe& one) { return one.counts == 0; }) > 5);
-    const Vec3 beyond = light_on(probes, day, {100, 0, 0}, {0, 1, 0});
+    const Vec3 beyond = light_on(probes, day, {300, 0, 0}, {0, 1, 0});
     CHECK(beyond == sky_light_on(day, {0, 1, 0}));
+    const std::vector<Probe> first(probes.wide_probes.begin(), probes.wide_probes.end());
     const LightProbes again = light.under(day, jobs);
     Jobs alone(1);
     BouncedLight same({.low = {-9, 0.5, -3}, .counts = {10, 4, 10}, .apart = 2});
     same.add(box({-40, -1, -40}, {40, 0, 40}), {}, {0.4F, 0.4F, 0.4F});
     same.add(box({-10, 0, 1}, {10, 6, 3}), {}, {0.6F, 0.05F, 0.05F});
     const LightProbes by_one = same.under(day, alone);
-    CHECK(std::ranges::equal(again.probes, by_one.probes, [](const Probe& a, const Probe& b) { return a.light == b.light && a.counts == b.counts; }));
+    const auto same_light = [](const Probe& a, const Probe& b) { return a.light == b.light && a.counts == b.counts; };
+    CHECK(std::ranges::equal(again.probes, by_one.probes, same_light) && std::ranges::equal(again.wide_probes, by_one.wide_probes, same_light) && std::ranges::equal(first, again.wide_probes, same_light));
+}
+
+// One walks along a street that goes on beyond the grid of probes, and out of it: the light follows what stands there, and no line on the ground shows where a grid
+// ends. What it should be is known from a grid that is long enough for all of it.
+void test_edge(Jobs& jobs) {
+    const auto build = [](BouncedLight& light) {
+        light.add(box({-400, -1, -400}, {400, 0, 400}), {}, {0.3F, 0.3F, 0.3F});
+        for (int i = -12; i <= 12; ++i) {
+            const auto x = static_cast<float>(i) * 12;
+            light.add(box({x - 5, 0, 6}, {x + 5, 7, 14}), {}, {0.5F, 0.35F, 0.25F});
+            light.add(box({x - 5, 0, -14}, {x + 5, 7, -6}), {}, {0.3F, 0.35F, 0.5F});
+        }
+    };
+    BouncedLight light({.low = {-20, 0.5, -11}, .counts = {21, 5, 12}, .apart = 2}), everywhere({.low = {-20, 0.5, -11}, .counts = {81, 5, 12}, .apart = 2});
+    build(light), build(everywhere);
+    const Daylight& day = afternoon();
+    const LightProbes is = light.under(day, jobs), should = everywhere.under(day, jobs);
+    double worst = 0, off = 0;
+    for (const auto& [normal, high] : {std::pair{Vec3{0, 1, 0}, 0.0}, {Vec3{0, -1, 0}, 1.0}, {Vec3{1, 0, 0}, 1.5}, {Vec3{-1, 0, 0}, 1.5}, {Vec3{0, 0, 1}, 1.5}, {Vec3{0, 0, -1}, 1.5}}) {
+        const auto seen = [&](const LightProbes& all, double x) { return static_cast<double>(light_on(all, day, {x, high, 0}, normal).y); };
+        double worst_here = 0, where = 0;
+        for (double x = 0; x < 90; x += 0.5) {
+            const auto change = [&](const LightProbes& all) { return std::abs(seen(all, x + 1) / seen(all, x) - 1); };  // from one metre to the next
+            if (const double more = change(is) - change(should); more > worst_here) {
+                worst_here = more, where = x;
+            }
+            off = std::max(off, std::abs(seen(is, x) / seen(should, x) - 1));
+        }
+        std::println("  a face to {} {} {}: at most {:.2f} % a metre, {} m along", normal.x, normal.y, normal.z, worst_here * 100, where);
+        worst = std::max(worst, worst_here);
+    }
+    std::println("over the edge of the probes: the light changes by at most {:.2f} % a metre more than it should, and is never more than {:.1f} % off", worst * 100, off * 100);
+    CHECK(worst < 0.02);
 }
 
 void test_wrong() {
@@ -213,6 +248,7 @@ int main() {
     test_lamp_behind_wall(jobs);
     test_open(jobs);
     test_street(jobs);
+    test_edge(jobs);
     test_wrong();
     std::println("ok");
 }

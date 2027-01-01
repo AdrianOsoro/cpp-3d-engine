@@ -1,6 +1,8 @@
 // The light that surfaces throw on each other, for any geometry: sun on the ground lights the door of a car from below, a red wall tints the pavement
 // before it, and under a roof it is dark. For a box in the world a grid of points, called probes, each knows how much light arrives there from every
-// side. What is drawn takes the mean of the eight probes round it.
+// side. What is drawn takes the mean of the eight probes round it. Round that grid lies a second one, four times as coarse, so that what one sees further off
+// does not fall back to the light of the open sky at a line on the ground: what the last probes of the fine one say goes over slowly into what the coarse one
+// says, and that into the sky.
 //
 // It is worked out on the processor, once for a scene and again whenever the sun has moved: rays from each probe say what it sees, what is seen is lit by
 // the sun, the lamps, the sky and the probes near it, and so light goes from wall to wall. After Majercik, Guertin, Nowrouzezahrai and McGuire, "Dynamic Diffuse
@@ -22,6 +24,7 @@
 #include "engine/base/rotation.hpp"
 #include "engine/view/daylight.hpp"
 #include "engine/view/lamps.hpp"
+#include "engine/view/model.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/triangle_tree.hpp"
 
@@ -42,6 +45,9 @@ struct Probe {
 struct LightProbes {
     ProbeBox box;
     std::span<const Probe> probes;  // none: there is no such light, only the sky
+    ProbeBox wide{};
+    std::span<const Probe> wide_probes{};  // of the coarse grid. None: beyond the box there is the sky at once
+    std::size_t count() const { return probes.size() + wide_probes.size(); }
 };
 
 // The light from around on a dull face at a point: as shaders/probes.glsl.
@@ -49,45 +55,59 @@ Vec3 light_on(const LightProbes& all, const Daylight& day, Place point, Vec3 nor
 
 class BouncedLight {
 public:
-    // Throws std::invalid_argument if the box has fewer than two probes one way, more than 2^20 of them, or no size.
+    // `box`: of the fine grid. Throws std::invalid_argument if it has fewer than two probes one way, more than 2^20 of them, or no size.
     explicit BouncedLight(const ProbeBox& box);
 
     // Something that stands still. `colour`: how much of the light it throws back, on average over its picture; `shines`: as Surface::shines. What only shows
     // where a lamp is should not shine here as well, or its light comes twice.
     void add(const Shape& shape, const Transform& at, Vec3 colour, Vec3 shines = {});
+    void add_lit(const Shape& shape, const Transform& at, Vec3 light);  // something that only shines, with so much, whatever Daylight::glowing says
+    // A model of boxes at rest. Its glass is left out.
+    void add(const BoxModel& model, const Transform& at, std::size_t variant = 0);
+    void clear();  // nothing stands there any more, and there are no lamps
     // All the lamps there are, instead of those of before. What they light throws their light on; what stands before one keeps it away, whether that lamp has
     // shadows on the card or not.
     void use_lamps(std::span<const Lamp> lamps);
+    // From now on the same stands here as there, with the same lamps. Of something that has not changed since the last time nothing is worked out anew. Both have
+    // the same box, and it is always the same other one.
+    void stand_as(const BouncedLight& other);
     // The light of that day. The first time it takes longest, for then each probe looks round: 3,000 probes in a street about a tenth of a second.
     LightProbes under(const Daylight& day, Jobs& jobs);
-    LightProbes last() const { return {box_, probes_}; }
+    LightProbes last() const;
+    const ProbeBox& box() const { return box_; }
     std::size_t triangles() const { return colours_.size(); }
+    // Another number after everything that changes what stands there or what lights it.
+    std::uint64_t revision() const { return revision_; }
 
 private:
     static constexpr std::size_t kRays = 256;  // from each probe
     static constexpr int kMostTimes = 64;      // light goes on from wall to wall until hardly any is left, but no more often than this
     struct Colours {
         Vec3 throws_back, shines, normal;
+        bool by_day = true;  // what it shines with is counted in Daylight::glowing
     };
+    void add_as(const Shape& shape, const Transform& at, const Colours& colours);
     void look_round(Jobs& jobs);
     void light_lamps(Jobs& jobs);
     Vec3 from_lamps(Vec3 at, Vec3 normal) const;
     void shine_on(const Daylight& day, Jobs& jobs);
     void gather(const Daylight& day, Jobs& jobs);
     bool still_changes() const;
+    std::size_t fine() const;  // so many of the probes are in the fine grid; the others follow
     std::size_t count() const;
     Vec3 probe_at(std::size_t number) const;  // from the box's low corner
 
-    ProbeBox box_;
+    ProbeBox box_, wide_;
     std::vector<Vec3> corners_;    // three for each triangle, from the box's low corner
     std::vector<Colours> colours_;
+    std::uint64_t revision_ = 0, standing_ = 0;  // the second: of what stands there, without the lamps
     TriangleTree tree_;
     std::array<Vec3, kRays> rays_{};
     std::vector<TriangleTree::Hit> seen_;  // kRays for each probe
     std::vector<Lamp> lamps_;
     std::vector<Vec3> lamplight_;          // what the lamps give to what each ray meets, and it throws back; empty: not known yet
     std::vector<Vec3> sent_;               // the light that comes along each ray without the probes' own
-    std::vector<Probe> probes_, before_;
+    std::vector<Probe> probes_, before_;   // first those of the fine grid
 };
 
 }  // namespace engine

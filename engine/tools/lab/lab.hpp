@@ -14,6 +14,7 @@
 #include "engine/platform/action_table.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/view/flight.hpp"
+#include "engine/view/light_beside.hpp"
 
 namespace lab {
 
@@ -102,9 +103,14 @@ private:
     bool shows_live_ = false;
     static Light usual_light();
     void light_as_usual();
-    void use_light(const engine::Daylight& day);  // for this scene
+    void use_light(const engine::Daylight& day, bool waits);  // for this scene. `waits`: until the thrown light is worked out as well
+    void follow_light();  // when something in the scene stands elsewhere now or a lamp goes on, or the sun has moved
     bool light_changed_ = false;
     Light light_ = usual_light();
+    engine::Daylight day_;
+    std::uint64_t day_number_ = 0, lit_ = 0;  // another one for each day; and the revision of the thrown light that is shown
+    bool throws_ = false;
+    std::unique_ptr<engine::LightBeside> beside_;
     bool takes_part_ = false;  // sits in what the scene lets one drive
     int steps_ = 0, steps_wanted_ = 0;
     std::size_t pace_ = kUsualPace;

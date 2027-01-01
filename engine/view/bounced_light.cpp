@@ -23,15 +23,21 @@ Vec3 on_side(const std::array<Vec3, 6>& light, Vec3 n) {  // as sky_light_on()
 
 struct Found {
     Vec3 light;
-    float known = 0;  // how much of it counts; for the rest there is the sky
+    float known = 0;  // how much of it counts; for the rest there is what lies round that grid
 };
 
-// `at`: from the box's low corner, in metres.
-Found look_up(const ProbeBox& box, std::span<const Probe> probes, Vec3 at, Vec3 normal) {
+std::size_t size_of(const ProbeBox& box) { return static_cast<std::size_t>(box.counts.x) * static_cast<std::size_t>(box.counts.y) * static_cast<std::size_t>(box.counts.z); }
+
+// `at`: from the box's low corner, in metres. `slowly`: there is something round this grid, and not only the sky.
+Found look_up(const ProbeBox& box, std::span<const Probe> probes, bool slowly, Vec3 at, Vec3 normal) {
     const Vec3 in = (at + normal * (kAside * box.apart)) * (1 / box.apart);
     const Vec3 last{static_cast<float>(box.counts.x - 1), static_cast<float>(box.counts.y - 1), static_cast<float>(box.counts.z - 1)};
     const auto beyond = [](float x, float end) { return std::max(-x, x - end); };
-    const float inside = std::clamp(1.5F - std::max({beyond(in.x, last.x), beyond(in.y, last.y), beyond(in.z, last.z)}), 0.0F, 1.0F);
+    // What the last probes say holds on beyond them, less and less: upwards and downwards for one step, to the sides, where one walks, for more than half as far as
+    // the grid is wide. So it is exact up to the last probe, and a walk over it never sees a line.
+    constexpr float kHoldsOn = 0.6F, kMostSteps = 16;
+    const auto holds = [&](float x, float end) { const float steps = slowly ? std::clamp(end * kHoldsOn, 1.0F, kMostSteps) : 1; return (0.5F + steps - beyond(x, end)) / steps; };
+    const float inside = std::clamp(std::min({1.5F - beyond(in.y, last.y), holds(in.x, last.x), holds(in.z, last.z)}), 0.0F, 1.0F);
     if (inside == 0) {
         return {};
     }
@@ -55,17 +61,35 @@ Found look_up(const ProbeBox& box, std::span<const Probe> probes, Vec3 at, Vec3 
     return {found.light * (1 / all), inside};
 }
 
-Vec3 with_sky(const Found& found, const Daylight& day, Vec3 normal) {
-    return found.known == 1 ? found.light : found.light * found.known + sky_light_on(day, normal) * (1 - found.known);
+Vec3 over(const Found& found, Vec3 round) { return found.known == 1 ? found.light : found.light * found.known + round * (1 - found.known); }
+
+// `at`: from the low corner of the fine grid.
+Vec3 light_at(const LightProbes& all, const Daylight& day, Vec3 at, Vec3 normal) {
+    const Found fine = all.probes.empty() ? Found{} : look_up(all.box, all.probes, !all.wide_probes.empty(), at, normal);
+    if (fine.known == 1) {
+        return fine.light;
+    }
+    const Found wide = all.wide_probes.empty() ? Found{} : look_up(all.wide, all.wide_probes, true, at - (all.wide.low - all.box.low), normal);
+    return over(fine, over(wide, sky_light_on(day, normal)));
+}
+
+// Four times as coarse, round the first one: three of its own steps further on each side, and one up and down.
+ProbeBox round_it(const ProbeBox& box) {
+    constexpr int kCoarser = 4, kFurther = 3;
+    const auto many = [](int count, int further) { return (count + kCoarser - 2) / kCoarser + 1 + 2 * further; };
+    ProbeBox wide{.low = {}, .counts = {many(box.counts.x, kFurther), many(box.counts.y, 1), many(box.counts.z, kFurther)}, .apart = box.apart * kCoarser};
+    const auto begins = [&](double low, int fine, int coarse) { return low + 0.5 * (static_cast<double>(fine - 1) * static_cast<double>(box.apart) - static_cast<double>(coarse - 1) * static_cast<double>(wide.apart)); };
+    wide.low = {begins(box.low.x, box.counts.x, wide.counts.x), begins(box.low.y, box.counts.y, wide.counts.y), begins(box.low.z, box.counts.z, wide.counts.z)};
+    return wide;
 }
 
 }  // namespace
 
 Vec3 light_on(const LightProbes& all, const Daylight& day, Place point, Vec3 normal) {
-    return with_sky(all.probes.empty() ? Found{} : look_up(all.box, all.probes, point - all.box.low, normal), day, normal);
+    return light_at(all, day, point - all.box.low, normal);
 }
 
-BouncedLight::BouncedLight(const ProbeBox& box) : box_(box) {
+BouncedLight::BouncedLight(const ProbeBox& box) : box_(box), wide_(round_it(box)) {
     const Int3 n = box.counts;
     if (n.x < 2 || n.y < 2 || n.z < 2 || std::int64_t{n.x} * n.y > (1 << 20) || std::int64_t{n.x} * n.y * n.z > (1 << 20) || !(box.apart > 0) || !std::isfinite(box.apart)) {
         throw std::invalid_argument("a box of probes needs two or more each way, not more than a million, and a distance between them");
@@ -77,7 +101,41 @@ BouncedLight::BouncedLight(const ProbeBox& box) : box_(box) {
     }
 }
 
-void BouncedLight::add(const Shape& shape, const Transform& at, Vec3 colour, Vec3 shines) {
+void BouncedLight::add(const Shape& shape, const Transform& at, Vec3 colour, Vec3 shines) { add_as(shape, at, {.throws_back = colour, .shines = shines, .normal = {}}); }
+void BouncedLight::add_lit(const Shape& shape, const Transform& at, Vec3 light) { add_as(shape, at, {.throws_back = {}, .shines = light, .normal = {}, .by_day = false}); }
+
+void BouncedLight::add(const BoxModel& model, const Transform& at, std::size_t variant) {
+    must_fit(model);
+    std::vector<Placement> parts(model.parts.size());
+    place_parts(model, {}, {}, {}, parts);
+    for (const ModelBox& box : model.boxes) {
+        for (std::size_t side = 0; side < 6; ++side) {
+            const Material& material = model.palette[variant % model.variants * model.colours + box.colour[side]];
+            if (material.opacity < 1) {
+                continue;
+            }
+            const std::size_t axis = side / 2;
+            const bool high = side % 2 == 0;
+            const std::array<std::array<float, 3>, 2> ends{{{box.low.x, box.low.y, box.low.z}, {box.high.x, box.high.y, box.high.z}}};
+            Shape face;
+            for (const auto& [u, v] : {std::pair{0U, 0U}, {1U, 0U}, {1U, 1U}, {0U, 1U}}) {  // anticlockwise, seen from outside
+                std::array<float, 3> corner{};
+                corner[axis] = ends[high ? 1 : 0][axis], corner[(axis + 1) % 3] = ends[high ? u : v][(axis + 1) % 3], corner[(axis + 2) % 3] = ends[high ? v : u][(axis + 2) % 3];
+                face.corners.push_back({.at = parts[box.part].put({corner[0], corner[1], corner[2]})});
+            }
+            face.triangles = {0, 1, 2, 0, 2, 3};
+            const Vec3 colour{material.red, material.green, material.blue};
+            add(face, at, material.glows ? Vec3{} : colour, material.glows ? colour : Vec3{});
+        }
+    }
+}
+
+void BouncedLight::clear() {
+    corners_.clear(), colours_.clear(), lamps_.clear(), seen_.clear();
+    ++revision_, ++standing_;
+}
+
+void BouncedLight::add_as(const Shape& shape, const Transform& at, const Colours& colours) {
     must_fit(shape);
     const Vec3 moved = at.at - box_.low;
     for (std::size_t i = 0; i + 2 < shape.triangles.size(); i += 3) {
@@ -88,22 +146,48 @@ void BouncedLight::add(const Shape& shape, const Transform& at, Vec3 colour, Vec
         const Vec3 across = cross(corner[1] - corner[0], corner[2] - corner[0]);
         if (const float twice = length(across); twice > 0) {
             corners_.insert(corners_.end(), corner.begin(), corner.end());
-            colours_.push_back({.throws_back = colour, .shines = shines, .normal = across * (1 / twice)});
+            colours_.push_back(colours);
+            colours_.back().normal = across * (1 / twice);
         }
     }
     seen_.clear();  // all have to look round again
+    ++revision_, ++standing_;
 }
 
 void BouncedLight::use_lamps(std::span<const Lamp> lamps) {
     lamps_.assign(lamps.begin(), lamps.end());
     lamplight_.clear();
+    ++revision_;
 }
 
-std::size_t BouncedLight::count() const { return static_cast<std::size_t>(box_.counts.x) * static_cast<std::size_t>(box_.counts.y) * static_cast<std::size_t>(box_.counts.z); }
+void BouncedLight::stand_as(const BouncedLight& other) {
+    if (standing_ != other.standing_) {
+        corners_ = other.corners_, colours_ = other.colours_, standing_ = other.standing_;
+        seen_.clear();
+    }
+    if (revision_ != other.revision_) {
+        use_lamps(other.lamps_);
+        revision_ = other.revision_;
+    }
+}
+
+LightProbes BouncedLight::last() const {
+    if (probes_.empty()) {
+        return {.box = box_, .probes = {}};
+    }
+    const std::span all(probes_);
+    return {.box = box_, .probes = all.first(fine()), .wide = wide_, .wide_probes = all.subspan(fine())};
+}
+
+std::size_t BouncedLight::fine() const { return size_of(box_); }
+std::size_t BouncedLight::count() const { return size_of(box_) + size_of(wide_); }
 
 Vec3 BouncedLight::probe_at(std::size_t number) const {
-    const auto x = static_cast<std::size_t>(box_.counts.x), z = static_cast<std::size_t>(box_.counts.z), up = number / (x * z), row = number / x % z;
-    return Vec3{static_cast<float>(number % x), static_cast<float>(up), static_cast<float>(row)} * box_.apart;
+    const bool coarse = number >= fine();
+    const ProbeBox& box = coarse ? wide_ : box_;
+    number -= coarse ? fine() : 0;
+    const auto x = static_cast<std::size_t>(box.counts.x), z = static_cast<std::size_t>(box.counts.z), up = number / (x * z), row = number / x % z;
+    return (box.low - box_.low) + Vec3{static_cast<float>(number % x), static_cast<float>(up), static_cast<float>(row)} * box.apart;
 }
 
 LightProbes BouncedLight::under(const Daylight& day, Jobs& jobs) {
@@ -201,7 +285,7 @@ void BouncedLight::shine_on(const Daylight& day, Jobs& jobs) {
                 continue;
             }
             const Colours& it = colours_[hit.which];
-            light = it.shines * day.glowing + lamplight_[number * kRays + i];
+            light = it.shines * (it.by_day ? day.glowing : 1) + lamplight_[number * kRays + i];
             const float leans = dot(it.normal, day.to_sun);
             if (leans > 0 && dot(it.normal, rays_[i]) < 0 && !tree_.any(from + rays_[i] * hit.far + it.normal * kOff, day.to_sun, kFar)) {
                 light = light + times(it.throws_back, day.sun_light) * leans;
@@ -213,6 +297,8 @@ void BouncedLight::shine_on(const Daylight& day, Jobs& jobs) {
 // One more way from wall to wall: what is met also throws back what the probes round it got the time before.
 void BouncedLight::gather(const Daylight& day, Jobs& jobs) {
     before_.swap(probes_);
+    const std::span old(before_);
+    const LightProbes around{.box = box_, .probes = old.first(fine()), .wide = wide_, .wide_probes = old.subspan(fine())};
     jobs.for_each(count(), [&](std::size_t number) {
         Probe& probe = probes_[number];
         probe = {.light = {}, .counts = before_[number].counts};
@@ -228,7 +314,7 @@ void BouncedLight::gather(const Daylight& day, Jobs& jobs) {
             if (hit.which != TriangleTree::kNone) {
                 const Colours& it = colours_[hit.which];
                 if (dot(it.normal, way) < 0) {
-                    light = light + times(it.throws_back, with_sky(look_up(box_, before_, from + way * hit.far, it.normal), day, it.normal));
+                    light = light + times(it.throws_back, light_at(around, day, from + way * hit.far, it.normal));
                 }
             }
             for (const auto& [side, leans] : {std::pair{way.x >= 0 ? 0U : 1U, std::abs(way.x)}, {way.y >= 0 ? 2U : 3U, std::abs(way.y)}, {way.z >= 0 ? 4U : 5U, std::abs(way.z)}}) {
