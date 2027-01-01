@@ -29,6 +29,18 @@ Prefabs::Prefabs(const Descriptions& kinds, std::string_view text) : kinds_(&kin
     all_ = Reader(kinds).read(text);
 }
 
+const Prefabs::Part* Prefabs::part(const MadeFrom& from) const { return from.prefab < all_.size() && from.part < all_[from.prefab].parts.size() ? &all_[from.prefab].parts[from.part] : nullptr; }
+
+std::optional<MadeFrom> Prefabs::find(std::string_view prefab, std::string_view part) const {
+    const std::uint32_t number = number_of(all_, prefab);
+    if (number == kNone) {
+        return std::nullopt;
+    }
+    const std::vector<Part>& parts = all_[number].parts;
+    const auto found = std::ranges::find(parts, part, &Part::name);
+    return found == parts.end() ? std::nullopt : std::optional(MadeFrom{number, static_cast<std::uint32_t>(found - parts.begin()), {}});
+}
+
 std::uint32_t Prefabs::number_of(const std::vector<Prefab>& all, std::string_view name) {
     const auto found = std::ranges::find(all, name, &Prefab::name);
     return found == all.end() ? kNone : static_cast<std::uint32_t>(found - all.begin());
@@ -43,7 +55,7 @@ std::vector<std::string_view> Prefabs::names() const {
     return out;
 }
 
-Thing Prefabs::make(Things& things, std::string_view name, const Pose& at, std::string_view changes) const {
+Thing Prefabs::make(Things& things, std::string_view name, const Pose& at, std::string_view changes, std::vector<Thing>* all) const {
     const std::uint32_t number = number_of(all_, name);
     if (number == kNone) {
         throw std::invalid_argument(std::format("there is no prefab called \"{}\"", name));
@@ -84,10 +96,10 @@ Thing Prefabs::make(Things& things, std::string_view name, const Pose& at, std::
         moved = false;
         for (const Thing thing : made) {
             if (const Hangs* const hangs = things.get<const Hangs>(thing)) {
-                const Pose* const on = things.get<const Pose>(hangs->on);
                 Pose* const pose = things.get<Pose>(thing);
+                const Pose* const on = things.get<const Pose>(hangs->on);
                 if (on != nullptr && pose != nullptr) {
-                    const Pose there = *on * hangs->where;
+                    const Pose there = carried_pose(*on, hangs->where, carried_size(things, hangs->on));
                     moved = moved || there.at != pose->at || there.turn != pose->turn;
                     *pose = there;
                 }
@@ -101,7 +113,11 @@ Thing Prefabs::make(Things& things, std::string_view name, const Pose& at, std::
             before->pose = *pose;
         }
     }
-    return made[0];
+    const Thing root = made[0];
+    if (all != nullptr) {
+        *all = std::move(made);
+    }
+    return root;
 }
 
 std::vector<Thing> Prefabs::parts(Things& things, Thing root) const {

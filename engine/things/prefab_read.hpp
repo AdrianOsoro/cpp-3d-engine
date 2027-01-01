@@ -23,6 +23,7 @@ private:
     void data(const Description& what, std::string_view words);
     void field(Data& data, std::string_view word);
     void end_prefab();
+    void must_hang_well() const;
     [[noreturn]] void wrong(std::string_view why) const;
 
     const Descriptions& kinds_;

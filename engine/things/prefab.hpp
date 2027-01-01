@@ -23,6 +23,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -47,8 +48,8 @@ public:
 
     // Not inside a loop. Without a pose in the prefab `at` means nothing. `changes` is written as in the text above, with a new line or ; between kinds:
     // of the root, or after `part NAME` of that part. Throws std::invalid_argument if there is no such prefab or something is wrong in `changes`; then
-    // nothing has been made. Whatever hangs is in its place at once.
-    Thing make(Things& things, std::string_view name, const Pose& at = {}, std::string_view changes = {}) const;
+    // nothing has been made. Whatever hangs is in its place at once. `all` gets what parts() would give, without a look through the whole store.
+    Thing make(Things& things, std::string_view name, const Pose& at = {}, std::string_view changes = {}, std::vector<Thing>* all = nullptr) const;
     // Those that were made with the root and are still there, the root first.
     std::vector<Thing> parts(Things& things, Thing root) const;
     // What is not as in the prefab, as text that make() takes; without the root's pose, and without what follows from other data. Fields that name a thing
@@ -61,8 +62,9 @@ public:
 
     bool has(std::string_view name) const { return number_of(all_, name) != kNone; }
     std::vector<std::string_view> names() const;
+    const Descriptions& kinds() const { return *kinds_; }
 
-private:
+    // What a part is before anybody has changed it, for those that save only what is different: see scene/scene.hpp.
     struct Data {
         const Description* what;
         std::vector<std::byte> bytes;
@@ -78,6 +80,11 @@ private:
         std::vector<Data> data;
         std::vector<Name> names;
     };
+    const Part* part(const MadeFrom& from) const;  // nullptr if it was not made here
+    std::string_view name_of(const MadeFrom& from) const { return all_.at(from.prefab).name; }  // of the prefab
+    std::optional<MadeFrom> find(std::string_view prefab, std::string_view part) const;         // without a root; "root" is the part that is the prefab itself
+
+private:
     struct Prefab {
         std::string name;
         std::vector<Part> parts;  // the root first
