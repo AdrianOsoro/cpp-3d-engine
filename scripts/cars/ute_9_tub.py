@@ -3,7 +3,7 @@ were measured in three photographs from behind that were solved together with on
 import numpy as np
 
 from cab import LEFT, wheel_house
-from panels import box, grown, panel, rounded
+from panels import block, box, grown, panel, rounded, turned
 from pressing import Pressed
 from round_skin import RoundSkin, smooth
 from signs import pressed_letters
@@ -27,7 +27,7 @@ def swell(u, v):
 
 SKIN = RoundSkin(LINE, (SIDE, FRONT, REAR), ((-0.34, 0.36), (4.02, 0.20)), swell, SHOULDER, roll=0.09, even=True)
 side, u_behind = SKIN.side, SKIN.u_behind
-TUB = Rolled(SKIN, BENDS, EDGE, OVER)
+TUB = Rolled(SKIN, BENDS, EDGE, OVER, later=0.035)
 
 # The flare's edges, (u, z), from its foot before the wheel over the top to that behind it.
 OUTER = even([(2.535, 0.500), (2.537, 0.600), (2.555, 0.720), (2.605, 0.840), (2.690, 0.960), (2.765, 1.035), (2.840, 1.072), (2.950, 1.084), (3.080, 1.087), (3.250, 1.085), (3.350, 1.075), (3.420, 1.050), (3.520, 0.945), (3.610, 0.800), (3.632, 0.740), (3.634, 0.600), (3.632, 0.500)])
@@ -49,9 +49,12 @@ def sides(lamp, lamp_round):
 
 
 # The tailgate ------------------------------------------------------------------------------------------------------------------------------------------
-LIP, LIP_FOOT = ((0.0, 1.327), (0.50, 1.327), (0.655, 1.268)), 1.268  # under its upper edge the metal is drawn in sharply and comes back down to here
+LIP = ((0.0, 1.327), (0.500, 1.327), (0.655, 1.268))  # its upper edge flares out like a small spoiler, up to this line; from LIP_FOOT on, by LIP_OUT at most
+LIP_FOOT, LIP_OUT, LIP_BACK = 1.268, 0.022, 0.060  # and beyond that line it comes back within so much
 FOLD = ((0.0, 0.935), (0.40, 0.935), (0.690, 1.100))  # above this line it looks up a little, below it down
-CHIN = 0.858  # and below this up again
+CHIN = 0.858  # and from this on it hangs straight
+BEND = 0.006  # sheet metal bends over at least so much to either side of a fold
+RIDGE = 1.270  # of the handle: above it its face leans back
 HOLLOW = [(0.194, 1.262), (0.194, 1.228), (0.181, 1.179), (0.117, 1.143)]  # round the handle
 
 
@@ -60,25 +63,26 @@ def along(line, x):
 
 
 def pressed():
-    def relief(uv):
+    def sharp(uv):
         x, z = np.abs(uv[:, 0]), uv[:, 1]
         lip, fold = along(LIP, x), along(FOLD, x)
-        deep = (lip - LIP_FOOT) / (LIP[0][1] - LIP_FOOT)
-        up = np.clip((z - LIP_FOOT) / np.maximum(lip - LIP_FOOT, 1e-4), 0, 1)
-        drawn = np.where((z > LIP_FOOT) & (z < lip), up, 0) * (x < LIP[-1][0])
-        drawn = np.maximum(drawn, np.where((z >= lip) & (x < LIP[-1][0]), 1 - smooth((z - lip) / 0.012), 0))
+        flare_out = LIP_OUT * (lip - LIP_FOOT) / (LIP[0][1] - LIP_FOOT) * np.where(z < lip, np.clip((z - LIP_FOOT) / np.maximum(lip - LIP_FOOT, 1e-4), 0, 1), np.clip(1 - (z - lip) / LIP_BACK, 0, 1))
         out = 0.012 * smooth((LIP_FOOT - z) / np.maximum(LIP_FOOT - fold, 1e-4))
-        under = np.clip((fold - z) / np.maximum(fold - CHIN, 1e-4), 0, 1) - np.clip((CHIN - z) / (CHIN - LOW), 0, 1)
+        under = np.clip((fold - z) / np.maximum(fold - CHIN, 1e-4), 0, 1)
         calm = smooth((GATE + 0.002 - x) / 0.05)
-        return (out - 0.028 * under * (z < fold)) * calm - 0.027 * drawn * deep
+        return (out - 0.028 * under * (z < fold)) * calm + flare_out
+
+    def relief(uv):  # its mean over the width of a bend
+        aside = np.linspace(-BEND, BEND, 7)
+        return sum(sharp(uv + (a, b)) for a in aside for b in aside) / len(aside) ** 2
 
     skin = lambda uv: TUB.gate(uv) + np.outer(relief(uv), HIND)  # noqa: E731
     return Pressed(skin, rounded([*HOLLOW, *[(-x, z) for x, z in HOLLOW[::-1]]], [0.01, 0.02, 0.02, 0.02] + [0.02, 0.02, 0.02, 0.01], 0.012), 0.030, 0.018, (0, -1, 0))
 
 
 def folds(skin):
-    lines = [LIP, *[tuple((x, z + on) for x, z in LIP) for on in (0.003, 0.006, 0.009, 0.012)], ((0, LIP_FOOT), LIP[-1]), FOLD, ((0, CHIN), (GATE - 0.02, CHIN))]
-    half = [pair for line in lines for pair in zip(line, line[1:])]
+    lines = [LIP, ((0, LIP_FOOT), LIP[-1]), FOLD, ((0, CHIN), (GATE - 0.02, CHIN))]
+    half = [((a[0], a[1] + aside), (b[0], b[1] + aside)) for line in lines for aside in (-BEND, 0, BEND) for a, b in zip(line, line[1:])]
     return skin.folds() + half + [((-a[0], a[1]), (-b[0], b[1])) for a, b in half]
 
 
@@ -86,13 +90,19 @@ def handle(skin):
     """A black block with the third brake lamp along its top, a grip to reach under, and a frame for the name."""
     half = [(0.159, 1.310), (0.182, 1.274), (0.181, 1.201), (0.152, 1.176)]
     line = rounded([*half, *[(-x, z) for x, z in half[::-1]]], 0.008, 0.01)
-    face = lambda out: lambda uv: np.stack([uv[:, 0], skin(np.array([(0.0, 1.240)]))[0, 1] + out - 0.10 * (uv[:, 1] - 1.240), uv[:, 1]], 1)  # noqa: E731
+    face = lambda out: lambda uv: np.stack([uv[:, 0], skin(np.array([(0.0, 1.240)]))[0, 1] + out + 0.22 * (np.minimum(uv[:, 1], RIDGE) - 1.240) - 0.45 * np.maximum(uv[:, 1] - RIDGE, 0), uv[:, 1]], 1)  # noqa: E731
     lamp = rounded([(-0.138, 1.283), (0.138, 1.283), (0.138, 1.297), (-0.138, 1.297)], 0.003)
     plate = rounded([(-0.098, 1.204), (0.098, 1.204), (0.098, 1.247), (-0.098, 1.247)], 0.004)
-    panel("gate handle", "satin black", face(0.036), line, HIND, [lamp, plate], roll=0.006, deep=0.040, cell=0.014, creases=(1.268,))
-    panel("third brake lamp", "red lamp", face(0.032), grown(lamp, 0.001), HIND, roll=0.002, deep=0.01, cell=0.02)
-    panel("gate name", "satin black", face(0.033), grown(plate, 0.001), HIND, roll=0.002, deep=0.01, cell=0.02)
+    panel("gate handle", "satin black", face(0.046), line, HIND, [lamp, plate], roll=0.006, deep=0.065, cell=0.014, creases=(RIDGE,))
+    panel("third brake lamp", "red lamp", face(0.043), grown(lamp, 0.001), HIND, roll=0.002, deep=0.01, cell=0.02)
+    panel("gate name", "satin black", face(0.043), grown(plate, 0.001), HIND, roll=0.002, deep=0.01, cell=0.02)
+    lock = np.array([(-0.118, 1.228)])
+    turned("gate lock", "chrome", tuple(face(0.046)(lock)[0]), (0, 1, -0.22), [(-0.002, 0.0085), (0.0015, 0.0085), (0.0022, 0.0075), (0.0022, 0.0)], 24)
     box("under the handle", "dark", (-0.150, 4.235, 1.150), (0.150, 4.262, 1.182), 0.006)
+
+
+def letter_line(points):  # round letters have no corners
+    return np.array(points) if len(points) > 24 else rounded(points, 0.002, 0.004)
 
 
 def tailgate():
@@ -100,14 +110,14 @@ def tailgate():
     top = BENDS + TUB.later + OVER
     gate = rounded([(-GATE, LOW), (GATE, LOW), (GATE, top), (-GATE, top)], [0.010, 0.010, 0.006, 0.006], 0.02)
     letters = pressed_letters("ute_9", "tailgate")
-    holes = [grown(rounded(letter[0], 0.002, 0.004), -0.003) for letter in letters]
-    panel("tailgate", "paint", skin, grown(gate, -GAP), (0, 1, 0.6), holes, cell=0.016, roll=0.004, deep=0.0055 if letters else 0.04, folds=folds(skin), creases=(BENDS + TUB.later,))
+    holes = [grown(letter_line(letter[0]), -0.003) for letter in letters]
+    panel("tailgate", "paint", skin, grown(gate, -GAP), (0, 1, 0.6), holes, cell=0.016, roll=0.0035, deep=0.0055, folds=folds(skin), creases=(BENDS + TUB.later,))
     for outer, *within in letters:
-        panel("tailgate letter", "paint", skin, grown(rounded(outer, 0.002, 0.004), 0.004), HIND, roll=0.0005, deep=0.001, sunk=0.0045, cell=0.012)
+        panel("tailgate letter", "paint", skin, grown(letter_line(outer), 0.004), HIND, roll=0.0005, deep=0.001, sunk=0.0045, cell=0.012)
         for line in within:
-            panel("tailgate letter", "paint", skin, grown(rounded(line, 0.002, 0.004), 0.003), HIND, roll=0.004, deep=0.0055, cell=0.012)
+            panel("tailgate letter", "paint", skin, grown(letter_line(line), 0.003), HIND, roll=0.004, deep=0.0055, cell=0.012)
     handle(skin)
     y = float(skin(np.array([(0.0, 0.905)]))[0, 1])
-    box("camera's hood", "paint", (-0.022, y - 0.010, 0.900), (0.022, y + 0.024, 0.918), 0.005)
-    box("camera", "gloss black", (-0.015, y - 0.010, 0.884), (0.015, y + 0.016, 0.904), 0.005)
+    block("camera's hood", "paint", [(k * x, y + back, z) for k in (1, -1) for x, back, z in ((0.014, -0.008, 0.924), (0.016, 0.006, 0.922), (0.022, 0.027, 0.904), (0.022, 0.025, 0.898), (0.022, -0.012, 0.886), (0.020, 0.006, 0.886))], 0.002)
+    box("camera", "gloss black", (-0.014, y - 0.010, 0.881), (0.014, y + 0.018, 0.900), 0.005)
     box("gate within", "black plastic", (-0.68, 4.150, FLOOR), (0.68, 4.180, EDGE - 0.012), 0.006)
