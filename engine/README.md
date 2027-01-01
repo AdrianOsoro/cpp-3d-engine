@@ -884,6 +884,10 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   middle of a body that it presses on never goes more than half of the way that is left to the wall. With up to 1000 N on 1 g, a step cut into 1 to 16
   parts, at boxes and at ground of triangles none gets through (`engine_rigid_forces_test`). What it does not promise: contacts are springs, and from about
   200 times its weight on such a cube sinks in visibly before it stops.
+- **A body may spin as fast as it likes, up to a limit that the world tells.** More than an eighth of a round at once cannot be turned rightly, so until now
+  everything was slowed to 188 radians a second, in secret. What is faster is now turned in up to 16 goes, which is enough for 3016; `World::slowed()` counts whom
+  the last step had to slow even so. Two faults came to light that the limit had hidden. A tumbling plank with 100 radians a second took energy from nowhere:
+  now it keeps it to 0.2 % in ten seconds, up to 2900. And fast balls whirled each other ever faster from 2 m away (`engine_rigid_forces_test`).
 - **An explosion pushes what it can see.** `explode` (`rigid/effects/explosion.hpp`) cuts each body near it into patches of up to 25 cm (a large box
   into at most 8 by 8 on a side), and pushes in each that faces the blast with nothing between. So a wall shelters, what is hit low tips over, and
   light things fly farther, without a rule for any of it. The push on a square metre falls as 1 / distance, as in open air. What it does not do:

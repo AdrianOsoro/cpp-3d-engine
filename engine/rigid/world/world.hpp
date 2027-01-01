@@ -166,6 +166,8 @@ public:
     const Rules& rules() const { return rules_; }
     std::size_t bodies() const { return alive_; }
     std::size_t awake() const { return awake_.size(); }
+    // How many bodies the last step had to slow, since they turned faster than it can follow: two whole rounds in each part of a step.
+    std::size_t slowed() const { return slowed_; }
 
     struct Contact {
         std::uint32_t a = 0, b = 0;            // slots of the two bodies, of a whole the one that all its limbs have in common
@@ -219,6 +221,7 @@ private:
         std::vector<std::uint32_t> limbs;    // of a whole, which has no solid itself
         bool alive = false, asleep = false;
         bool pressed = false;        // carry() did something to it in this step
+        bool slowed = false;         // it turned too fast in this step
     };
     struct Alone {  // what a body weighs without what it drags along
         std::uint32_t body;
@@ -370,7 +373,7 @@ private:
     std::vector<Joint> joints_;
     std::vector<std::uint32_t> free_joints_, joint_order_;
     std::vector<std::uint64_t> apart_;             // pairs that do not touch, since a joint holds them; in order
-    std::size_t alive_ = 0;
+    std::size_t alive_ = 0, slowed_ = 0;
     std::uint32_t next_group_ = 1;
 };
 

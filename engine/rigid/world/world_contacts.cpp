@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <span>
 #include <utility>
 
@@ -221,10 +222,14 @@ void World::find_contacts(float seconds, Jobs* jobs) {
         c.away = t.away;
         c.count = t.count;
         const Vec3 more_a = from_lead({c.limb_a, 0}), more_b = from_lead({c.limb_b, 0});
+        // touch() gives the point halfway between the two. While they are still far apart that is far from both, and a push there is one on a long lever:
+        // of fast spin that makes ever more, from nothing, a ball of 5 cm by another one 2 m away. So those are pushed where their own surface is.
+        const bool whirls = std::max(length(bodies_[c.a].spin), length(bodies_[c.b].spin)) * seconds > std::numbers::pi_v<float> / 4 * static_cast<float>(rules_.parts);
         for (int i = 0; i < t.count; ++i) {
             const TouchPoint& from = t.point[static_cast<std::size_t>(i)];
             Contact::Point& p = c.point[static_cast<std::size_t>(i)];
-            p.on_a = from.on_a + more_a, p.on_b = from.on_b + more_b, p.gap = from.gap, p.name = from.name;
+            const Vec3 half = whirls && from.gap > kLook ? t.away * (from.gap / 2) : Vec3{};
+            p.on_a = from.on_a + more_a - half, p.on_b = from.on_b + more_b + half, p.gap = from.gap, p.name = from.name;
         }
     };
     std::size_t next_on_ground = 0;

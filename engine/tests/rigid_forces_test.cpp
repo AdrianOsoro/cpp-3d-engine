@@ -1,4 +1,5 @@
-// What steady forces do to bodies, World::carry(): none drives a body through a wall, however light it is and however hard it is pushed.
+// What steady forces do to bodies, World::carry(): none drives a body through a wall, however light it is and however hard it is pushed. And how fast
+// a body may spin.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -67,6 +68,82 @@ void test_pushed_at_wall() {
     CHECK(through == 0);
 }
 
+// Three hundred radians a second are 48 turns: a grinder, not a mistake. Nothing may slow it in secret, and where it points must be right as well.
+void test_fast_spin() {
+    for (const int parts : {1, 2, 4, 8, 16}) {
+        for (const Shape shape : {Shape::ball, Shape::box}) {
+            World world({.gravity = {}, .parts = parts});
+            Setup s = box({}, {0.1f, 0.1f, 0.1f}, 500);
+            s.solid.shape = shape, s.spin = {0, 300, 0};
+            const BodyId id = world.add(s);
+            world.step(kStep);
+            CHECK(std::abs(world.spin(id).y - 300) < 0.01f && world.slowed() == 0);
+            for (int i = 1; i < 60; ++i) {
+                world.step(kStep);
+            }
+            CHECK(std::abs(world.spin(id).y - 300) < 0.1f && world.slowed() == 0);
+        }
+    }
+    // A plank that tumbles about its stiffest axis keeps its momentum and its energy, or a little too much would grow until it flies about.
+    for (const float fast : {20.0f, 100.0f, 180.0f, 300.0f, 1000.0f, 2900.0f}) {
+        World world({.gravity = {}});
+        Setup s = box({}, {0.5f, 0.05f, 0.2f}, 500);
+        s.spin = {fast / 100, fast, fast / 150};
+        const BodyId plank = world.add(s);
+        const Vec3 first = world.angular_momentum(plank);
+        const float energy = dot(first, world.spin(plank));
+        for (int i = 0; i < 600; ++i) {
+            world.step(kStep);
+        }
+        const Vec3 now = world.angular_momentum(plank);
+        const float momentum_off = length(now - first) / length(first), energy_off = std::abs(dot(now, world.spin(plank)) / energy - 1);
+        std::println("a plank with {} radians a second: after 10 s its momentum is off by {:.3f} %, its energy by {:.3f} %", fast, static_cast<double>(momentum_off * 100), static_cast<double>(energy_off * 100));
+        CHECK(momentum_off < 0.005f && energy_off < 0.005f && world.slowed() == 0);
+    }
+    // There is still a most, and the world says when it was needed.
+    World mad({.gravity = {}});
+    Setup top = box({}, {0.1f, 0.1f, 0.1f}, 500);
+    top.spin = {0, 1e5f, 0};
+    const BodyId id = mad.add(top);
+    mad.step(kStep);
+    CHECK(mad.slowed() == 1 && mad.spin(id).y > 3000 && mad.spin(id).y < 1e5f);
+    mad.step(kStep);
+    CHECK(mad.slowed() == 0);
+}
+
+// A hundred that spin fast fall on the ground and against each other: they may only lose energy. When they are as fast as that, the smallest wrong lever shows.
+void test_fast_spin_touches() {
+    for (const float fast : {150.0f, 300.0f, 1000.0f}) {
+        for (const Vec3 half : {Vec3{0.05f, 0.05f, 0.05f}, {0.1f, 0.1f, 0.1f}, {0.1f, 0.03f, 0.1f}}) {
+            World world;
+            world.add(box({0, -0.5, 0}, {60, 0.5f, 60}, 0));
+            std::vector<BodyId> all;
+            for (int i = 0; i < 100; ++i) {
+                Setup s = box({i % 10 * 0.5, 0.3 + i % 3 * 0.4, i / 10 * 0.5}, half, 500);
+                s.solid.shape = half.x < 0.1f ? Shape::ball : Shape::box;
+                const float some = static_cast<float>(i);
+                s.spin = Vec3{std::cos(some), 0.5f * std::sin(some * 3), std::sin(some)} * fast;
+                all.push_back(world.add(s));
+            }
+            const auto energy = [&] {
+                double sum = 0;
+                for (const BodyId id : all) {
+                    const Vec3 v = world.velocity(id);
+                    sum += static_cast<double>(world.mass(id) * dot(v, v) + dot(world.angular_momentum(id), world.spin(id))) / 2 + static_cast<double>(world.mass(id)) * 9.81 * world.where(id).at.y;
+                }
+                return sum;
+            };
+            const double first = energy();
+            double most = 0;
+            for (int i = 0; i < 300; ++i) {
+                world.step(kStep);
+                most = std::max(most, energy());
+            }
+            CHECK(most < first * 1.01 && energy() < first / 2);
+        }
+    }
+}
+
 // Forces change nothing about this: on any number of threads all ends the same, to the last bit.
 void test_threads() {
     std::vector<Transform> first;
@@ -123,6 +200,8 @@ void test_pushed_past_edge() {
 int main() {
     test_pushed_at_wall();
     test_pushed_past_edge();
+    test_fast_spin();
+    test_fast_spin_touches();
     test_threads();
     std::println("steady forces: all good");
 }
