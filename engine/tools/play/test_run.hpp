@@ -30,7 +30,7 @@ public:
     };
     // Presses the keys of this frame, and asks for its picture if the list wants one. False when the test is over.
     bool step(Session& session, const Now& now, engine::Actions& actions, engine::Host& host);
-    void begin_measuring() { measured_.scopes = engine::profiler::scopes(); }  // everything is loaded
+    void begin_measuring() { measured_.scopes = engine::profiler::scopes(), measured_.worked.reserve(20'000); }  // everything is loaded
     // The land should have been there long ago.
     bool waits_too_long(double since_start, bool all_there) const;
 

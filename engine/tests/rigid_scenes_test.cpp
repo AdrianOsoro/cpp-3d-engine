@@ -267,8 +267,11 @@ private:
     bool fast_ = false, wide_sizes_ = false, joined_ = false, heavy_and_light_ = false;
 };
 
+std::uint64_t all_ends = 0;  // of all scenes that were played: the same number from every build and on every computer
+
 std::string wrong_with(std::uint32_t seed, bool very_fast, Jobs& jobs) {
     Result alone = Scene(seed, very_fast).play(nullptr);
+    all_ends = (all_ends ^ alone.state) * 0x100000001b3ULL;
     if (alone.wrong.empty() && Scene(seed, very_fast).play(&jobs).state != alone.state) {
         return "another end on 16 threads";
     }
@@ -287,7 +290,7 @@ int main(int count, char** words) {
                 ++wrong;
             }
         }
-        std::println("{} of them are wrong", wrong);
+        std::println("{} of them are wrong; all ends together {:016x}", wrong, all_ends);
         return wrong > 0 ? 1 : 0;
     }
     const std::uint32_t scenes = kWatched ? 8 : 60;
@@ -297,5 +300,5 @@ int main(int count, char** words) {
             return 1;
         }
     }
-    std::println("{} scenes of {} steps: all good", scenes, kSteps);
+    std::println("{} scenes of {} steps: all good; all ends together {:016x}", scenes, kSteps, all_ends);
 }

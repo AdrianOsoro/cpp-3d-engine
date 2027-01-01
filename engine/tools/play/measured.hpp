@@ -33,6 +33,7 @@ struct StepTimes {
 // What a --test has seen, one entry for each frame.
 struct Measured {
     std::vector<double> frames;                     // seconds
+    std::vector<double> worked;                     // milliseconds of the processor in each, on the thread that makes the frames
     double seconds = 0, halted = 0;                 // halts are no frames, and their time is counted apart
     std::size_t halts = 0;
     std::size_t gaps = 0, late = 0, most_late = 0;  // pictures with a gap, with something too coarse, and how much at worst
