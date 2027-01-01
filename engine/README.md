@@ -866,8 +866,9 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   damped spring. Joints that do not give at all were tried: a chain of thirty links, struck once, flew to pieces. The price: with twice a link's
   weight at its end such a chain gets 2 % longer when it swings, with twenty times 7 %. A rope joint beside it, from the first link to the weight, brings
   that below 0.1 %. Three welded boxes hang 1.5 cm lower at their end, six 22 cm: what should be stiff is better one body. A pendulum
-  swings as the formula says, to 0.0001 s, and after a minute as wide as at first (`engine_joint_test`). A joint breaks when more newtons pull at it than
-  `breaks`, or when it passes on more newton metres than `breaks_turning`; `World::pull()` and `World::turning()` say how much that was in the last step.
+  swings as the formula says, to 0.0001 s, and after a minute as wide as at first (`engine_joint_test`). A joint breaks when it has to pass on more newtons than
+  `breaks`, or more newton metres than `breaks_turning`; `World::pull()` and `World::turning()` say how much that was in the last step. A blow counts as if it
+  lasted a sixtieth of a second. Before, the eighth of a step in which it fell decided: the same blow was 30 N or 1811, and is now 414 in each of them.
 - **A person who falls is sixteen bones, and no joint of theirs bends further than ours.** `person()` (`rigid/people/doll.hpp`) makes the plan from the
   tables that engineers of movement use, for any height and weight, and `add()` puts it into the world. A shoulder, a hip or a neck is a ball joint
   with a cone in which the bone may lean and a limit to how far it twists about itself; elbows and knees are hinges that do not go back. Each joint

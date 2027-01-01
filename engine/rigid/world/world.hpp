@@ -116,7 +116,7 @@ public:
     bool alive(JointId id) const { return id.slot < joints_.size() && joints_[id.slot].alive && joints_[id.slot].round == id.round; }  // it may have broken
     // These ask for a joint that is alive.
     float measure(JointId id) const { return joints_[id.slot].measure; }  // of a hinge: also beyond a full turn
-    float pull(JointId id) const { return joints_[id.slot].pull; }        // newtons, in the last step
+    float pull(JointId id) const { return joints_[id.slot].pull; }        // newtons: all that it passed on in the last step, shared out evenly over it
     float turning(JointId id) const { return joints_[id.slot].turning; }  // newton metres, the same
     void set_motor(JointId id, Motor motor);                              // wakes both
     void set_spring(JointId id, Spring spring);
@@ -292,6 +292,9 @@ private:
         Motor motor;
         Spring spring;
         float measure = 0, pull = 0, turning = 0;
+        Vec3 passed, passed_turning;      // in this step so far, newton seconds and newton metre seconds
+        Vec3 strains, strains_turning;    // what it bears, newtons and newton metres, blows smoothed over kBlow,
+        float most = 0, most_turning = 0; // and the most of that in this step
         // The pushes so far in this step: they are kept for the next.
         Vec3 hold, twist;            // on the shared point, and against turning
         float below = 0, above = 0, drive = 0, swing = 0, leaned = 0;  // of the limits, the motor, the spring, and the cone
@@ -363,6 +366,7 @@ private:
     static void measure_hinge(Joint& j);
     static Across pair_across(Vec3 axis, const Mat3& gives);
     void push_again(Joint& j);
+    static void add_up(Joint& j, float part);
     void solve_joint(Joint& j, const Going& going);
     void hold_together(Joint& j, const Going& going);
     void solve_free_way(Joint& j, const Going& going);

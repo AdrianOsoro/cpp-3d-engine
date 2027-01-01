@@ -13,6 +13,7 @@ namespace {
 // How stiff a joint is. It gives a little, and in a long chain with a heavy end that adds up: 3 % for thirty links with twice a link's weight, 8 % with twenty
 // times, swung and struck hard. Joints that do not give at all are no way out: such a chain, struck once, flew to pieces. A rope from the first link to the weight is one.
 constexpr float kHertz = 60, kDamping = 10;
+constexpr float kBlow = 1.0f / 60;  // seconds that a blow on a joint lasts: about half a swing of a wooden beam, as in breakable.hpp
 constexpr float kPi = std::numbers::pi_v<float>;
 
 // Two directions across `axis` and across each other.
@@ -362,18 +363,27 @@ void World::hold_together(Joint& j, const Going& going) {
     change(b, by, cross(p.rb, by));
 }
 
+// What it passes on in one part of a step is what it began with and what both rounds added: that which it has at the end. The world stops things at once, so
+// that force alone says only when in the step something struck: the same blow was 30 N or 1790. So each part counts only as much as it is of kBlow.
+void World::add_up(Joint& j, float part) {
+    const Pose& p = j.ready.pose;
+    const float free = j.below - j.above + j.drive + j.swing, now = std::min(1.0f, part / kBlow);  // free: along its axis a push, or about it a turning
+    const bool turns = j.kind == JointKind::hinge || j.kind == JointKind::ball;
+    const Vec3 push = turns ? j.hold : j.hold + p.axis * free, turning = turns ? j.twist + p.axis * free - p.leans_about * j.leaned : j.twist;
+    j.passed = j.passed + push, j.passed_turning = j.passed_turning + turning;
+    j.strains = j.strains + (push * (1 / part) - j.strains) * now, j.strains_turning = j.strains_turning + (turning * (1 / part) - j.strains_turning) * now;
+    j.most = std::max(j.most, length(j.strains)), j.most_turning = std::max(j.most_turning, length(j.strains_turning));
+}
+
 // How much each had to hold; what is too much breaks it.
 void World::break_joints(float seconds) {
-    const float part = seconds / static_cast<float>(parts_of(true));
     for (const std::uint32_t i : joint_order_) {
         Joint& j = joints_[i];
         measure_hinge(j);
-        const Pose& p = j.ready.pose;  // since they last turned
-        const float free = j.below - j.above + j.drive + j.swing;  // along its axis a push, or about it a turning
-        const bool turns = j.kind == JointKind::hinge || j.kind == JointKind::ball;
-        j.pull = length(j.hold + p.axis * (turns ? 0 : free)) / part;
-        j.turning = length(turns ? j.twist + p.axis * free - p.leans_about * j.leaned : j.twist) / part;
-        if (j.pull > j.breaks || j.turning > j.breaks_turning) {
+        j.pull = length(j.passed) / seconds, j.turning = length(j.passed_turning) / seconds;
+        const bool breaks = j.most > j.breaks || j.most_turning > j.breaks_turning;
+        j.passed = j.passed_turning = {}, j.most = j.most_turning = 0;
+        if (breaks) {
             disconnect({i, j.round});
         }
     }

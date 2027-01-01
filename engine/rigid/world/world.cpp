@@ -422,6 +422,7 @@ void World::solve_batch(const Batch& batch, float seconds) {
         each_joint([&](Joint& j) {
             get_ready(j);  // the bodies have just turned, and will not again until the next time round
             solve_joint(j, firmly);
+            add_up(j, part);
         });
         each([&](Contact& c) {
             find_arms(c);      // for the same reason
