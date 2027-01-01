@@ -52,7 +52,7 @@ public:
     virtual std::vector<Look> looks_of(std::span<const std::string> names) = 0;
     virtual std::vector<Material> materials() = 0;
     virtual std::vector<Water> waters() { return {}; }  // what Material::water means
-    virtual Patterns patterns() { return {}; }  // what Material::pattern means. Asked for only once
+    virtual Patterns patterns() { return {}; }  // what Material::pattern means. Asked for only once, while other threads ask for anything else
     // What each name is to a body that walks into it. Everything is an obstacle if the game does not say otherwise.
     virtual std::vector<Feel> feels_of(std::span<const std::string> names) { return std::vector<Feel>(names.size(), Feel::solid); }
     // Names that cells with these names may get in play, such as the open door for a closed one. They get their numbers and
@@ -172,7 +172,6 @@ private:
         LookTable near, far;
         std::vector<Material> materials;
         std::vector<Water> waters;
-        std::shared_ptr<const Patterns> patterns;
         std::shared_ptr<const SolidTable> solids;
         std::shared_ptr<const CellRules> rules;
         std::shared_ptr<const HandTable> hands;
@@ -325,9 +324,10 @@ private:
     void drop(Column& column);
 
     // world_loader_kinds.cpp
-    static std::shared_ptr<const Kinds> make_kinds(Shared& shared, WorldSource& source);
+    static std::shared_ptr<const Kinds> make_kinds(Shared& shared, WorldSource& source, std::size_t needed);
     static std::shared_ptr<const Kinds> kinds_for(Shared& shared, WorldSource& source, std::shared_ptr<const Kinds> known, std::size_t names);
     void ask_kinds();
+    static void make_patterns(Shared& shared, WorldSource& source);
     void take_kinds();
 
     // world_loader_changes.cpp
@@ -402,6 +402,7 @@ private:
     std::size_t names_in_play_ = 0;     // the kinds have to know so many names to show all that was changed
     std::size_t kinds_asked_for_ = 0;   // names
     std::shared_ptr<const Kinds> kinds_;
+    bool has_patterns_ = false;  // the painter
 };
 
 }  // namespace engine
