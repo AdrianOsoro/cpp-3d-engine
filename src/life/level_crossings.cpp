@@ -236,6 +236,9 @@ void LevelCrossings::step(Scene& scene, Railway& railway) {
                 }
             }
             const auto same = std::ranges::find_if(sites_, [&](const Site& s) { return std::hypot(s.at.x - was.at.x, s.at.z - was.at.z) < kTogether; });
+            if (same != sites_.end()) {
+                same->is_new = false;
+            }
             if (was.state != State::open) {
                 open(scene, was);
                 if (same != sites_.end() && same->state == State::open) {
@@ -280,6 +283,11 @@ void LevelCrossings::step(Scene& scene, Railway& railway) {
         if (wanted.contains(i)) {
             if (site.state == State::open) {
                 close(scene, site);
+                if (site.is_new) {
+                    // Its streets have only just become known, and the train was under way before: the gates are down already.
+                    site.since = kBells + kFalls;
+                    site.lift = 0;
+                }
             }
             if (site.state == State::closing && site.since > kBells) {
                 site.lift = std::max(0.0, site.lift - scene.seconds / kFalls);
@@ -303,6 +311,7 @@ void LevelCrossings::step(Scene& scene, Railway& railway) {
                 site.lift = std::min(1.0, site.lift + scene.seconds / kRises);
             }
         }
+        site.is_new = false;
     }
     railway.bar(std::move(until));
     show(scene);

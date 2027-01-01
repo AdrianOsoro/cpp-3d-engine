@@ -236,6 +236,11 @@ std::optional<std::size_t> Traffic::place(int lane_id, double front, int kind_id
             v.speed = std::min(v.speed, stopping_speed(c.from - front - 2));
         }
     }
+    // Nor where a train comes, or so close before it that it could not stop.
+    const double stops_at = front + v.speed * v.speed / (2 * kBrake) + 1;
+    if (std::ranges::any_of(closures_, [&](const auto& c) { return c.second.lane == lane_id && c.second.from < stops_at && c.second.to > front - length; })) {
+        return std::nullopt;
+    }
     v.next_stop = static_cast<std::size_t>(std::ranges::count_if(l.stops, [&](double stop) { return stop < front; }));
     if (network_.is_real() && !is_clear_of_people(v)) {
         return std::nullopt;
