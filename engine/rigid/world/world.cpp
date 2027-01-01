@@ -16,6 +16,7 @@ namespace {
 constexpr float kSink = 0.0025f;       // metres that bodies may lie in each other: so that a point that carries does not come and go
 constexpr float kPushOut = 3.0f;       // metres a second, at most, with which bodies leave each other
 constexpr float kBounceFrom = 1.0f;    // slower than that nothing bounces, or it would never lie still
+constexpr int kMostGoes = 16;          // in which a fast body turns in one part of a step: with four parts, 3016 radians a second
 constexpr std::uint32_t kEnough = 64;  // bodies and contacts that are worth asking a thread for
 
 }  // namespace
@@ -240,18 +241,32 @@ void World::turn_on(Body& b, float part) {
         const Vec3 own = engine::turned(back(q), m);
         return engine::turned(q, {own.x / b.heavy.x, own.y / b.heavy.y, own.z / b.heavy.z});
     };
-    // Not more than an eighth of a round at once: beyond that no one could say where a corner has been.
-    const float most = std::numbers::pi_v<float> / 4 / part, fast = length(b.spin);
-    b.spin = fast > most ? b.spin * (most / fast) : b.spin;
+    // Not more than an eighth of a round at once, or the formula turns it less far than its spin says: what is faster is turned in several goes. They
+    // have an end, and only what would need more is slowed.
+    const float most = std::numbers::pi_v<float> / 4 / part;
+    if (const float fast = length(b.spin); fast > most * kMostGoes) {
+        b.spin = b.spin * (most * kMostGoes / fast);
+        b.slowed = true;
+    }
+    // The middle of the way is guessed with the spin at its beginning, and where it turns far also with the one that this gives. Without that a plank with
+    // 100 radians a second took energy from nowhere until it whirled about its thinnest axis with 680.
+    const int guesses = length(b.spin) * part > std::numbers::pi_v<float> / 16 ? 2 : 1;
+    const int goes = static_cast<int>(std::min(std::max(1.0f, std::ceil(length(b.spin) / most)), static_cast<float>(kMostGoes)));
     const Quat was = b.where.turn;
-    Vec3 spin = b.spin;
-    if (b.solid.shape == Shape::ball) {
-        b.where.turn = turn(was, spin, part);
-    } else {
-        const Vec3 m = momentum(was, spin);
-        spin = spin_of(turn(was, spin, part / 2), m);
-        b.where.turn = turn(was, spin, part);
-        b.spin = spin_of(b.where.turn, m);
+    for (int i = 0; i < goes; ++i) {
+        const float some = part / static_cast<float>(goes);
+        const Quat from = b.where.turn;
+        if (b.solid.shape == Shape::ball) {
+            b.where.turn = turn(from, b.spin, some);
+        } else {
+            const Vec3 m = momentum(from, b.spin);
+            Vec3 spin = b.spin;
+            for (int guess = 0; guess < guesses; ++guess) {
+                spin = spin_of(turn(from, spin, some / 2), m);
+            }
+            b.where.turn = turn(from, spin, some);
+            b.spin = spin_of(b.where.turn, m);
+        }
     }
     b.turned = evened(b.where.turn * back(was) * b.turned);
     set_loose(b);
@@ -406,7 +421,7 @@ void World::solve_batch(const Batch& batch, float seconds) {
 }
 
 void World::begin_step(Body& b) {
-    b.moved = {}, b.turned = {};
+    b.moved = {}, b.turned = {}, b.slowed = false;
     b.came = b.velocity, b.came_spin = b.spin;
     for (const std::uint32_t limb : b.limbs) {
         bodies_[limb].moved = {};
@@ -414,6 +429,7 @@ void World::begin_step(Body& b) {
 }
 
 void World::step(float seconds, Jobs* jobs) {
+    wake_stirred();
     wake_joined();
     std::swap(hits_, new_hits_);
     new_hits_.clear();
@@ -421,6 +437,7 @@ void World::step(float seconds, Jobs* jobs) {
         follow(bodies_[i]);
     }
     find_contacts(seconds, jobs);
+    forget_stirred();
     for (const std::vector<std::uint32_t>* some : {&moving_, &awake_}) {  // who moved in the last step, and who will in this one
         for (const std::uint32_t i : *some) {
             begin_step(bodies_[i]);
@@ -431,8 +448,10 @@ void World::step(float seconds, Jobs* jobs) {
     share_out(jobs, batches_.size(), 1, [&](std::size_t k) { solve_batch(batches_[k], seconds); });
     put_down();
     break_joints(seconds);
+    slowed_ = 0;
     for (const std::uint32_t i : moving_) {
         follow(bodies_[i]);
+        slowed_ += bodies_[i].slowed ? 1 : 0;
     }
     stop_at_walls();
     fall_asleep(seconds);

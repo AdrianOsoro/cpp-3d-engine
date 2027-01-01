@@ -176,6 +176,33 @@ void test_river_and_tide() {
     CHECK(std::abs(harbour.where(boat).at.y - before - 2) < 0.002 && harbour.asleep(boat));
 }
 
+// What floats and carries something steady besides sleeps as well, and stays asleep: the water leaves sleepers alone, and that is no change of what
+// pushes them. A wind that does change wakes it.
+void test_steady_force_afloat() {
+    for (const Vec3 steady : {Vec3{6, 0, 2}, {0, -500, 0}}) {  // a breeze; a load
+        World world;
+        Pool pool(kLake);
+        const BodyId crate = put(world, {.half = {0.5f, 0.5f, 0.5f}}, {0, 0, 0}, 300);
+        const auto awake = [&](float seconds, Vec3 force) {
+            int steps = 0;
+            for (int i = 0; i < static_cast<int>(seconds / kStep + 0.5f); ++i) {
+                pool.act(world, kStep);
+                world.carry(crate, force, {});
+                world.step(kStep);
+                steps += world.asleep(crate) ? 0 : 1;
+            }
+            return steps;
+        };
+        awake(25, steady);
+        CHECK(world.asleep(crate));
+        const Place rests = world.where(crate).at;
+        const int woken = awake(20, steady);
+        std::println("a crate afloat with {} N aside and {} N down is awake for {} of 1200 steps once it sleeps", steady.x, -steady.y, woken);
+        CHECK(woken == 0 && world.where(crate).at == rests);
+        CHECK(awake(0.5f, steady * 20) == 30);
+    }
+}
+
 // On the bottom it presses with its own weight less the lift.
 void test_on_the_bottom() {
     World world;
@@ -238,6 +265,7 @@ int main() {
     test_sinks();
     test_turns_over();
     test_river_and_tide();
+    test_steady_force_afloat();
     test_on_the_bottom();
     test_crowd();
     std::println("pool_test: all good");

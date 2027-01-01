@@ -31,10 +31,19 @@ void World::bear(BodyId id, Vec3 push, Vec3 from_middle) {
 
 void World::carry(BodyId id, Vec3 force, Vec3 turning, float along) {
     Body& b = bodies_[bodies_[id.slot].lead];
+    if (b.per_kilo > 0) {
+        if (b.asleep && (force != Vec3{} || turning != Vec3{} || along != 0)) {
+            stirred_.push_back(bodies_[id.slot].lead);  // the next step looks whether that wakes it, once all is added up
+        }
+        const Vec3 turns = turning + cross(from_lead(id), force);
+        b.force = b.force + force, b.turning = b.turning + turns, b.along += along;
+        b.asked.force = b.asked.force + force, b.asked.turning = b.asked.turning + turns, b.asked.along += along;
+    }
+}
+void World::carry_awake(BodyId id, Vec3 force, Vec3 turning, float along) {
+    Body& b = bodies_[bodies_[id.slot].lead];
     if (!b.asleep && b.per_kilo > 0) {
-        b.force = b.force + force;
-        b.turning = b.turning + turning + cross(from_lead(id), force);
-        b.along += along;
+        b.force = b.force + force, b.turning = b.turning + turning + cross(from_lead(id), force), b.along += along;
     }
 }
 
@@ -54,7 +63,9 @@ void World::take_up() {
     alone_.clear();
     for (const std::uint32_t i : moving_) {
         Body& b = bodies_[i];
-        if (b.force == Vec3{} && b.turning == Vec3{} && b.along == 0) {
+        b.pressed = carries(b);
+        b.bore = b.asked, b.asked = {};
+        if (!b.pressed) {
             continue;
         }
         alone_.push_back({i, b.per_kilo, b.heavy});

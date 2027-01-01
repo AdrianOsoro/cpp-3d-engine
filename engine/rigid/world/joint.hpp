@@ -58,6 +58,8 @@ struct JointSetup {
     Spring spring{};
     bool touch = false;    // may the two touch each other as well?
     float breaks = std::numeric_limits<float>::infinity();  // newtons: if more pulls at it, it is gone
+    // Newton metres: the same for the turning that it passes on, also that of its motor, its spring and its limits. A rope passes on none.
+    float breaks_turning = std::numeric_limits<float>::infinity();
 };
 
 }  // namespace engine::rigid

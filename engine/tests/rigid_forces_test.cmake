@@ -1,0 +1,1 @@
+engine_test(rigid_forces_test LINK engine_rigid)

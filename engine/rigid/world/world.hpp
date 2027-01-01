@@ -111,6 +111,7 @@ public:
     // These ask for a joint that is alive.
     float measure(JointId id) const { return joints_[id.slot].measure; }  // of a hinge: also beyond a full turn
     float pull(JointId id) const { return joints_[id.slot].pull; }        // newtons, in the last step
+    float turning(JointId id) const { return joints_[id.slot].turning; }  // newton metres, the same
     void set_motor(JointId id, Motor motor);                              // wakes both
     void set_spring(JointId id, Spring spring);
 
@@ -135,8 +136,12 @@ public:
     // The same for the weight of what rests on it: that lets it fall asleep, and on what sleeps it does nothing.
     void bear(BodyId id, Vec3 push, Vec3 from_middle);
     // A force and a turning (newtons, newton metres) that act evenly through the next step, as gravity does, and then no more; several add up.
-    // `along`: kilos that the body has to drag with it and that weigh nothing, such as the water round a ball. What sleeps is not asked.
+    // `along`: kilos that the body has to drag with it and that weigh nothing, such as the water round a ball. What sleeps
+    // wakes, unless it fell asleep under the same force, to 0.1 m/s2: so who adds the same one in every step lets it sleep, and need not ask. When such a
+    // force ends it sleeps on, wherever that is: then wake() it.
     void carry(BodyId id, Vec3 force, Vec3 turning, float along = 0);
+    // The same for who leaves sleepers alone, as a pool, a car and a net do: on what sleeps it does nothing, and carry() does not miss it there.
+    void carry_awake(BodyId id, Vec3 force, Vec3 turning, float along = 0);
     void wake(BodyId id);
     struct Undo {
         BodyId body;
@@ -166,6 +171,8 @@ public:
     const Rules& rules() const { return rules_; }
     std::size_t bodies() const { return alive_; }
     std::size_t awake() const { return awake_.size(); }
+    // How many bodies the last step had to slow, since they turned faster than it can follow: two whole rounds in each part of a step.
+    std::size_t slowed() const { return slowed_; }
 
     struct Contact {
         std::uint32_t a = 0, b = 0;            // slots of the two bodies, of a whole the one that all its limbs have in common
@@ -194,6 +201,10 @@ public:
     std::span<const Hit> hits() const { return hits_; }  // what push() did to limbs of wholes between the last two steps
 
 private:
+    struct Load {
+        Vec3 force, turning;
+        float along = 0;
+    };
     struct Body {
         Transform where;
         Vec3 velocity, spin;
@@ -212,12 +223,15 @@ private:
         Vec3 force, turning;         // see carry(): for this step,
         float along = 0;
         Vec3 lift, twist;            // and what they do to its speed and spin each second
+        Load asked, bore;            // the part of it that came through carry(), for this step and in the last one that it was awake
         std::uint32_t round = 0, group = 0;  // group: who fell asleep together
         std::uint32_t family = UINT32_MAX;   // who hang together by joints, directly or through others: the lowest slot of them. None: UINT32_MAX
         std::uint32_t lead = 0;      // the slot that has its weight and its speed: its own, or of a limb that of the whole
         Local lies;                  // of a limb: how it lies in the whole
         std::vector<std::uint32_t> limbs;    // of a whole, which has no solid itself
         bool alive = false, asleep = false;
+        bool pressed = false;        // carry() did something to it in this step
+        bool slowed = false;         // it turned too fast in this step
     };
     struct Alone {  // what a body weighs without what it drags along
         std::uint32_t body;
@@ -236,10 +250,10 @@ private:
         bool alive = false, touch = false;
         Vec3 on_a, on_b, axis;       // each as its own body sees it, the axis as `a` does
         Quat lies;                   // how `b` lay as seen from `a`
-        float low = 0, high = 0, lean = 0, breaks = 0;
+        float low = 0, high = 0, lean = 0, breaks = 0, breaks_turning = 0;
         Motor motor;
         Spring spring;
-        float measure = 0, pull = 0;
+        float measure = 0, pull = 0, turning = 0;
         // The pushes so far in this step: they are kept for the next.
         Vec3 hold, twist;            // on the shared point, and against turning
         float below = 0, above = 0, drive = 0, swing = 0, leaned = 0;  // of the limits, the motor, the spring, and the cone
@@ -297,6 +311,10 @@ private:
     void find_contacts(float seconds, Jobs* jobs);
     bool is(BodyId asked, std::uint32_t slot) const;
     bool is_asked(std::uint32_t slot, const Asking& asking) const;
+    static bool carries(const Body& b);
+    Vec3 pulled(const Body& limb) const;                     // what carry() does to its speed each second, without gravity's share
+    float whirled(const Body& limb) const;                   // and by its turning to that of its farthest corner
+    float hurries(const Body& b, float seconds) const;       // and both together until the end of the step, at most
     float look_ahead(const Body& a, const Body& b, float seconds) const;
     bool one_family(std::uint32_t a, std::uint32_t b) const { return bodies_[a].family == bodies_[b].family && bodies_[a].family != UINT32_MAX; }
     bool flies_past(const Body& a, const Body& b, const Touch& t, float seconds) const;
@@ -324,11 +342,14 @@ private:
     void push_again(Contact& c);
     void solve(Contact& c, float part, bool soft);
     void turn_on(Body& b, float part);
+    void keep_off(std::uint32_t slot, const Body& wall, float least);
     void stop_at_walls();
     void take_up();              // what they carry in this step
     void put_down();
     void fall_asleep(float seconds);
     void wake_group(std::uint32_t slot);
+    void wake_stirred();
+    void forget_stirred();
     void is_awake(std::uint32_t slot);
     void is_gone(std::uint32_t slot);
     void begin_step(Body& b);
@@ -346,6 +367,7 @@ private:
     };
     std::vector<std::uint32_t> awake_;  // slots of all that can move and do not sleep, in order; of a whole only its own
     std::vector<Sleeping> sleeping_;    // and of those that do
+    std::vector<std::uint32_t> stirred_;  // those that slept when carry() was asked of them
     std::vector<std::uint32_t> free_, root_, moving_;
     std::vector<std::uint32_t> names_, rank_;  // of the islands that are awake: their lowest slots in order, and for such a slot which it is
     std::vector<Contact> contacts_, before_;
@@ -364,7 +386,7 @@ private:
     std::vector<Joint> joints_;
     std::vector<std::uint32_t> free_joints_, joint_order_;
     std::vector<std::uint64_t> apart_;             // pairs that do not touch, since a joint holds them; in order
-    std::size_t alive_ = 0;
+    std::size_t alive_ = 0, slowed_ = 0;
     std::uint32_t next_group_ = 1;
 };
 

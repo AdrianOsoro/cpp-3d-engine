@@ -46,6 +46,34 @@ void World::wake_group(std::uint32_t slot) {
     std::ranges::sort(awake_);
 }
 
+// Forces wake a sleeper, or a push on it would be lost without a word. But many a caller adds the same force in every step, as gravity does, and what
+// fell asleep under it would never sleep again. So it wakes if it is pushed otherwise than in the step in which it fell asleep, and by so much
+// that it would not be taken for still: what changes less would let it fall asleep anyhow. Under a force that does not move it, it then sleeps once more.
+// Only what comes through carry() is compared. The lift of a pool is missing now because the body sleeps, not because the water has gone.
+void World::wake_stirred() {
+    for (const std::uint32_t slot : stirred_) {
+        const Body& b = bodies_[slot];
+        if (!b.alive || !b.asleep || (b.asked.force == Vec3{} && b.asked.turning == Vec3{} && b.asked.along == 0)) {
+            continue;
+        }
+        const auto faster = [&](const Load& l) { return (l.force - rules_.gravity * l.along) * (b.per_kilo / (1 + l.along * b.per_kilo)); };
+        const auto whirls = [&](const Load& l) { return b.loose * l.turning * (1 / (1 + l.along * b.per_kilo)); };
+        if (length(faster(b.asked) - faster(b.bore)) + length(whirls(b.asked) - whirls(b.bore)) * b.reach > kStill / kStillFor) {
+            wake_group(slot);
+        }
+    }
+}
+
+// Who sleeps on does not keep the force for a later step. Not before it is known who is hit: whoever that wakes needs it in this one.
+void World::forget_stirred() {
+    for (const std::uint32_t slot : stirred_) {
+        if (Body& b = bodies_[slot]; b.asleep) {
+            b.force = b.turning = {}, b.along = 0, b.asked = {};
+        }
+    }
+    stirred_.clear();
+}
+
 Box World::place_of(std::uint32_t slot, During time) const {
     const Body& b = bodies_[slot];
     const Bound now = just_round(slot);

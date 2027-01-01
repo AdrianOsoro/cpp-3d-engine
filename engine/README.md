@@ -820,7 +820,8 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   damped spring. Joints that do not give at all were tried: a chain of thirty links, struck once, flew to pieces. The price: with twice a link's
   weight at its end such a chain gets 2 % longer when it swings, with twenty times 7 %. A rope joint beside it, from the first link to the weight, brings
   that below 0.1 %. Three welded boxes hang 1.5 cm lower at their end, six 22 cm: what should be stiff is better one body. A pendulum
-  swings as the formula says, to 0.0001 s, and after a minute as wide as at first (`engine_joint_test`).
+  swings as the formula says, to 0.0001 s, and after a minute as wide as at first (`engine_joint_test`). A joint breaks when more newtons pull at it than
+  `breaks`, or when it passes on more newton metres than `breaks_turning`; `World::pull()` and `World::turning()` say how much that was in the last step.
 - **A person who falls is sixteen bones, and no joint of theirs bends further than ours.** `person()` (`rigid/people/doll.hpp`) makes the plan from the
   tables that engineers of movement use, for any height and weight, and `add()` puts it into the world. A shoulder, a hip or a neck is a ball joint
   with a cone in which the bone may lean and a limit to how far it twists about itself; elbows and knees are hinges that do not go back. Each joint
@@ -884,6 +885,19 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **A zone pushes nothing and only tells.** `Zones::look` gives after each step who came and who went (`rigid/effects/zones.hpp`). Whoever is so fast
   that they fly in and out within one step does both. Who is inside goes only when they are a centimetre out, or a crate that trembles on the edge
   would come and go all the time. Try it: `scripts/lab.sh --scene "Zones"`.
+- **No steady force drives a body through a wall.** What `World::carry` will do to the speed of a body in a step is known before, so the search for contacts
+  counts on it: a cube of 1 g that 10 N push is far behind a wall one step after it stood still. And since such a force comes back step after step, the
+  middle of a body that it presses on never goes more than half of the way that is left to the wall. With up to 1000 N on 1 g, a step cut into 1 to 16
+  parts, at boxes and at ground of triangles none gets through (`engine_rigid_forces_test`). What it does not promise: contacts are springs, and from about
+  200 times its weight on such a cube sinks in visibly before it stops.
+- **A body may spin as fast as it likes, up to a limit that the world tells.** More than an eighth of a round at once cannot be turned rightly, so until now
+  everything was slowed to 188 radians a second, in secret. What is faster is now turned in up to 16 goes, which is enough for 3016; `World::slowed()` counts whom
+  the last step had to slow even so. Two faults came to light that the limit had hidden. A tumbling plank with 100 radians a second took energy from nowhere:
+  now it keeps it to 0.2 % in ten seconds, up to 2900. And fast balls whirled each other ever faster from 2 m away (`engine_rigid_forces_test`).
+- **A force wakes what sleeps, but not for ever.** `World::carry` on a sleeping body used to do nothing, and said so only in a comment. Now it wakes the body, and
+  one that its friction holds falls asleep again after half a second. From then on the same force in every step, to 0.1 m/s2, lets it sleep: what changes less would
+  not keep it awake either. Pools, cars and nets leave sleepers alone, so they push with `World::carry_awake`, which is not compared: else a crate afloat in a
+  breeze would miss its lift as soon as it slept, and wake for ever. Whoever stops adding a force under which a body fell asleep has to call `wake()` (`engine_rigid_forces_test`).
 - **An explosion pushes what it can see.** `explode` (`rigid/effects/explosion.hpp`) cuts each body near it into patches of up to 25 cm (a large box
   into at most 8 by 8 on a side), and pushes in each that faces the blast with nothing between. So a wall shelters, what is hit low tips over, and
   light things fly farther, without a rule for any of it. The push on a square metre falls as 1 / distance, as in open air. What it does not do:
