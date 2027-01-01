@@ -1,9 +1,11 @@
 // From the things of a scene to what a picture shows.
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "engine/base/must.hpp"
 #include "engine/render/snapshot.hpp"
