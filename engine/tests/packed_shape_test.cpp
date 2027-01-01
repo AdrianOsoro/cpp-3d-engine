@@ -69,10 +69,30 @@ void one_box_for_all() {
     CHECK(throws<std::invalid_argument>([&] { packed(a, {.middle = {}, .half = {std::nanf(""), 1, 1}}); }));
 }
 
+// What goes to the card: the place and the picture as they were, and both directions nearly.
+void for_the_card() {
+    double normal = 0, along = 0;
+    for (int i = 0; i < 200'000; ++i) {
+        const double high = 1 - 2 * (i + 0.5) / 200'000, round = i * 2.399963, wide = std::sqrt(1 - high * high);  // evenly over a ball
+        const Vec3 way{static_cast<float>(wide * std::cos(round)), static_cast<float>(high), static_cast<float>(wide * std::sin(round))}, other{way.y, way.z, -way.x};
+        const ShapeCorner from{.at = way * 1234.5F, .normal = way, .texture = {way.x * 100, way.y}, .along = {other.x, other.y, other.z, i % 2 == 0 ? 1.0F : -1.0F}}, back = corner_of(card_corner(from));
+        CHECK(back.at == from.at && back.texture == from.texture && back.along[3] == from.along[3]);
+        normal = std::max(normal, degrees_apart(back.normal, way)), along = std::max(along, degrees_apart({back.along[0], back.along[1], back.along[2]}, other));
+    }
+    std::println("on the card: a normal is off by {:.4f} degrees at most, the way of a picture by {:.4f}", normal, along);
+    CHECK(normal < 0.0038 && along < 0.0076);
+    for (const Vec3 straight : {Vec3{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}) {
+        const ShapeCorner back = corner_of(card_corner({.at = {}, .normal = straight, .along = {straight.x, straight.y, straight.z, 1}}));
+        CHECK(back.normal == straight && back.along == (std::array<float, 4>{straight.x, straight.y, straight.z, 1}));
+    }
+    CHECK((corner_of(card_corner({.at = {}, .normal = {}, .along = {}})).normal == Vec3{0, 1, 0}));  // nothing is straight up
+}
+
 }  // namespace
 
 int main() {
     directions();
+    for_the_card();
     one_box_for_all();
     for (const auto& [name, shape] : strange_shapes()) {
         must_be_near(shape, packed(shape));

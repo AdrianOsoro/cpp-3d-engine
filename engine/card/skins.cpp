@@ -8,6 +8,7 @@
 #include <string>
 
 #include "engine/base/log.hpp"
+#include "engine/render/packed_shape.hpp"
 
 namespace engine {
 
@@ -20,7 +21,7 @@ constexpr std::uint32_t kAtOnce = 64;  // corners, as skin.comp says
 constexpr std::size_t kMostGroups = 65'535;  // each way, in one call: every card can do that many, and SDL does not tell of more
 // In one buffer: twice as many, and its size in bytes would not fit SDL's 32 bits any more and begin again from 0.
 constexpr std::size_t kMostCorners = std::size_t{1} << 26, kMostBones = kMostCorners;
-static_assert(kMostCorners * sizeof(ShapeCorner) <= 0xffffffffU && kMostBones * sizeof(Placement) <= 0xffffffffU);
+static_assert(kMostCorners * sizeof(CardCorner) <= 0xffffffffU && kMostBones * sizeof(Placement) <= 0xffffffffU);
 
 }  // namespace
 
@@ -120,7 +121,7 @@ void Skins::send(SDL_GPUCommandBuffer* buffer, const SkinProgram& program) {
     if (corners_ > room_[at_]) {
         const std::size_t more = std::bit_ceil(corners_);
         room_[at_] = 0;  // until it is there: the card may refuse it
-        bent_[at_] = make_buffer(device_, "corners that follow bones", SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE | SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, static_cast<std::uint32_t>(more * sizeof(ShapeCorner)));
+        bent_[at_] = make_buffer(device_, "corners that follow bones", SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE | SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, static_cast<std::uint32_t>(more * sizeof(CardCorner)));
         room_[at_] = more;
     }
     if (bones_.size() > bones_room_) {

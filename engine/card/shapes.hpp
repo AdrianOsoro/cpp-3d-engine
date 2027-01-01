@@ -20,6 +20,7 @@
 #include "engine/card/textures.hpp"
 #include "engine/card/worn_surfaces.hpp"
 #include "engine/platform/painter.hpp"
+#include "engine/render/packed_shape.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/shape_levels.hpp"
@@ -72,7 +73,7 @@ public:
         // Only of a shape that changes:
         std::vector<Corners> older;  // where its corners lay. A view holds those of its last picture; the others are free for the next change
         CardTransfer way;
-        std::vector<ShapeCorner> next;  // that the card does not have yet
+        std::vector<CardCorner> next;  // that the card does not have yet
         std::size_t many = 0;           // corners
         std::uint64_t changes = 0;
         std::size_t bytes = 0;  // on the card: what it was kept with

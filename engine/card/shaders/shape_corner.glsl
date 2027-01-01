@@ -27,9 +27,9 @@ vec3 level_colour(uint level) {  // for a look at the levels of detail, see Card
 invariant gl_Position;  // two programs of the card draw what has holes, and have to agree to the last bit
 
 void put_corner() {
-    const ShapeCorner corner = corners[gl_VertexIndex];
+    const ShapeCorner corner = opened(corners[gl_VertexIndex]);
     const ShapeThing thing = things[first.x + gl_InstanceIndex];
-    from_eye = place_in(thing, corner.at.xyz) + shift.xyz;
+    from_eye = place_in(thing, corner.at) + shift.xyz;
     const Surface made = surfaces[thing.made.x];
     surface = made.surface;
     if (thing.made.y != 0u) {
@@ -42,7 +42,7 @@ void put_corner() {
     surface.w = maps.look.x;
     own = vec4(maps.glows.rgb, maps.look.y);
     over.w = maps.there.y;
-    const vec2 one = corner.normal.zw, two = second_place();
+    const vec2 one = corner.texture_at, two = second_place();
     on_image = place_on(kOnColour, thing.made.x, one, two);
     on_others = vec4(place_on(kOnNormals, thing.made.x, one, two), place_on(kOnRoughMetal, thing.made.x, one, two));
     on_more = vec4(place_on(kOnShade, thing.made.x, one, two), place_on(kOnGlow, thing.made.x, one, two));
@@ -50,12 +50,12 @@ void put_corner() {
     tint = own_colour();
     mirrors = maps.mirrors;
 #else
-    on_image = corner.normal.zw;
+    on_image = corner.texture_at;
 #endif
     layer = first.y;
     // A shape that is stretched leans its surface the other way round, so normals do not turn as places do. These cross products are
     // right for both, but for the length, which the next program makes 1.
-    const vec3 upright = vec3(corner.at.w, corner.normal.xy), a = thing.rows[0].xyz, b = thing.rows[1].xyz, c = thing.rows[2].xyz;
+    const vec3 upright = corner.normal, a = thing.rows[0].xyz, b = thing.rows[1].xyz, c = thing.rows[2].xyz;
     normal = normalize(vec3(dot(cross(b, c), upright), dot(cross(c, a), upright), dot(cross(a, b), upright)));
     along = vec4(dot(a, corner.along.xyz), dot(b, corner.along.xyz), dot(c, corner.along.xyz), corner.along.w);
     gl_Position = on_picture(from_eye);

@@ -28,13 +28,20 @@ Caster ball_round(std::span<const ShapeCorner> corners) {
     return around;
 }
 
+std::vector<CardCorner> for_card(std::span<const ShapeCorner> corners) {
+    std::vector<CardCorner> out(corners.size());
+    std::ranges::transform(corners, out.begin(), card_corner);
+    return out;
+}
+
 }  // namespace
 
 ShapeHandle Shapes::keep(const Shape& shape, const ShapeLevels& levels) {
     must_fit(shape), must_fit(levels, shape.corners.size());
     Kept kept;
     if (!shape.triangles.empty()) {
-        kept.corners = std::make_shared<const CardBuffer>(filled(device_, "corners of a shape", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ | (shape.skin.empty() ? 0U : SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ), std::as_bytes(std::span(shape.corners))));
+        const std::vector<CardCorner> corners = for_card(shape.corners);
+        kept.corners = std::make_shared<const CardBuffer>(filled(device_, "corners of a shape", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ | (shape.skin.empty() ? 0U : SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ), std::as_bytes(std::span(corners))));
         if (!shape.skin.empty()) {
             kept.skin = Skins::keep(device_, shape);
         }
@@ -53,7 +60,7 @@ ShapeHandle Shapes::keep(const Shape& shape, const ShapeLevels& levels) {
         kept.count = static_cast<std::uint32_t>(shape.triangles.size());
         kept.many = shape.corners.size();
         kept.around = ball_round(shape.corners);
-        kept.bytes = std::span(shape.corners).size_bytes() + std::span(shape.triangles).size_bytes() + std::span(levels.triangles).size_bytes() + std::span(shape.skin).size_bytes() + std::span(shape.extra).size_bytes();
+        kept.bytes = std::span(corners).size_bytes() + std::span(shape.triangles).size_bytes() + std::span(levels.triangles).size_bytes() + std::span(shape.skin).size_bytes() + std::span(shape.extra).size_bytes();
     }
     const std::size_t bytes = kept.bytes;
     const ShapeHandle out = kept_.add(std::move(kept));
@@ -73,7 +80,7 @@ void Shapes::change(ShapeHandle shape, std::span<const ShapeCorner> corners) {
     if (!ENGINE_SHOULD(kept != nullptr && kept->many == corners.size() && !kept->skin.corners) || corners.empty()) {
         return;
     }
-    kept->next.assign(corners.begin(), corners.end());
+    kept->next = for_card(corners);
     kept->around = ball_round(corners);
     ++kept->changes;
 }

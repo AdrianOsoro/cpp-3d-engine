@@ -26,6 +26,19 @@ struct PackedCorner {
 };
 static_assert(sizeof(PackedCorner) == 24);
 
+// What the card's programs read of each corner, in 28 bytes (card/shaders/corner.glsl). The place is as it was: so there is no box, and corners that bones move, or that change from picture to
+// picture, lie as all others do.
+struct CardCorner {
+    Vec3 at;
+    std::array<std::int16_t, 2> normal{};
+    std::uint32_t along = 0;  // the first number in the lower 16 bits; then one bit, 1 if `side` is -1; and the second in 15 bits
+    std::array<float, 2> texture{};
+    friend bool operator==(const CardCorner&, const CardCorner&) = default;
+};
+static_assert(sizeof(CardCorner) == 28);
+CardCorner card_corner(const ShapeCorner& corner);
+ShapeCorner corner_of(const CardCorner& corner);  // as the card reads it: normal and along are off by at most 0.0076 degrees
+
 struct PackedBox {
     Vec3 middle, half;  // no half is negative
     friend bool operator==(const PackedBox&, const PackedBox&) = default;

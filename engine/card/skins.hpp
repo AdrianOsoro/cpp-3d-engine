@@ -41,7 +41,7 @@ public:
     void send(SDL_GPUCommandBuffer* buffer, const SkinProgram& program);
     void handed_in();
 
-    SDL_GPUBuffer* now() const { return bent_[at_].get(); }  // ShapeCorners
+    SDL_GPUBuffer* now() const { return bent_[at_].get(); }  // CardCorners
     SDL_GPUBuffer* before() const { return bent_[1 - at_].get(); }
     struct Was {
         bool again = false;  // in now(), and not in before()
