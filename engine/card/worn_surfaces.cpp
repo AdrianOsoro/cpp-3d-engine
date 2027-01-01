@@ -14,7 +14,7 @@ static_assert(sizeof(Surface) == 48);  // as Surface in shaders/shape.glsl
 
 template <typename One>
 bool put(std::vector<One>& all, std::uint32_t number, const One& to) {  // false if it is there already
-    if (number < all.size() && std::memcmp(&all[number], &to, sizeof(to)) == 0) {
+    if (number < all.size() && std::ranges::equal(std::as_bytes(std::span(&all[number], 1)), std::as_bytes(std::span(&to, 1)))) {
         return false;
     }
     all.resize(std::max<std::size_t>(all.size(), number + std::size_t{1}));
