@@ -82,7 +82,7 @@ JointId World::connect(const JointSetup& setup) {
         j.axis = middle;
     }
     j.lean = s.lean;
-    j.low = s.low, j.high = s.high, j.breaks = s.breaks, j.motor = s.motor, j.spring = s.spring;
+    j.low = s.low, j.high = s.high, j.breaks = s.breaks, j.breaks_turning = s.breaks_turning, j.motor = s.motor, j.spring = s.spring;
     pose_of(j);
     wake(s.a), wake(s.b);
     list_apart();
@@ -336,9 +336,11 @@ void World::break_joints(float seconds) {
     for (const std::uint32_t i : joint_order_) {
         Joint& j = joints_[i];
         const Pose p = pose_of(j);
-        const float free = j.kind == JointKind::hinge || j.kind == JointKind::ball ? 0 : j.below - j.above + j.drive + j.swing;
-        j.pull = length(j.hold + p.axis * free) / part;
-        if (j.pull > j.breaks) {
+        const float free = j.below - j.above + j.drive + j.swing;  // along its axis a push, or about it a turning
+        const bool turns = j.kind == JointKind::hinge || j.kind == JointKind::ball;
+        j.pull = length(j.hold + p.axis * (turns ? 0 : free)) / part;
+        j.turning = length(turns ? j.twist + p.axis * free - p.leans_about * j.leaned : j.twist) / part;
+        if (j.pull > j.breaks || j.turning > j.breaks_turning) {
             disconnect({i, j.round});
         }
     }

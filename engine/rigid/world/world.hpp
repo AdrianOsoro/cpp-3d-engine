@@ -111,6 +111,7 @@ public:
     // These ask for a joint that is alive.
     float measure(JointId id) const { return joints_[id.slot].measure; }  // of a hinge: also beyond a full turn
     float pull(JointId id) const { return joints_[id.slot].pull; }        // newtons, in the last step
+    float turning(JointId id) const { return joints_[id.slot].turning; }  // newton metres, the same
     void set_motor(JointId id, Motor motor);                              // wakes both
     void set_spring(JointId id, Spring spring);
 
@@ -243,10 +244,10 @@ private:
         bool alive = false, touch = false;
         Vec3 on_a, on_b, axis;       // each as its own body sees it, the axis as `a` does
         Quat lies;                   // how `b` lay as seen from `a`
-        float low = 0, high = 0, lean = 0, breaks = 0;
+        float low = 0, high = 0, lean = 0, breaks = 0, breaks_turning = 0;
         Motor motor;
         Spring spring;
-        float measure = 0, pull = 0;
+        float measure = 0, pull = 0, turning = 0;
         // The pushes so far in this step: they are kept for the next.
         Vec3 hold, twist;            // on the shared point, and against turning
         float below = 0, above = 0, drive = 0, swing = 0, leaned = 0;  // of the limits, the motor, the spring, and the cone
