@@ -37,6 +37,8 @@ public:
     std::size_t extra_bytes() const { return marks_ ? sizeof(Marks) : 0; }
 
 private:
+    friend class CellsInOrder;
+    bool find_bytes(const PackedSection& section);  // true: it is made of runs
     static constexpr std::size_t kMarkEvery = 128;
     struct Marks {
         std::array<std::uint16_t, kSectionCells / kMarkEvery> run;    // the run that holds cell number i * kMarkEvery
@@ -50,6 +52,31 @@ private:
     std::shared_ptr<const Marks> marks_;
     CellId everywhere_ = kEmpty;
     std::uint8_t bits_ = 0;
+};
+
+// Reads some cells of a packed section, each at the place of the one before or behind it. That needs no marks, so it is made at once.
+// Its bytes must live as long as this.
+class CellsInOrder {
+public:
+    explicit CellsInOrder(const PackedSection& section);
+
+    CellId at(std::size_t index) {
+        if (!runs_) {
+            return plain_.at(index);
+        }
+        while (index >= end_) {
+            end_ += next_[step_ - 1] + std::size_t{1};
+            next_ += step_;
+        }
+        const std::uint8_t* const run = next_ - step_;
+        return plain_.entry(step_ == 2 ? run[0] : static_cast<std::size_t>(run[0] | run[1] << 8));
+    }
+
+private:
+    SectionReader plain_;
+    bool runs_ = false;
+    std::size_t step_ = 0, end_ = 0;  // bytes of a run; the place behind the run before next_
+    const std::uint8_t* next_ = nullptr;
 };
 
 // Columns of sections made ready for a map. That takes some 25 ms for a region of 512 x 512 m, so it is done where no frame

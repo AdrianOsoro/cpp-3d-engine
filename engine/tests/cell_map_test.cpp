@@ -3,6 +3,7 @@
 
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
+#include "engine/voxel/mesh.hpp"
 
 using namespace engine;
 
@@ -13,6 +14,21 @@ void same_as_unpacked(const Cells& cells) {
     const SectionReader reader(packed);
     for (std::size_t i = 0; i < kSectionCells; ++i) {
         CHECK(reader.at(i) == cells[i]);
+    }
+    for (const std::size_t step : {std::size_t{1}, std::size_t{31}, std::size_t{700}}) {
+        CellsInOrder in_order(packed);
+        for (std::size_t i = 0; i < kSectionCells; i += step) {
+            CHECK(in_order.at(i) == cells[i] && in_order.at(i) == cells[i]);
+        }
+    }
+    const Borders all = Borders::of(packed, cells);
+    for (const Side side : kSides) {
+        const Borders one = Borders::of_side(packed, side);
+        for (int v = 0; v < kSectionEdge; ++v) {
+            for (int u = 0; u < kSectionEdge; ++u) {
+                CHECK(one.at(side, u, v) == all.at(side, u, v));
+            }
+        }
     }
 }
 

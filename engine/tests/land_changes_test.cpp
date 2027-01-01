@@ -414,7 +414,7 @@ void test_refused_memory() {
     const Picture before = game.picture();
     Picture right;
     int refused = 0;
-    for (const long after : {-1, 0, 7, 40, 79, 100, 120, 140, 160, 180, 200, 230, 300, 500}) {  // requests until one fails; first without
+    for (const long after : {-1, 0, 3, 7, 14, 25, 40, 60, 79, 100, 120, 140, 160, 180, 200, 230, 300, 500}) {  // requests until one fails; first without
         const CellId glow = game.number("glow");
         Deed tower;
         for (int y = 10; y < 34; ++y) {
