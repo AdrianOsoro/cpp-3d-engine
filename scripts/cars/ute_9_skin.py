@@ -10,6 +10,7 @@ from ute_8_skin import AXLES, HALF, REAR, SIDE
 from ute_8_skin import LINE as EIGHTH
 from ute_8_skin import SHOULDER as EIGHTHS_SHOULDER
 from ute_8_skin import WING_TOP as EIGHTHS_WING_TOP
+from ute_8_skin import narrows
 
 LINE = [(0, -0.978), (0.20, -0.974), (0.35, -0.958), (0.455, -0.930), (0.54, -0.885), (0.64, -0.812), (0.72, -0.737), (0.80, -0.648), (0.855, -0.570), (0.885, -0.50), (0.902, -0.42), (0.908, -0.33), (0.908, -0.20), (HALF, -0.05), (HALF, 3.60), *EIGHTH[12:]]
 FRONT = table([(0.36, 0.14), (0.42, 0.085), (0.47, 0.035), (0.52, 0.010), (0.58, 0.0), (0.80, 0.0), (0.85, 0.040), (0.90, 0.066), (1.00, 0.070), (1.08, 0.066), (1.14, 0.066), (1.30, 0.14)], 0.012)
@@ -19,7 +20,7 @@ LEAN = 1.17  # how far the wing has rolled over there
 
 def swell(u, v):  # over the hind wheels, and behind the front ones, where the eighth's doors begin
     far = np.hypot(u - AXLES, v - 0.42), np.where(np.asarray(u) > -0.02, np.hypot(np.asarray(u) + 0.02, v - 0.42), np.abs(v - 0.42))
-    return 0.022 * (smooth((0.68 - far[0]) / 0.15) + smooth((0.68 - far[1]) / 0.15) * smooth((u + 0.05) / 0.35))
+    return 0.022 * (smooth((0.68 - far[0]) / 0.15) + smooth((0.68 - far[1]) / 0.15) * smooth((u + 0.05) / 0.35)) - narrows(u, v) * smooth(np.asarray(u) / 0.25)
 
 
 SHOULDER = table([(-0.60, 1.202), (-0.37, 1.193), (-0.298, 1.211), (-0.179, 1.223), (-0.05, 1.236), (0.05, 1.252), (0.15, 1.275), (0.25, 1.304), (0.35, 1.337)], 0.03)  # almost straight from the tip of the lamp to the pillar

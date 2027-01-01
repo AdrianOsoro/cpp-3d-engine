@@ -17,7 +17,7 @@ SIDE = table([(0.42, 0.055), (0.50, 0.034), (0.56, 0.020), (0.70, 0.008), (0.85,
 FRONT = table([(0.40, 0.13), (0.46, 0.075), (0.50, 0.050), (0.575, 0.012), (0.62, 0.0), (0.88, 0.0), (0.925, 0.012), (0.955, 0.050), (0.99, 0.064), (1.08, 0.080), (1.16, 0.095), (1.30, 0.13)], 0.010)
 UPRIGHT = table([(0.40, 0.13), (0.46, 0.075), (0.50, 0.050), (0.575, 0.012), (0.62, 0.0), (0.88, 0.0), (0.93, 0.004), (1.00, 0.013), (1.07, 0.022), (1.16, 0.050), (1.30, 0.13)], 0.010)  # between the lamps: the grille leans back by only seven degrees
 REAR = table([(0.40, 0.03), (0.80, 0.010), (0.90, 0.0), (1.20, 0.0), (1.33, 0.014)], 0.02)
-SHOULDER = table([(-0.54, 1.42), (-0.41, 1.30), (-0.30, 1.19), (-0.24, 1.170), (-0.16, 1.176), (-0.10, 1.186), (0.05, 1.220), (0.15, 1.254), (0.245, 1.298), (0.35, 1.338), (0.48, 1.364), (0.60, 1.376)], 0.02)  # height of the wing where it has rolled over
+SHOULDER = table([(-0.54, 1.42), (-0.41, 1.30), (-0.294, 1.191), (-0.245, 1.173), (-0.192, 1.170), (-0.106, 1.176), (-0.021, 1.197), (0.036, 1.222), (0.103, 1.247), (0.164, 1.266), (0.22, 1.290), (0.287, 1.308), (0.35, 1.335), (0.48, 1.364), (0.60, 1.376)], 0.015)  # height of the wing where it has rolled over; beside the bonnet solved so that the wing meets the seam
 
 
 # The bulge over a front wheel, by how far one is from the wheel's middle: close to the arch the wing stands out, and beyond a round edge it leans in quickly, so that
@@ -25,6 +25,13 @@ SHOULDER = table([(-0.54, 1.42), (-0.41, 1.30), (-0.30, 1.19), (-0.24, 1.170), (
 BULGE = table([(0.40, 0.022), (0.48, 0.024), (0.540, 0.031), (0.580, 0.034), (0.615, 0.032), (0.645, 0.026), (0.670, 0.011), (0.700, -0.012), (0.734, -0.034), (0.79, -0.045), (0.90, -0.047)], 0.008)
 
 LAMP_ENDS = table([(0.86, -0.55), (0.92, -0.50), (0.958, -0.420), (0.999, -0.373), (1.042, -0.333), (1.087, -0.297), (1.115, -0.284), (1.30, -0.284)], 0.008)  # the u of its outer edge
+NARROWS = table([(1.15, 0.0), (1.18, 0.014), (1.208, 0.019), (1.232, 0.026), (1.26, 0.030), (1.30, 0.030), (1.35, 0.028), (1.45, 0.014), (1.55, 0.004), (1.62, 0.0)], 0.012)
+
+
+def narrows(u, v):
+    """Level with the sills of the windows the cab grows narrower forwards, by three centimetres at the posts of the windscreen: how far it lies within its line there."""
+    return NARROWS(v) * smooth((1.45 - u) / 0.95)
+
 
 def swell(u, v):  # over the wheels, and where the grille stands more upright than the lamps beside it
     fore, hind = np.hypot(u + 0.02, v - 0.42), np.hypot(u - AXLES, v - 0.42)
@@ -33,6 +40,7 @@ def swell(u, v):  # over the wheels, and where the grille stands more upright th
     begins, over = np.interp(v, (0.85, 0.96, 1.15), (-0.52, -0.66, -0.80)), np.interp(v, (0.96, 1.15), (0.22, 0.52))  # along the lamp it fades in softly
     more = BULGE(ends) - plain
     more = more * smooth((u - begins) / over) * np.where(more > 0, smooth((0.50 - u) / 0.15), smooth((0.30 - u) / 0.28))  # and ends before the door
+    more = np.where(more > 0, more - narrows(u, v), np.minimum(more, -narrows(u, v)))
     return plain + more + (FRONT(v) - UPRIGHT(v)) * smooth((GRILLE_ENDS - u) / 0.24)
 
 
@@ -50,14 +58,14 @@ roof = Roof(table([(0.80, 1.690), (0.90, 1.728), (0.96, 1.749), (1.02, 1.768), (
 
 
 # The bonnet, which has to meet the wings, the lamps and the grille ---------------------------------------------------------------------------
-WING_TOP = table([(-1.06, 1.060), (-1.0, 1.068), (-0.87, 1.087), (-0.73, 1.103), (-0.59, 1.120), (-0.48, 1.131), (-0.38, 1.143), (-0.295, 1.153), (-0.24, 1.170), (-0.17, 1.198), (-0.10, 1.2255), (0.05, 1.271), (0.15, 1.320), (0.245, 1.385)], 0.012)  # v of the line between bonnet and wing, and of the lamps' upper edge
+WING_TOP = table([(-1.06, 1.060), (-1.0, 1.068), (-0.87, 1.087), (-0.73, 1.103), (-0.59, 1.120), (-0.48, 1.131), (-0.38, 1.139), (-0.294, 1.147), (-0.24, 1.168), (-0.192, 1.1815), (-0.106, 1.1945), (-0.021, 1.1985), (0.036, 1.2035), (0.103, 1.231), (0.164, 1.276), (0.22, 1.313), (0.287, 1.365)], 0.010)  # v of the line between bonnet and wing, and of the lamps' upper edge; the line from a side and a front photograph
 STRIP = [(0.0, 1.070), (0.200, 1.069), (0.360, 1.068), (0.420, 1.0667), (0.455, 1.0652), (0.474, 1.0642)]  # the bonnet's edge above the grille, (x, z)
 MIDDLE = table([(-0.945, 1.078), (-0.92, 1.100), (-0.87, 1.124), (-0.80, 1.148), (-0.58, 1.206), (-0.34, 1.243), (0.0, 1.276), (0.30, 1.300)], 0.05)
 
 
 def bonnet_edge():
     """From the foot of the windscreen along wing, lamp and grille to the middle of the nose: places on the skin."""
-    u = np.concatenate([np.linspace(0.245, -0.25, 32), np.linspace(-0.27, float(u_at(0.482)), 32)])
+    u = np.concatenate([np.linspace(0.287, -0.25, 36), np.linspace(-0.27, float(u_at(0.482)), 32)])
     x = np.linspace(STRIP[-1][0], 0, 44)
     return np.concatenate([wing(np.column_stack([u, WING_TOP(u)])), nose(-0.004)(np.column_stack([x, np.interp(x, *np.array(STRIP).T)]))])
 
@@ -65,9 +73,19 @@ def bonnet_edge():
 EDGE = bonnet_edge()
 
 
+_BESIDE = EDGE[:36][::-1]  # the edge beside the wing, from the lamp backwards
+
+
 def _free(x, y):  # the bonnet as it would be without its edge
-    field = 1 / (1 + np.exp((x - 0.43 - 0.17 * np.clip((y + 0.9) / 0.95, 0, 1)) / 0.022)) * smooth((y + 0.80) / 0.30)  # fades before the tip of the lamp: a dent would stand there
-    return MIDDLE(y) - np.maximum(MIDDLE(y) - SHOULDER(np.maximum(y, -0.26)), -0.03) * (x / 0.79) ** 2.6 + 0.012 * field
+    """Its middle is a field, a centimetre higher, that ends at a crease on each side. Above the lamps it falls slowly; behind them it stays full and rolls down late."""
+    crease = 0.405 + 0.18 * np.clip(y + 0.92, 0, 1)
+    field = 1 / (1 + np.exp((x - crease) / 0.014)) * smooth((y + 0.93) / 0.14)
+    full = MIDDLE(y) - 0.011
+    out, low = (np.interp(y, _BESIDE[:, 1], _BESIDE[:, k]) for k in (0, 2))
+    above = np.maximum(full + 0.011 - 1.173, -0.03) * (x / 0.79) ** 3.6
+    beside = np.maximum(full - low, 0.0) * (1 - np.clip(1 - (x / out) ** 3, 0, 1) ** 0.62)
+    share = smooth((y + 0.46) / 0.34)
+    return full - above * (1 - share) - beside * share + 0.011 * field
 
 
 bonnet = tied(_free, EDGE)

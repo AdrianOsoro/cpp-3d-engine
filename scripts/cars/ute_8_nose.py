@@ -16,15 +16,15 @@ DOOR = [(0.527, 0.523), (0.500, 0.560), (0.467, 0.662), (0.438, 0.846), (0.424, 
 
 
 def wings():
-    upper = [(u, float(WING_TOP(u))) for u in np.linspace(0.245, -0.284, 28)]
-    line = rounded([*DOOR, (0.479, 1.345), (0.474, 1.392), (0.400, 1.392), (0.300, 1.388), *upper, *REAR, *CORNER[::-1], *OVER_WING[::-1]], [0.02, 0.05, *[0.4] * 6, 0.004, 0.02, 0.1, 0.02, 0.02, *[0.4] * 26, 0.006, 0.03, 0.1, 0.1, 0.1, 0.006, 0.1, 0.1, 0.1, 0.1, 0.006, *[0.0] * (len(OVER_WING) - 1), 0.02])
+    upper = [(u, float(WING_TOP(u))) for u in np.linspace(0.287, -0.284, 28)]
+    line = rounded([*DOOR, (0.479, 1.345), (0.474, 1.392), (0.400, 1.392), (0.330, 1.3915), *upper, *REAR, *CORNER[::-1], *OVER_WING[::-1]], [0.02, 0.05, *[0.4] * 6, 0.004, 0.02, 0.1, 0.02, 0.02, *[0.4] * 26, 0.006, 0.03, 0.1, 0.1, 0.1, 0.006, 0.1, 0.1, 0.1, 0.1, 0.006, *[0.0] * (len(OVER_WING) - 1), 0.02])
     panel("wing", "paint", wing, grown(line, -GAP), LEFT, deep=0.05, cell=0.016, mirror=True)
     wheel_house(side, ROUND, (-0.02, 0.42))
 
 
 def hood():
     half = EDGE[:, :2]
-    back = [(x, 0.178 + 0.067 * (x / 0.754) ** 2) for x in np.linspace(0, 0.754, 16)[:-1]]
+    back = [(x, 0.178 + 0.109 * (x / 0.741) ** 2.4) for x in np.linspace(0, 0.741, 16)[:-1]]
     line = np.array([*back, *half, *[(-x, y) for x, y in half[-2:0:-1]], *[(-x, y) for x, y in back[:0:-1]]])
     panel("bonnet", "paint", bonnet, grown(rounded(line, 0.012, 0.02), -GAP), (0, -0.2, 1), deep=0.035, cell=0.018)
 
