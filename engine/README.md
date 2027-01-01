@@ -87,7 +87,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. It is `painter` and `window` together with the meshes of cells; who draws without cells includes those two. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. `stick`: what a push of a gamepad's stick means. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
-| `card/` | `card_painter`: draws with the graphics card, in this order: `draw_lists` (what is to be drawn), `draw_world` (land, models, sky, water, glass; `debug_lines` among them) and `finish_picture` (from light to colours, and the menu on top). `view_state`: what belongs to one view of the world, such as its pictures, its shadows and what is placed in it. `clouds`: the map of the clouds, drawn once in small pieces between the first pictures. `glow`: round what is very bright. `shadows`: draws the shadow maps of the sun. `water`: rivers and lakes. `puffs`: smoke, fire and sparks. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: the window. `sdl_input`: keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. Beside `panel/` the only folder that knows SDL. |
+| `card/` | `card_painter`: draws worlds of cells with the graphics card, and `card_renderer`: draws snapshots (`render/`) of any game. Both use `card_parts`, which makes a picture in this order: `draw_lists` (what is to be drawn), `draw_world` (land, models, sky, water, glass; `debug_lines` among them) and `finish_picture` (from light to colours, and the menu on top). `view_state`: what belongs to one view of the world, such as its pictures, its shadows and what is placed in it. `clouds`: the map of the clouds, drawn once in small pieces between the first pictures. `glow`: round what is very bright. `shadows`: draws the shadow maps of the sun. `water`: rivers and lakes. `puffs`: smoke, fire and sparks. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: the window. `sdl_input`: keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. Beside `panel/` the only folder that knows SDL. |
 | `panel/` | Knobs for developers' tools, over the picture: sliders, ticks, colours. Made with Dear ImGui 1.93.1 (`imgui/`, MIT, unchanged), which no other folder knows. A tool asks for it with `AppRules::panel` and says through `platform/knobs.hpp` what can be turned; a finished game has nothing of it. |
 | `app/` | What every game would otherwise write again: `game` (what a game is to the engine), `loop` (the order of a frame), `run` (opens card and window, catches errors, closes all). The only part that nothing else in the engine may use. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks, and what follows when one of them changes (`replica_rules`). |
@@ -132,11 +132,31 @@ What a program can link, each with all that it needs:
 |---|---|
 | `engine_core` | `base`, `animation`, `sound`, `minds`, `things`: for a game of any kind. No cells, no window |
 | `engine_rigid` | `rigid`, on `engine_core` alone. A server or a tool that only reckons needs no more than these two (`engine_core_alone_test`) |
-| `engine_render` | `render`, on `engine_core` alone: what a picture shows, without cells |
+| `engine_render` | `render` and what of `view` knows no cells, on `engine_core` alone: what a picture shows |
+| `engine_card_core` | `CardRenderer`, on those and SDL: the graphics card for games without cells (`engine_card_alone_test`) |
 | `engine` | all the rest that needs no graphics card: cells, and what is to be drawn |
 | `engine_card`, `engine_app` | the graphics card with the window, and the whole frame round a game |
 
 `measure` is in none of them, for it takes the place of `new` and `delete`.
+
+A game without cells draws like this, with `engine_card_core` alone:
+
+```cpp
+std::string why;
+const std::unique_ptr<Card> card = Card::open(Desktop::none, why);  // none, and why, if there is no graphics card
+CardRenderer renderer(*card);
+const MeshId round = renderer.keep(ball(32));
+const MaterialId red = renderer.keep(SurfaceMaterial{.surface = {.red = 0.8F, .green = 0.02F, .blue = 0.02F, .rough = 0.4F}});
+
+Snapshot snapshot;  // for each picture: clear() it, add what there is, draw
+snapshot.add({.at = {0, 1, 0}, .mesh = round, .material = red});
+const View view{.camera = Camera::looking({0, 1, 4}, {0, 1, 0}, 50, 320, 200), .width = 320, .height = 200};
+renderer.draw(snapshot, std::array{view});
+const std::vector<std::uint8_t> picture = renderer.rgb(view.id);  // three bytes a pixel
+```
+
+What moves gets an `InstanceId`, and smoothing over time then knows where it was, also when it gets another mesh. `card/card_renderer.hpp` says more. The window
+(`SdlWindow`) still shows only what a `CardPainter` draws.
 
 `GIT_SHALLOW` saves fetching the whole past, but CMake can do it for tags and branches only. With a commit, leave it out. A copy on the
 disk goes too: `add_subdirectory(../cpp-3d-engine/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,

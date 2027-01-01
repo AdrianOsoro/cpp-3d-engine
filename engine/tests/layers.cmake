@@ -17,7 +17,8 @@
 #                                    Who draws without cells gets no header of engine/voxel, not even by way of another: `with_cells` below names those that may
 #   engine/render                    base, animation, itself, and the headers of view/ without cells: what a picture shows, for any kind of game
 #   engine/menu                      base, voxel, platform, view, draw and itself: it decides nothing about blocks
-#   engine/card                      the parts above and SDL, which nobody else may know
+#   engine/card                      the parts above and SDL, which nobody else may know. card_renderer.hpp brings no header of engine/voxel along, and its library
+#                                    engine_card_core links nothing with cells
 #   engine/panel                     card, platform and itself, SDL, and ImGui, which nobody else may know; only tools may have a panel
 #   engine/app                       base, sound, voxel, platform, view, draw and itself; run.hpp and run.cpp, which open everything, also card
 #   engine/tools/lab                 nothing of the city: the engine's parts and itself
@@ -126,6 +127,9 @@ set(with_cells platform/screen view/figures view/known_land view/land_borders vi
 file(GLOB drawing RELATIVE ${ROOT}/engine ${ROOT}/engine/view/*.hpp ${ROOT}/engine/platform/*.hpp)
 list(TRANSFORM drawing REPLACE "\\.hpp$" "")
 list(REMOVE_ITEM drawing ${with_cells})
+if(EXISTS ${ROOT}/engine/card)
+  list(APPEND drawing card/card card/card_numbers card/card_renderer)  # and who draws snapshots with the card
+endif()
 if(NOT "platform/painter" IN_LIST drawing OR NOT "view/model" IN_LIST drawing)
   message(FATAL_ERROR "no painter.hpp or model.hpp: the check would prove nothing")
 endif()
@@ -220,6 +224,13 @@ string(REGEX MATCHALL "\n *target_link_libraries\\((engine|engine_core|engine_ri
 list(LENGTH links links)
 if(NOT links EQUAL 4)
   message(FATAL_ERROR "engine, engine_core, engine_rigid or engine_render links more than layers.cmake knows")
+endif()
+if(EXISTS ${ROOT}/engine/card)
+  file(READ ${ROOT}/engine/card/card.cmake card_lists)
+  string(REGEX MATCHALL "target_link_libraries\\(engine_card(_core)? [^)]*\\)" card_links "${card_lists}")
+  if(NOT card_links STREQUAL "target_link_libraries(engine_card_core PUBLIC engine_render PRIVATE SDL3::SDL3);target_link_libraries(engine_card PUBLIC engine_card_core engine PRIVATE SDL3::SDL3)")
+    message(FATAL_ERROR "engine_card_core or engine_card links something else than layers.cmake knows: ${card_links}")
+  endif()
 endif()
 
 list(REMOVE_ITEM failed "")
