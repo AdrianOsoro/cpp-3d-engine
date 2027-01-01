@@ -27,6 +27,7 @@ constexpr std::string_view kExtras = "EXTR";                     // second place
 constexpr std::string_view kBefore = "BEFO";                     // ShapePart::before, in the same way
 constexpr std::string_view kSkins = "SKIN", kBones = "BONE", kClips = "CLIP";  // the first has no count: a skin for each corner of each part
 constexpr std::string_view kLamps = "LAMP";
+constexpr std::string_view kNodes = "NODE", kMeshes = "MESH";  // of a mesh: its name, which node it stands at, and its pieces with a count of their own
 
 constexpr std::size_t kNumbersOfCorner = 12;
 static_assert(sizeof(ShapeCorner) == kNumbersOfCorner * sizeof(float));
@@ -53,6 +54,8 @@ void put(ByteWriter& to, Enum value) { to.number(static_cast<std::uint8_t>(value
 template <typename Enum>
     requires std::is_enum_v<Enum>
 void take(ByteReader& from, Enum& value) { value = static_cast<Enum>(from.number<std::uint8_t>()); }  // must_fit() sees whether it is one
+void put(ByteWriter& to, Quat value) { put(to, value.x), put(to, value.y), put(to, value.z), put(to, value.w); }
+void take(ByteReader& from, Quat& value) { take(from, value.x), take(from, value.y), take(from, value.z), take(from, value.w); }
 void put(ByteWriter& to, Vec3 value) { put(to, value.x), put(to, value.y), put(to, value.z); }
 void take(ByteReader& from, Vec3& value) { take(from, value.x), take(from, value.y), take(from, value.z); }
 template <typename T, std::size_t kMany>
@@ -95,6 +98,16 @@ void each(auto& lamp, const auto& with)
     requires requires { lamp.inner; }
 {
     with(lamp.name, lamp.kind, lamp.colour, lamp.strength, lamp.range, lamp.inner, lamp.outer, lamp.at, lamp.way);
+}
+void each(auto& node, const auto& with)
+    requires requires { node.baked; }
+{
+    with(node.name, node.parent, node.at, node.turn, node.size, node.mesh, node.bone, node.baked);
+}
+void each(auto& piece, const auto& with)
+    requires requires { piece.triangles, piece.part; }
+{
+    with(piece.part, piece.corner, piece.corners, piece.triangle, piece.triangles);
 }
 void put_fields(ByteWriter& to, const auto& of) {
     each(of, [&](const auto&... fields) { (put(to, fields), ...); });
@@ -231,6 +244,17 @@ Bytes packed(const ShapeModel& model) {
     section(kLamps, !model.lamps.empty(), [&](ByteWriter& to) {
         many(to, model.lamps.size());
         std::ranges::for_each(model.lamps, [&](const ShapeLamp& one) { put_fields(to, one); });
+    });
+    section(kNodes, !model.nodes.empty(), [&](ByteWriter& to) {
+        many(to, model.nodes.size());
+        std::ranges::for_each(model.nodes, [&](const ShapeNode& one) { put_fields(to, one); });
+    });
+    section(kMeshes, !model.meshes.empty(), [&](ByteWriter& to) {
+        many(to, model.meshes.size());
+        for (const ShapeMesh& mesh : model.meshes) {
+            to.text(mesh.name), to.number(mesh.stands), many(to, mesh.pieces.size());
+            std::ranges::for_each(mesh.pieces, [&](const ShapePiece& one) { put_fields(to, one); });
+        }
     });
     ByteWriter out;
     out.bytes(bytes_of(kWhat));
@@ -372,6 +396,19 @@ ShapeModel model_of(Sections& sections) {
         constexpr std::size_t kLeast = 2 + 1 + 13 * sizeof(float);
         model.lamps.resize(count(from, kLeast));
         std::ranges::for_each(model.lamps, [&](ShapeLamp& one) { take_fields(from, one); });
+    });
+    sections.take(kNodes, [&](ByteReader& from) {
+        constexpr std::size_t kLeast = 2 + 3 * sizeof(std::uint32_t) + 10 * sizeof(float) + 1;
+        model.nodes.resize(count(from, kLeast));
+        std::ranges::for_each(model.nodes, [&](ShapeNode& one) { take_fields(from, one); });
+    });
+    sections.take(kMeshes, [&](ByteReader& from) {
+        model.meshes.resize(count(from, 2 + 2 * sizeof(std::uint32_t)));
+        for (ShapeMesh& mesh : model.meshes) {
+            take(from, mesh.name), take(from, mesh.stands);
+            mesh.pieces.resize(count(from, sizeof(ShapePiece)));
+            std::ranges::for_each(mesh.pieces, [&](ShapePiece& one) { take_fields(from, one); });
+        }
     });
     return model;
 }

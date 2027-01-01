@@ -55,6 +55,9 @@ ShapeModel whole() {
     }
     out.parts[0].before = {{2, {1, 0, 0, -1}}, {5, {0, 1, 0, 1}}};
     out.lamps = {{.name = "sun", .kind = ShapeLamp::Kind::sun, .colour = {1, 0.5F, 0.25F}, .strength = 90'000, .at = {1, 2, 3}, .way = {0, -1, 0}}, {.name = "spot", .kind = ShapeLamp::Kind::spot, .range = 4, .inner = 0.1F, .outer = 0.2F}};
+    const auto triangles = static_cast<std::uint32_t>(out.parts[1].shape.triangles.size()), corners = static_cast<std::uint32_t>(out.parts[1].shape.corners.size());
+    out.nodes = {{.name = "car"}, {.name = "door", .parent = 0, .at = {1, 2, 3}, .turn = {0, 1, 0, 0}, .size = {1, 2, 3}, .mesh = 0, .baked = true}, {.name = "", .parent = 1, .mesh = 0}};
+    out.meshes = {{.name = "a door", .stands = 1, .pieces = {{.part = 1, .corners = corners, .triangles = triangles}}}, {.name = "nothing"}};
     return out;
 }
 
@@ -63,6 +66,7 @@ ShapeModel bent() {
     ShapeModel out = whole();
     out.skeleton.bones.resize(2);
     out.skeleton.bones[0].name = "root", out.skeleton.bones[1].name = "lid", out.skeleton.bones[1].parent = 0;
+    out.nodes[1].bone = 1;
     for (ShapePart& part : out.parts) {
         part.shape.skin.assign(part.shape.corners.size(), {.bones = {1, 0, 0, 0}, .shares = {200, 55, 0, 0}});
     }
@@ -109,6 +113,7 @@ std::string why_not(ByteView file) {
 }
 
 void check_same(const ShapeModel& a, const ShapeModel& b) {
+    CHECK(a.nodes == b.nodes && a.meshes == b.meshes);
     CHECK(a.materials == b.materials && a.pictures.size() == b.pictures.size() && a.reliefs.size() == b.reliefs.size() && a.numbers.size() == b.numbers.size());
     for (std::size_t i = 0; i < a.numbers.size(); ++i) {
         CHECK(a.numbers[i].kind == b.numbers[i].kind && a.numbers[i].width == b.numbers[i].width && a.numbers[i].height == b.numbers[i].height && a.numbers[i].rgba == b.numbers[i].rgba);
@@ -253,6 +258,18 @@ void test_what_does_not_fit() {
     refused([](ShapeModel& m) { m.numbers[0].kind = static_cast<NumberImage::Kind>(2); });
     refused([](ShapeModel& m) { m.parts[1].shape.extra.pop_back(); });
     refused([&](ShapeModel& m) { m.parts[1].shape.extra[0].texture[1] = none; });
+    refused([](ShapeModel& m) { m.nodes[1].parent = 1; });
+    refused([](ShapeModel& m) { m.nodes[1].mesh = 2; });
+    refused([](ShapeModel& m) { m.nodes[1].bone = 0; });
+    refused([](ShapeModel& m) { m.nodes[1].turn.w = 1; });
+    refused([](ShapeModel& m) { m.nodes[1].size.y = -1; });
+    refused([&](ShapeModel& m) { m.nodes[1].at.x = none; });
+    refused([](ShapeModel& m) { m.meshes[0].stands = 3; });
+    refused([](ShapeModel& m) { m.meshes[0].pieces[0].part = 3; });
+    refused([](ShapeModel& m) { m.meshes[0].pieces[0].corners -= 1; });
+    refused([](ShapeModel& m) { m.meshes[0].pieces[0].triangle = 3; });
+    refused([](ShapeModel& m) { m.meshes[0].pieces[0].triangles -= 1; });
+    refused([](ShapeModel& m) { m.meshes[1].pieces = m.meshes[0].pieces; });  // the same triangles twice
     refused([](ShapeModel& m) { m.parts[0].before[1].corner = 2; });
     refused([](ShapeModel& m) { m.parts[0].before[1].corner = 100'000; });
     refused([&](ShapeModel& m) { m.parts[0].before[1].along[2] = none; });
@@ -299,6 +316,7 @@ void test_damage() {
     for (ShapePart& part : small.parts) {
         part.shape.corners.resize(3), part.shape.triangles = {0, 1, 2}, part.shape.skin.resize(3), part.before.resize(part.before.empty() ? 0 : 1), part.shape.extra.resize(part.shape.extra.empty() ? 0 : 3);
     }
+    small.meshes[0].pieces[0].corners = small.meshes[0].pieces[0].triangles = 3;
     const Bytes ours = packed(small);
     Dice dice;
     int well = 0, refused = 0;

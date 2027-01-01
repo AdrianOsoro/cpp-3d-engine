@@ -15,6 +15,8 @@
 #include "engine/animation/clip.hpp"
 #include "engine/animation/skeleton.hpp"
 #include "engine/base/bytes.hpp"
+#include "engine/base/maths.hpp"
+#include "engine/base/rotation.hpp"
 #include "engine/view/relief.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/surface_maps.hpp"
@@ -82,6 +84,34 @@ struct ShapeLamp {
     float inner = 0, outer = 0.7853982F;   // of a spot, from its middle line: up to where it is full, and where it ends. Radians
     Vec3 at{}, way{0, 0, -1};               // where it stands and looks while nothing moves
 };
+inline constexpr std::uint32_t kNoNode = 0xffffffff, kNoMesh = 0xffffffff;
+// Some triangles of a part. In the parts all things are put in their places already, and a part has all that is of one material; this says which of it is one thing.
+struct ShapePiece {
+    std::uint32_t part = 0, corner = 0, corners = 0;  // the first, and how many
+    std::uint32_t triangle = 0, triangles = 0;        // the same in Shape::triangles, where each has three
+    friend bool operator==(const ShapePiece&, const ShapePiece&) = default;
+};
+// What one or more nodes show. It is there once, however many show it: as the node `stands` shows it, among the parts. piece_of() gives it by itself.
+struct ShapeMesh {
+    std::string name;
+    std::uint32_t stands = kNoNode;  // none: it follows bones with its skin, and no node moves it. That is glTF's rule
+    std::vector<ShapePiece> pieces{};
+    friend bool operator==(const ShapeMesh&, const ShapeMesh&) = default;
+};
+// A thing of the original, as it was named there, and what it hangs from. Whoever draws the parts needs none of this; it is for a game that wants to take a door off.
+struct ShapeNode {
+    std::string name;
+    std::uint32_t parent = kNoNode;  // comes before it in the list
+    Vec3 at{};                     // from its parent, as the two below: made larger, then turned, then shifted
+    Quat turn{};
+    Vec3 size{1, 1, 1};            // each way by itself, and never below 0
+    std::uint32_t mesh = kNoMesh;
+    // If it moves, the bone that moves it; what has none goes with the next above it that has one. The numbers here say where it is while nothing moves. Once the bones
+    // stand elsewhere it is where (the bone now) * inverse(the bone at rest) takes it: a bone of its own looks to +z, as in glTF, so the two places are not the same.
+    std::uint32_t bone = kNoBone;
+    bool baked = false;            // it was mirrored or leaned, which place, turn and size cannot say. So that is in the corners of its mesh, and in what hangs from it
+    friend bool operator==(const ShapeNode&, const ShapeNode&) = default;
+};
 struct ShapeModel {  // in metres, +y up, its front looks to -z
     std::vector<Image> pictures;
     std::vector<Relief> reliefs;
@@ -91,10 +121,19 @@ struct ShapeModel {  // in metres, +y up, its front looks to -z
     std::vector<Clip> clips{};   // what it can do
     std::vector<NumberImage> numbers{};  // for SurfaceMaps
     std::vector<ShapeLamp> lamps{};
+    std::vector<ShapeNode> nodes{};  // or none, if nobody knows them
+    std::vector<ShapeMesh> meshes{};
 };
+// Where each node stands in the model while nothing moves.
+std::vector<Placement> places_of(const ShapeModel& model);
+// One piece of a mesh by itself, as it has to be for the nodes that show it: put in the place of any of them it lies there. Its material is that of its part. Of a mesh that
+// follows bones it is as it lies in the model, with its skin; any other comes without. The model has to fit.
+Shape piece_of(const ShapeModel& model, const ShapeMesh& mesh, const ShapePiece& piece);
+
 // Throws std::invalid_argument if a part has no material, a material wants a picture or a relief that is not there or is of another kind, a skin a bone, or a
 // number is not finite or out of its bounds.
 void must_fit(const ShapeModel& model);
+void must_fit_nodes(const ShapeModel& model);  // the part of it that is about nodes and meshes
 
 Bytes packed(const ShapeModel& model);
 // `unknown` gets one line for each section that this program does not know, in words for the user. Without it the log tells.

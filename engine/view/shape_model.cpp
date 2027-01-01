@@ -136,6 +136,7 @@ void must_fit(const ShapeModel& model) {
             }
         }
     }
+    must_fit_nodes(model);
     must_fit(model.skeleton);
     for (const Clip& clip : model.clips) {
         if (clip.bones() != model.skeleton.bones.size()) {

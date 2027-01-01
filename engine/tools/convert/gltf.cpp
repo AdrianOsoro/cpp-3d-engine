@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <format>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -21,6 +22,7 @@
 #include "engine/tools/convert/bumps.hpp"
 #include "engine/tools/convert/gltf_bones.hpp"
 #include "engine/tools/convert/gltf_materials.hpp"
+#include "engine/tools/convert/gltf_nodes.hpp"
 #include "engine/tools/convert/gltf_numbers.hpp"
 
 namespace convert {
@@ -169,6 +171,11 @@ public:
         for (std::uint32_t i = 0; i < out_.model.parts.size(); ++i) {
             out_.model.parts[i].material = i;
         }
+        std::vector<std::uint32_t> part_of;
+        for (std::uint32_t parts = 0; const ShapePart& part : out_.model.parts) {
+            part_of.push_back(parts);
+            parts += part.shape.triangles.empty() ? 0 : 1;
+        }
         std::erase_if(out_.model.parts, [](const ShapePart& part) { return part.shape.triangles.empty(); });
         if (out_.model.parts.empty()) {
             refuse("it shows no triangles");
@@ -178,11 +185,23 @@ public:
             out_.model.clips = bones_->clips(out_.model.skeleton, farthest(out_.model));
         }
         tell(data_.lights_count > 0, "its lamps: they are kept, and nobody lights them yet");
+        nodes_.take(out_.model, part_of);
+        tell_otherwise();
         return std::move(out_);
     }
 
 private:
     void tell(bool there, std::string what) { convert::tell(out_.left_out, there, std::move(what)); }
+
+    void tell_otherwise() {
+        if (out_.model.nodes.size() > 1) {
+            out_.drawn_otherwise.push_back(std::format("that it is made of {} things with names, some of which hang from others: they are kept, and all that is of one material is drawn as one", out_.model.nodes.size()));
+        }
+        const auto thin = std::ranges::count_if(std::span(data_.materials, data_.materials_count), [&](const cgltf_material& one) { return one.alpha_mode == cgltf_alpha_mode_blend && out_.model.materials[static_cast<std::size_t>(&one - data_.materials)].clear > 0; });
+        if (thin > 0) {
+            out_.drawn_otherwise.push_back(std::format("that some of its surfaces are only partly there (glTF's BLEND, {} of its materials): that is kept, and as long as one number for all of a surface is drawn they look like glass, which mirrors", thin));
+        }
+    }
 
     // Everything that the scene shows, each with where it stands. No recursion, and no node twice: the file may be a trap.
     void walk() {
@@ -190,6 +209,7 @@ private:
             const cgltf_node* node;
             Matrix above;
             std::uint8_t bone;  // the nearest above it
+            Nodes::Above hangs{};
         };
         std::vector<Hangs> open;
         // Its front looks to +z and ours to -z: half a turn about the axis that points up.
@@ -208,18 +228,19 @@ private:
         bones_.emplace(data_, tops, half_turn, out_.left_out);
         open.reserve(tops.size());
         for (const cgltf_node* const node : tops) {
-            open.push_back({node, half_turn, 0});
+            open.push_back({node, half_turn, 0, {}});
         }
         tell(data_.scenes_count > 1, "all scenes but one");
         std::unordered_set<const cgltf_node*> seen;
         while (!open.empty()) {
-            const auto [node, above, bone_above] = open.back();
+            const auto [node, above, bone_above, hangs] = open.back();
             open.pop_back();
             if (!seen.insert(node).second || seen.size() > kMostNodes) {
                 refuse("its things hang in a loop, or there are too many");
             }
             const Matrix here = above * local(*node);
             const std::uint8_t bone = bones_->of(*node, bone_above);
+            const Nodes::Above now = nodes_.add(*node, hangs, bones_->own(*node));
             tell(node->has_mesh_gpu_instancing != 0, "copies made by an extension");
             if (node->light != nullptr) {
                 add_lamp(*node->light, here);
@@ -231,12 +252,16 @@ private:
                 } else if (bones_->any()) {
                     skin.bones = {bones_->stiff(bone)};
                 }
+                std::vector<Nodes::Piece> pieces;
                 for (const cgltf_primitive& piece : std::span(node->mesh->primitives, node->mesh->primitives_count)) {
-                    add(piece, skin.where, node->mesh->name, skin.bones, node->skin != nullptr);
+                    if (const std::optional<Nodes::Piece> added = add(piece, skin.where, node->mesh->name, skin.bones, node->skin != nullptr)) {
+                        pieces.push_back(*added);
+                    }
                 }
+                nodes_.show(now, *node->mesh, pieces, node->skin);
             }
             for (cgltf_node* const child : std::span(node->children, node->children_count)) {
-                open.push_back({child, here, bone});
+                open.push_back({child, here, bone, now});
             }
         }
     }
@@ -251,27 +276,27 @@ private:
         }
     }
 
-    // `bones`: of its joints, or the only one if it is `soft` no more; none: nothing of the model moves.
-    void add(const cgltf_primitive& piece, const Matrix& where, const char* name, std::span<const std::uint8_t> bones, bool soft) {
+    // `bones`: of its joints, or the only one if it is `soft` no more; none: nothing of the model moves. Returns what it has become, if anything.
+    std::optional<Nodes::Piece> add(const cgltf_primitive& piece, const Matrix& where, const char* name, std::span<const std::uint8_t> bones, bool soft) {
         if (piece.has_draco_mesh_compression) {
             refuse("it is packed with Draco, which we do not read: export it without compression");
         }
         if (piece.type != cgltf_primitive_type_triangles && piece.type != cgltf_primitive_type_triangle_strip && piece.type != cgltf_primitive_type_triangle_fan) {
             tell(true, "points and lines");
-            return;
+            return {};
         }
         tell(piece.targets_count > 0, "its shape keys");
         const cgltf_accessor* const places = find(piece, cgltf_attribute_type_position);
         if (places == nullptr || places->count == 0) {
-            return;  // glTF says: skip it
+            return {};  // glTF says: skip it
         }
         if (piece.material != nullptr && is_nothing(*piece.material)) {
-            return;  // nobody sees it, and it throws no shadow
+            return {};  // nobody sees it, and it throws no shadow
         }
         const double size = where.size();
         if (!std::isfinite(size) || size == 0) {
             tell(true, "the mesh " + named(name) + ", which is squeezed flat");
-            return;
+            return {};
         }
         const std::size_t count = places->count;
         if ((corners_ += count) > kMostCorners) {
@@ -303,6 +328,7 @@ private:
             skin.assign(count, {.bones = {bones[0], bones[0], bones[0], bones[0]}});
         }
 
+        const std::uint64_t sum = sum_of(at, normals, tangents, textures, extra, triangles, soft ? skin : std::vector<SkinCorner>{});
         const Matrix of_normals = where.for_normals();
         const float mirrored = size < 0 ? -1.0F : 1.0F;
         std::vector<ShapeCorner> corners(count);
@@ -360,9 +386,11 @@ private:
         }
         shape.corners.insert(shape.corners.end(), corners.begin(), corners.end());
         shape.skin.insert(shape.skin.end(), skin.begin(), skin.end());
+        const auto first_triangle = static_cast<std::uint32_t>(shape.triangles.size());
         for (const std::uint32_t corner : triangles) {
             shape.triangles.push_back(first + corner);
         }
+        return Nodes::Piece{{static_cast<std::uint32_t>(material), first, static_cast<std::uint32_t>(corners.size()), first_triangle, static_cast<std::uint32_t>(triangles.size())}, sum};
     }
 
     // The second places on pictures and the colours of the corners; nothing if none of these would change anything.
@@ -470,6 +498,7 @@ private:
     Read out_;
     std::size_t corners_ = 0;
     std::optional<Bones> bones_;
+    Nodes nodes_;
 };
 
 // Of what the file says it uses, what nobody here reads, each once and in order of the alphabet.
