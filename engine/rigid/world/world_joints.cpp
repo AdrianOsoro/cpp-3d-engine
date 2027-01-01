@@ -243,6 +243,16 @@ void World::measure_hinge(Joint& j) {
     }
 }
 
+// The same forces as in the step before, also if the parts of this one are longer or shorter.
+void World::last_for(Joint& j, float part) {
+    if (j.part > 0 && j.part != part) {
+        const float longer = part / j.part;
+        j.hold = j.hold * longer, j.twist = j.twist * longer;
+        j.below *= longer, j.above *= longer, j.drive *= longer, j.swing *= longer, j.leaned *= longer;
+    }
+    j.part = part;
+}
+
 // Each part of a step begins with the pushes of the one before.
 void World::push_again(Joint& j) {
     measure_hinge(j);

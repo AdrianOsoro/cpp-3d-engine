@@ -354,6 +354,34 @@ void test_threads() {
     std::println("threads: 1000 bodies end the same on 1, 4 and 16, to the last bit");
 }
 
+// Steps of changing length, as of a game that stutters: what stands goes on standing, and what hangs hangs still, since each step begins with the forces of
+// the one before and not with its pushes.
+void test_uneven_steps() {
+    World world;
+    world.add(ground());
+    std::vector<BodyId> all;
+    for (int i = 0; i < 5; ++i) {
+        all.push_back(world.add(crate({0, 0.5 + i, 0})));
+    }
+    Setup hook = ground({10, 10, 0}, {0.1f, 0.1f, 0.1f});
+    BodyId last = world.add(hook);
+    for (int i = 0; i < 4; ++i) {
+        const BodyId link = world.add(crate({10, 9.5 - i, 0}, {0.1f, 0.4f, 0.1f}));
+        world.connect({.a = last, .b = link, .at = {10, 10.0 - i, 0}});
+        all.push_back(last = link);
+    }
+    float fastest = 0;
+    for (int i = 0; i < 240; ++i) {
+        world.step(i < 120 || i % 2 == 0 ? kStep : kStep / 4);
+        for (const BodyId id : all) {
+            fastest = i < 120 ? 0 : std::max(fastest, length(world.velocity(id)));
+            world.wake(id);
+        }
+    }
+    std::println("with steps that are now whole, now a quarter as long, a tower and a chain move with {:.4f} m/s at most", fastest);
+    CHECK(fastest < 0.005f);
+}
+
 // How many fit into the 2 ms for physics. Not a check: a busy computer would fail it.
 void bench() {
     for (const unsigned threads : {1u, 4u, 8u}) {
@@ -455,5 +483,6 @@ int main(int count, char** words) {
     test_waking();
     test_heap();
     test_threads();
+    test_uneven_steps();
     std::println("rigid bodies: all good");
 }

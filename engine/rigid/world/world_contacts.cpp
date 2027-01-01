@@ -24,6 +24,7 @@ constexpr float kSamePush = 0.95f;     // cosine: of several directions, the one
 // Each point begins with the push that it had a step ago, so that what rests stays at rest. It is known again by its name, or, if it has a new
 // one, by its place: two boxes that lie on each other can be looked at from either side, and all names change when the other side wins.
 void World::remember(Contact& c, const Contact& was) {
+    c.part = was.part;
     std::array<bool, 4> found{}, given{};
     const auto take = [&](std::size_t i, std::size_t m) {
         const Contact::Point& q = was.point[m];

@@ -136,6 +136,8 @@ void World::find_arms(Contact& c) const {
 
 void World::begin(Contact& c, float part) {
     find_arms(c);
+    // It begins with the force of the step before, and how long a part is may have changed: by another step, or since something with joints has come to it.
+    const float longer = c.part > 0 && c.part != part ? part / c.part : 1;
     c.part = part;
     const Body &a = bodies_[c.a], &b = bodies_[c.b];
     const auto gives = [&](const Contact::Point& p, Vec3 way) {
@@ -149,6 +151,7 @@ void World::begin(Contact& c, float part) {
         p.per_rub = 1 / std::max(gives(p, side), gives(p, other));  // the heavier way for both: a little slower, never too much
         p.rest = p.gap - dot(p.on_b - p.on_a, c.away);
         p.coming = dot(b.velocity + cross(b.spin, p.on_b) - a.velocity - cross(a.spin, p.on_a), c.away);
+        p.push *= longer, p.rub = p.rub * longer;
         p.most_push = 0, p.given = {};
     }
 }
@@ -400,7 +403,7 @@ void World::solve_batch(const Batch& batch, float seconds) {
     };
     const Going softly = going(part, true), firmly = going(part, false);
     each([&](Contact& c) { begin(c, part); });
-    each_joint([&](Joint& j) { get_ready(j); });
+    each_joint([&](Joint& j) { last_for(j, part), get_ready(j); });
     for (int i = 0; i < parts; ++i) {
         for (const std::uint32_t k : bodies) {
             Body& b = bodies_[k];

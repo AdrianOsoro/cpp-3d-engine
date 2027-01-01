@@ -203,7 +203,7 @@ public:
         };
         std::array<Point, 4> point;
         float friction = 0, bounce = 0, rolling = 0;  // rolling: metres, times the push = the turning it takes away
-        float part = 0;                               // seconds in which each push acts: push / part is a force
+        float part = 0;                               // seconds in which each push acts: push / part is a force. Before the solver: in the last step
     };
     std::span<const Contact> contacts() const { return contacts_; }  // for debug lines and for sounds
     struct Hit {
@@ -298,6 +298,7 @@ private:
         // The pushes so far in this step: they are kept for the next.
         Vec3 hold, twist;            // on the shared point, and against turning
         float below = 0, above = 0, drive = 0, swing = 0, leaned = 0;  // of the limits, the motor, the spring, and the cone
+        float part = 0;              // seconds in which each of them acts
         Ready ready;
     };
     // What is the same for all that is solved in one part of a step.
@@ -366,6 +367,7 @@ private:
     static void measure_hinge(Joint& j);
     static Across pair_across(Vec3 axis, const Mat3& gives);
     void push_again(Joint& j);
+    static void last_for(Joint& j, float part);
     static void add_up(Joint& j, float part);
     void solve_joint(Joint& j, const Going& going);
     void hold_together(Joint& j, const Going& going);
