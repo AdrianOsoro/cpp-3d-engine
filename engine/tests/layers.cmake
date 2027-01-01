@@ -208,7 +208,7 @@ foreach(said
     "target_compile_options(engine_core PUBLIC -ffp-contract=off)"
     "target_compile_definitions(engine_core PUBLIC ENGINE_PROFILER=$<BOOL:\${ENGINE_PROFILER}>)"
     "target_link_libraries(engine_core PUBLIC Threads::Threads stdc++exp)"
-    "target_link_libraries(engine PUBLIC engine_core)"
+    "target_link_libraries(engine PUBLIC engine_render)"
     "target_link_libraries(engine_rigid PUBLIC engine_core)"
     "target_link_libraries(engine_render PUBLIC engine_core)")
   string(FIND "${engine_lists}" "\n${said}" place)

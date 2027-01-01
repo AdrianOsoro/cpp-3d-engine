@@ -22,21 +22,27 @@ target_link_libraries(engine_core PUBLIC Threads::Threads stdc++exp)  # the latt
 option(ENGINE_PROFILER "Note what every thread does (engine/base/profiler.hpp). It costs far less than one frame in a hundred" ON)
 target_compile_definitions(engine_core PUBLIC ENGINE_PROFILER=$<BOOL:${ENGINE_PROFILER}>)
 
-# The rest: worlds made of cells, and what draws.
-file(GLOB engine_sources CONFIGURE_DEPENDS voxel/*.cpp change/*.cpp physics/*.cpp ways/*.cpp hands/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp platform/*.cpp menu/*.cpp app/loop.cpp app/explain.cpp app/live_numbers.cpp app/record.cpp)
-add_library(engine ${engine_sources})
-target_link_libraries(engine PUBLIC engine_core)
+# What a picture shows, for games of any kind and for whoever draws it, and what of view/ knows no cells: shapes, pictures on them, cameras, light. A library of its
+# own, so that the linker sees too that it needs nothing of cells. A new file in view/ goes here, unless it is named as one of those that are about cells.
+set(view_of_cells figures land_borders land_changes land_light level_cells levels lit_cells loaded_land surface_of_cells world_loader.*)
+file(GLOB view_sources CONFIGURE_DEPENDS view/*.cpp)
+list(JOIN view_of_cells "|" view_of_cells)
+set(view_cell_sources ${view_sources})
+list(FILTER view_cell_sources INCLUDE REGEX "/(${view_of_cells})\\.cpp$")
+list(FILTER view_sources EXCLUDE REGEX "/(${view_of_cells})\\.cpp$")
+file(GLOB render_sources CONFIGURE_DEPENDS render/*.cpp)
+add_library(engine_render ${render_sources} ${view_sources})
+target_link_libraries(engine_render PUBLIC engine_core)
+
+# The rest: worlds made of cells, and what draws them.
+file(GLOB engine_sources CONFIGURE_DEPENDS voxel/*.cpp change/*.cpp physics/*.cpp ways/*.cpp hands/*.cpp creatures/*.cpp draw/*.cpp platform/*.cpp menu/*.cpp app/loop.cpp app/explain.cpp app/live_numbers.cpp app/record.cpp)
+add_library(engine ${engine_sources} ${view_cell_sources})
+target_link_libraries(engine PUBLIC engine_render)
 
 # Rigid bodies, a library of its own, so that a game without them does not carry them. Of the engine it uses only base/.
 file(GLOB_RECURSE rigid_sources CONFIGURE_DEPENDS rigid/*.cpp)
 add_library(engine_rigid ${rigid_sources})
 target_link_libraries(engine_rigid PUBLIC engine_core)
-
-# What a picture shows, for games of any kind and for whoever draws it. A library of its own, so that the linker sees too that it needs nothing of cells: of view/
-# it uses only headers.
-file(GLOB render_sources CONFIGURE_DEPENDS render/*.cpp)
-add_library(engine_render ${render_sources})
-target_link_libraries(engine_render PUBLIC engine_core)
 
 if(NOT ENGINE_AT_HOME)
   include(card/card.cmake)
