@@ -114,9 +114,8 @@ add_executable(real_life_test tests/real_life_test.cpp)
 target_link_libraries(real_life_test PRIVATE life real)
 target_compile_definitions(real_life_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME real_life_test COMMAND real_life_test)
-add_failing_test(real_life_tiles_test COMMAND real_life_test tiles
-  SAYS "seed 6: [^\n]* 1 stuck,.*failed: one.stuck == 0|failed: one.stuck == 0.*seed 6: [^\n]* 1 stuck,"
-  REASON "a tram holds junction 167 and waits for the track across lane 804, and the car that stands on that track waits for junction 167")
+add_test(NAME real_life_tiles_test COMMAND real_life_test tiles)
+set_tests_properties(real_life_tiles_test PROPERTIES SKIP_RETURN_CODE 77)
 add_executable(real_trains_test tests/real_trains_test.cpp)
 target_link_libraries(real_trains_test PRIVATE life real)
 target_compile_definitions(real_trains_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
@@ -150,9 +149,8 @@ add_failing_test(moving_life_test COMMAND moving_life_test MAY_PASS
 add_executable(crossing_life_test tests/crossing_life_test.cpp)
 target_link_libraries(crossing_life_test PRIVATE life real)
 target_compile_definitions(crossing_life_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
-add_failing_test(crossing_life_test COMMAND crossing_life_test MAY_PASS
-  SAYS "failed: all.(clipped == 0|waiting < 3000)"
-  REASON "in some runs somebody still stands on a crossing for minutes, 749 s once in ten runs, or brushes the front of a vehicle that stands over the beginning of a crossing by z -41, in two of ten; neither cause is known")
+add_test(NAME crossing_life_test COMMAND crossing_life_test)
+set_tests_properties(crossing_life_test PROPERTIES SKIP_RETURN_CODE 77)
 add_executable(life_test tests/life_test.cpp)
 target_link_libraries(life_test PRIVATE life)
 add_test(NAME life_test COMMAND life_test)

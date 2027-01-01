@@ -15,6 +15,7 @@ struct Obstacle {
     double moves = 0;      // it may be so much nearer to a vehicle's path in the next moment
     bool crosses = false;  // somebody on a crossing: here it matters where all of the vehicle's body goes
     double along_x = 1, along_z = 0;  // where they face
+    bool walks = false;    // somebody who walks by, and will make room for a vehicle that waits for them
 };
 
 struct Vehicle {

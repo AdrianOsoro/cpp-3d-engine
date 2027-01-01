@@ -27,6 +27,8 @@ constexpr double kNotOnTop = 9;
 constexpr int kTriesForATraveller = 10;  // in one step: the street ahead must fill before they are there
 constexpr ThingId kIdsForVehicle = 8;
 constexpr double kFollowGap = 1.7;
+constexpr double kWalkerSize = 0.4, kStandsStill = 0.004;
+constexpr double kGivesUp = 8;           // seconds that somebody waits for a vehicle in their way before they turn round
 constexpr double kPatience = 90;
 
 double distance(const Spot& a, const Spot& b) { return std::hypot(a.x - b.x, a.z - b.z); }
@@ -630,7 +632,7 @@ void Life::run_traffic() {
         if (network_.is_real() || w.setting != Setting::city || crossing) {
             // Who drives gives way to everyone on a crossing who is a step or two from their path and comes nearer. Who
             // stands there lets them pass; else each would wait for the other for ever.
-            obstacles.push_back({w.pose.at, network_.is_real() && crossing && w.waits_for < 0 && w.waited <= 0 ? 1.0 : 0.0, network_.is_real() && crossing && w.waits_for < 0, w.pose.along_x, w.pose.along_z});
+            obstacles.push_back({w.pose.at, network_.is_real() && crossing && w.waits_for < 0 && w.waited <= 0 ? 1.0 : 0.0, network_.is_real() && crossing && w.waits_for < 0, w.pose.along_x, w.pose.along_z, network_.is_real()});
         }
     }
     for (const Idler& i : idlers_) {
@@ -1055,6 +1057,17 @@ void Life::advance(Passerby& w) {
         }
         if (!may_go) {
             stand();
+            // A bus that turns here may need the place where they stand, and wait for them as they for it.
+            if (network_.is_real() && w.waited > kGivesUp && std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
+                    constexpr double kHardBy = 0.4;
+                    const Bodies b = traffic_.bodies(v);
+                    const Body me{w.pose.at, w.pose.along_x, w.pose.along_z, 0, kWalkerSize, kWalkerSize};
+                    return v.speed <= 0 && distance(b.vehicle.middle, me.middle) < 20 && (touch(b.vehicle, me, kHardBy) || (b.trailer && touch(*b.trailer, me, kHardBy)));
+                })) {
+                w.waits_for = -1;
+                w.direction = -w.direction;
+                w.waited = 0;
+            }
             return;
         }
         w.way = w.waits_for;
@@ -1088,7 +1101,7 @@ void Life::advance(Passerby& w) {
         // Once it has lost patience it squeezes past, all the way.
         if (blocked) {
             stand();
-            if (w.waited < 8) {
+            if (w.waited < kGivesUp) {
                 return;
             }
             // Between two that wait in a queue there may be just room enough. Whoever kept their distance there would hold up
@@ -1159,7 +1172,8 @@ void Life::advance(Passerby& w) {
     take(link);
 }
 
-void Life::order_walker(Passerby& w, bool is_new) {
+// Where they are after this step: they glide to where their way has led them.
+Pose Life::next_pose(const Passerby& w, bool is_new) const {
     const Walkway& way = walkways_.all()[static_cast<std::size_t>(w.way)];
     Pose pose = way.path.at(w.along);
     pose.along_x *= w.direction;
@@ -1183,8 +1197,8 @@ void Life::order_walker(Passerby& w, bool is_new) {
             const double t = most / away;
             goal = {lerp(w.pose.at.x, goal.x, t), goal.y, lerp(w.pose.at.z, goal.z, t)};
         }
-        if (distance(goal, w.pose.at) < 0.004) {
-            return;
+        if (distance(goal, w.pose.at) < kStandsStill) {
+            return w.pose;
         }
         if (away > 0.02) {
             pose.along_x = (goal.x - w.pose.at.x) / distance(goal, w.pose.at);
@@ -1192,6 +1206,50 @@ void Life::order_walker(Passerby& w, bool is_new) {
         }
     }
     pose.at = goal;
+    return pose;
+}
+
+// The glide from one way to the next, and from the kerb to the crossing, leads beside both, where a vehicle may stand.
+bool Life::runs_into_a_vehicle(const Passerby& w, const Pose& next) const {
+    constexpr double kMargin = 0.02;
+    const Body now{w.pose.at, w.pose.along_x, w.pose.along_z, 0, kWalkerSize, kWalkerSize}, then{next.at, next.along_x, next.along_z, 0, kWalkerSize, kWalkerSize};
+    return std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
+        const Bodies b = traffic_.bodies(v);
+        const auto meets = [&](const Body& its) {
+            // Whoever is touched already may walk away from it.
+            return touch(its, then, kMargin) && !(touch(its, now) && distance(its.middle, then.middle) > distance(its.middle, now.middle));
+        };
+        return distance(b.vehicle.middle, now.middle) < 20 && (meets(b.vehicle) || (b.trailer && meets(*b.trailer)));
+    });
+}
+
+// A step along their way, unless a vehicle is there.
+void Life::walk_on(Passerby& w) {
+    const auto place = std::tuple(w.way, w.along, w.direction, w.waits_for, w.arrives_at);
+    const double waited = w.waited;
+    advance(w);
+    if (!network_.is_real() || !runs_into_a_vehicle(w, next_pose(w, false))) {
+        return;
+    }
+    std::tie(w.way, w.along, w.direction, w.waits_for, w.arrives_at) = place;
+    w.waited = waited + kStepSeconds;
+    if (w.waited < kGivesUp) {
+        return;
+    }
+    // They turn round, and if there is no room to go to the other side of the path, they stay on this one.
+    w.waits_for = -1;
+    w.direction = -w.direction;
+    w.waited = 0;
+    if (runs_into_a_vehicle(w, next_pose(w, false))) {
+        w.aside = -w.aside;
+    }
+}
+
+void Life::order_walker(Passerby& w, bool is_new) {
+    const Pose pose = next_pose(w, is_new);
+    if (!is_new && (distance(pose.at, w.pose.at) < kStandsStill || (network_.is_real() && runs_into_a_vehicle(w, pose)))) {
+        return;
+    }
     w.pose = pose;
     const float yaw = yaw_of(pose.along_x, pose.along_z);
     const std::size_t followers = w.stroller.followers.size();
@@ -1256,7 +1314,7 @@ void Life::run_walkers() {
             walkers_.erase(walkers_.begin() + static_cast<std::ptrdiff_t>(i));
             continue;
         }
-        advance(w);
+        walk_on(w);
         order_walker(w, false);
     }
     for (const Watcher& w : watchers_) {
