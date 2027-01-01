@@ -34,7 +34,7 @@ struct CollapseLimits {
     std::size_t triangles = 0;                                    // it stops as soon as there are no more
     double cost = std::numeric_limits<double>::infinity();        // and before a step that costs more
     bool borders_stay = false;
-    double shine = 0;                                             // as in SimplerRules
+    std::vector<double> shines{};                                 // as in SimplerRules, of each shape; or none of any
 };
 Collapses collapse(std::span<const Shape* const> shapes, const JoinedShapes& all, const CollapseLimits& limits);
 

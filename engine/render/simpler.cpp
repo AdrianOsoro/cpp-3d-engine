@@ -26,14 +26,22 @@ constexpr std::size_t kCloseEnough = 100;  // of the triangles one in so many ma
 class Simplifying {
 public:
     Simplifying(std::span<const Shape* const> shapes, const SimplerRules& rules, Jobs* jobs) : shapes_(shapes), jobs_(jobs), all_(joined(shapes)) {
-        if (!(rules.shine >= 0 && std::isfinite(rules.shine))) {
+        if (!rules.shines.empty() && rules.shines.size() != shapes.size()) {
+            throw std::invalid_argument("how much light counts is said of each shape of a thing, or of none");
+        }
+        std::vector<double> shines(shapes.size(), static_cast<double>(rules.shine));
+        std::ranges::copy(rules.shines, shines.begin());
+        if (!std::ranges::all_of(shines, [](double one) { return one >= 0 && std::isfinite(one); })) {
             throw std::invalid_argument("how much light counts for a simpler shape is a number, not less than 0");
         }
         if (!(rules.error >= 0)) {
             throw std::invalid_argument("how far a simpler shape may be off is a number of metres, not less than 0");
         }
-        const double shine = static_cast<double>(rules.shine), most = kBeyond * (1 + shine) * static_cast<double>(rules.error) / all_.size;
-        done_ = collapse(shapes, all_, {.triangles = rules.triangles, .cost = most * most, .borders_stay = rules.borders_stay, .shine = shine});
+        const double shine = shines.empty() ? 0 : std::ranges::max(shines), most = kBeyond * (1 + shine) * static_cast<double>(rules.error) / all_.size;
+        if (shine == 0) {
+            shines.clear();
+        }
+        done_ = collapse(shapes, all_, {.triangles = rules.triangles, .cost = most * most, .borders_stay = rules.borders_stay, .shines = std::move(shines)});
         is_used_.assign(all_.points.size(), 0);
         std::ranges::for_each(all_.triangles, [&](std::uint32_t corner) { is_used_[all_.point_of[corner]] = 1; });
     }
@@ -46,6 +54,9 @@ public:
         return triangles >= this->triangles() ? 0 : std::min<std::size_t>(static_cast<std::size_t>(std::ranges::partition_point(done_.steps, [&](const Collapses::Step& one) { return one.triangles > triangles; }) - done_.steps.begin()) + 1, steps());
     }
     float error_after(std::size_t steps);
+    float seen_after(std::size_t steps, float error) const {  // the costs only grow from step to step
+        return steps == 0 ? error : std::max(error, static_cast<float>(std::min(std::sqrt(done_.steps[steps - 1].cost) * all_.size, static_cast<double>(std::numeric_limits<float>::max()))));
+    }
     SimplerThing thing_after(std::size_t steps, float error);
 
 private:
@@ -131,7 +142,7 @@ float Simplifying::error_after(std::size_t steps) {
 
 SimplerThing Simplifying::thing_after(std::size_t steps, float error) {
     done_.after(all_, steps, corners_, which_);
-    SimplerThing out{.shapes = std::vector<SimplerShape>(shapes_.size()), .triangles = which_.size(), .error = error};
+    SimplerThing out{.shapes = std::vector<SimplerShape>(shapes_.size()), .triangles = which_.size(), .error = error, .seen = seen_after(steps, error)};
     std::vector<std::vector<std::uint32_t>> triangles(shapes_.size());
     for (std::size_t i = 0; i < which_.size(); ++i) {
         const std::uint32_t shape = all_.shape_of[which_[i]];
@@ -144,7 +155,7 @@ SimplerThing Simplifying::thing_after(std::size_t steps, float error) {
         one.from = in_order_of_use(triangles[i], shapes_[i]->corners.size());
         one.shape = with_corners(*shapes_[i], one.from);
         one.shape.triangles = std::move(triangles[i]);
-        one.error = error;
+        one.error = error, one.seen = out.seen;
     }
     return out;
 }

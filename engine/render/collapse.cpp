@@ -151,7 +151,8 @@ double Collapser::in_the_air(std::uint32_t point, std::uint32_t onto, double eno
 double Collapser::shaded_wrong(std::uint32_t point, std::uint32_t onto, double enough) const {
     double sum = 0;
     for (const Ray& ray : star_) {
-        if (ray.second_point == onto || ray.third_point == onto) {
+        const double shine = limits_.shines[shape_of_[ray.own]];
+        if (ray.second_point == onto || ray.third_point == onto || shine == 0) {
             continue;
         }
         const Exact3 a = all_.points[onto], b = all_.points[ray.second_point], half = (a + b) * 0.5;
@@ -167,7 +168,7 @@ double Collapser::shaded_wrong(std::uint32_t point, std::uint32_t onto, double e
         const Exact3 was = looks_[ray.own].normal * best.shares[0] + looks_[under->second].normal * best.shares[1] + looks_[under->third].normal * best.shares[2];
         const Exact3 is = looks_[std::ranges::find(partners_, ray.own, &Partner::own)->far].normal + looks_[ray.second].normal;
         const Exact3 turned = unit_or(is, {}) - unit_or(was, {});
-        sum += limits_.shine * limits_.shine * dot(turned, turned) * length(cross(b - a, all_.points[ray.third_point] - a)) * 0.5;
+        sum += shine * shine * dot(turned, turned) * length(cross(b - a, all_.points[ray.third_point] - a)) * 0.5;
         if (sum >= enough) {
             break;
         }
@@ -211,7 +212,7 @@ Collapser::Choice Collapser::best(std::uint32_t point) {
         const double least = std::max(way.cost - kCancels, 0.0);
         if (std::max(least, away) + looks <= most_ && std::max(way.cost, away) + looks + shorter < out.key && may(point, onto)) {  // false too if it is no number
             const double off = std::max(away, in_the_air(point, onto, out.key));
-            looks += limits_.shine > 0 ? shaded_wrong(point, onto, out.key) : 0;
+            looks += !limits_.shines.empty() ? shaded_wrong(point, onto, out.key) : 0;
             const double cost = std::max(way.cost, off) + looks;
             if (std::max(least, off) + looks <= most_ && cost + shorter < out.key) {
                 out = {cost, cost + shorter, onto, looks};

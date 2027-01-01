@@ -29,6 +29,7 @@ struct SimplerRules {
     // How much light that falls wrongly counts beside a surface that lies wrongly. 0: only at each corner that goes, which will do for what is dull. About 1.5 for what mirrors, such as the paint of
     // a car: else light runs in streaks along the gaps round its doors. A level of the same size is then farther off.
     float shine = 0;
+    std::span<const float> shines{};  // of a thing of several shapes, each its own in place of `shine`: one for each shape, or none. See shine_of() in render/levels_of_detail.hpp
 };
 struct SimplerShape {
     Shape shape;
@@ -36,6 +37,8 @@ struct SimplerShape {
     // Metres: so far is the worst place of the old surface from the new one, or of the new from the old, or so large is a piece that was left out. Measured at every corner of the
     // old one, and at the middle and the three edges of every new triangle; what lies between can be off by a little more. Of a shape with bones as it was modelled.
     float error = 0;
+    // Metres, and no less than `error`: the same with normals, pictures and light that lie wrongly counted as so many metres. This is for the eye; a shadow has only the shape.
+    float seen = 0;
 };
 SimplerShape simpler(const Shape& shape, const SimplerRules& rules, Jobs* jobs = nullptr);
 
@@ -47,7 +50,7 @@ std::vector<SimplerShape> simpler_levels(const Shape& shape, const SimplerRules&
 struct SimplerThing {
     std::vector<SimplerShape> shapes;  // all with the error of the whole
     std::size_t triangles = 0;
-    float error = 0;
+    float error = 0, seen = 0;
 };
 SimplerThing simpler(std::span<const Shape* const> shapes, const SimplerRules& rules, Jobs* jobs = nullptr);
 std::vector<SimplerThing> simpler_levels(std::span<const Shape* const> shapes, const SimplerRules& rules = {}, Jobs* jobs = nullptr);
