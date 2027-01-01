@@ -3,7 +3,7 @@
 // side. What is drawn takes the mean of the eight probes round it.
 //
 // It is worked out on the processor, once for a scene and again whenever the sun has moved: rays from each probe say what it sees, what is seen is lit by
-// the sun, the sky and the probes near it, and so light goes from wall to wall. After Majercik, Guertin, Nowrouzezahrai and McGuire, "Dynamic Diffuse
+// the sun, the lamps, the sky and the probes near it, and so light goes from wall to wall. After Majercik, Guertin, Nowrouzezahrai and McGuire, "Dynamic Diffuse
 // Global Illumination with Ray-Traced Irradiance Fields" (2019), but with six numbers for each probe instead of a small picture, as Daylight has them.
 //
 // What it does not know: things that move. They get this light, but throw none. And light may come through a wall that is thinner than half the way from
@@ -21,6 +21,7 @@
 #include "engine/base/maths.hpp"
 #include "engine/base/rotation.hpp"
 #include "engine/view/daylight.hpp"
+#include "engine/view/lamps.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/triangle_tree.hpp"
 
@@ -51,8 +52,12 @@ public:
     // Throws std::invalid_argument if the box has fewer than two probes one way, more than 2^20 of them, or no size.
     explicit BouncedLight(const ProbeBox& box);
 
-    // Something that stands still. `colour`: how much of the light it throws back, on average over its picture; `shines`: light of its own.
+    // Something that stands still. `colour`: how much of the light it throws back, on average over its picture; `shines`: as Surface::shines. What only shows
+    // where a lamp is should not shine here as well, or its light comes twice.
     void add(const Shape& shape, const Transform& at, Vec3 colour, Vec3 shines = {});
+    // All the lamps there are, instead of those of before. What they light throws their light on; what stands before one keeps it away, whether that lamp has
+    // shadows on the card or not.
+    void use_lamps(std::span<const Lamp> lamps);
     // The light of that day. The first time it takes longest, for then each probe looks round: 3,000 probes in a street about a tenth of a second.
     LightProbes under(const Daylight& day, Jobs& jobs);
     LightProbes last() const { return {box_, probes_}; }
@@ -60,13 +65,16 @@ public:
 
 private:
     static constexpr std::size_t kRays = 256;  // from each probe
-    static constexpr int kTimes = 4;           // so often light goes on from wall to wall
+    static constexpr int kMostTimes = 64;      // light goes on from wall to wall until hardly any is left, but no more often than this
     struct Colours {
         Vec3 throws_back, shines, normal;
     };
     void look_round(Jobs& jobs);
+    void light_lamps(Jobs& jobs);
+    Vec3 from_lamps(Vec3 at, Vec3 normal) const;
     void shine_on(const Daylight& day, Jobs& jobs);
     void gather(const Daylight& day, Jobs& jobs);
+    bool still_changes() const;
     std::size_t count() const;
     Vec3 probe_at(std::size_t number) const;  // from the box's low corner
 
@@ -76,6 +84,8 @@ private:
     TriangleTree tree_;
     std::array<Vec3, kRays> rays_{};
     std::vector<TriangleTree::Hit> seen_;  // kRays for each probe
+    std::vector<Lamp> lamps_;
+    std::vector<Vec3> lamplight_;          // what the lamps give to what each ray meets, and it throws back; empty: not known yet
     std::vector<Vec3> sent_;               // the light that comes along each ray without the probes' own
     std::vector<Probe> probes_, before_;
 };

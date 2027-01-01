@@ -11,9 +11,10 @@ vec4 probes_on(int side, vec3 at) {
     return mix(textureLod(probes, vec3(on_picture, first), 0.0), textureLod(probes, vec3(on_picture, first + 1.0), 0.0), at.y - below);
 }
 
-// `side`: where the flat face itself looks. Its light is looked up a little before it, or probes behind it would count.
-vec3 light_around_on(vec3 from_eye, vec3 side, vec3 normal) {
-    const vec3 sky = sky_light_on(normal);
+// `side`: where the flat face itself looks. Its light is looked up a little before it, or probes behind it would count. `open`: how much of the sky reaches the
+// point, as the cells know it. That is for where there are no probes: they have seen for themselves what stands before the sky.
+vec3 light_around_on(vec3 from_eye, vec3 side, vec3 normal, float open) {
+    const vec3 sky = sky_light_on(normal) * open;
     if (frame.probes_low.w == 0.0) {
         return sky;
     }
@@ -27,3 +28,4 @@ vec3 light_around_on(vec3 from_eye, vec3 side, vec3 normal) {
     const vec4 found = probes_on(normal.x >= 0.0 ? 0 : 1, held) * share.x + probes_on(normal.y >= 0.0 ? 2 : 3, held) * share.y + probes_on(normal.z >= 0.0 ? 4 : 5, held) * share.z;
     return found.a < 1.0 / 256.0 ? sky : mix(sky, found.rgb / found.a, inside);
 }
+vec3 light_around_on(vec3 from_eye, vec3 side, vec3 normal) { return light_around_on(from_eye, side, normal, 1.0); }

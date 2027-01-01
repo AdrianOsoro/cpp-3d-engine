@@ -80,11 +80,11 @@ vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, f
     const vec3 not_found = mirrored * (1.0 - found.a);
     // What is dull mirrors only what the probes know, and then nobody needs to look for more.
     const float dull = frame.probes_low.w != 0.0 ? smoothstep(kStillClear, 0.75, look.x) : 0.0;
-    vec3 seen = dull < 1.0 ? mirrored_here(from_eye, bounced, look.x) : vec3(0.0);
+    vec3 seen = dull < 1.0 ? mirrored_here(from_eye, bounced, look.x) * arrives.x : vec3(0.0);
     if (frame.probes_low.w != 0.0 && look.x > kStillClear) {  // what is rough mirrors nearly half of all that is round it, and that is what the probes know
-        seen = mix(seen, light_around_on(from_eye, side, bounced), dull);
+        seen = mix(seen, light_around_on(from_eye, side, bounced, arrives.x), dull);
     }
-    const vec3 around = (light_around_on(from_eye, side, normal) * inside + seen * not_found) * arrives.x + frame.cells_glow.rgb * arrives.y * (inside + not_found);
+    const vec3 around = light_around_on(from_eye, side, normal, arrives.x) * inside + seen * not_found + frame.cells_glow.rgb * arrives.y * (inside + not_found);
     const vec3 of_around = around * with_light_thrown_back(corners, colour);
     vec3 all = frame.sun_light.rgb * sun + of_around + light_of_lamps(colour, look, normal, from_eye) + shines + found.rgb * mirrored;
     all += light_of_shadowed_lamps(colour, look, normal, side, from_eye);  // last: see there

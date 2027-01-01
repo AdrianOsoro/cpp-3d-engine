@@ -55,11 +55,12 @@ public:
         const std::array<Shape, kStuffs> shapes = make_street();
         for (std::size_t i = 0; i < kStuffs; ++i) {
             kept_[i] = painter_.keep_shape(shapes[i]);
-            thrown_.add(shapes[i], {}, colour_of(kSurfaces[i], coverings_.colour(kLayers[i])), Vec3{kSurfaces[i].shines[0], kSurfaces[i].shines[1], kSurfaces[i].shines[2]} * 0.5F);
+            thrown_.add(shapes[i], {}, colour_of(kSurfaces[i], coverings_.colour(kLayers[i])));  // the lantern's glass only shows where a lamp is, and the lamps are told below
         }
         lay_road(), lay_paving();
         plant_trees();
         house_.throw_light(houses_, thrown_);
+        thrown_.use_lamps(lamps_);
         park_cars();
         let_walk();
         painter_.mirror_around(MirrorBox{.from = {4, 1.6, 0}, .low = {-kLong, 0, -kFronts}, .high = {kLong, BrickHouse::kHigh + BrickHouse::kRidge, kFronts}});

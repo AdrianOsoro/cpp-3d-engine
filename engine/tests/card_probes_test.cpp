@@ -12,6 +12,7 @@
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/view/bounced_light.hpp"
+#include "engine/view/lit_cells.hpp"
 
 using namespace engine;
 
@@ -91,6 +92,31 @@ void test_the_same_everywhere(Card& card) {
     CHECK(most_apart(stage.take(kSome), by_sky) == 0);
 }
 
+// Cells know too how much of the sky gets to a place, and in a closed house it is nothing. But probes have seen the house themselves: what they say is not
+// darkened once more.
+void test_cells_do_not_darken_twice(Card& card) {
+    Stage stage(card);
+    stage.painter.throw_light({kBox, all_with(kSome)});
+    const Picture open = stage.take({});
+    std::vector<LitTexels> texels(8);
+    std::vector<LitSection> changed;
+    for (int i = 0; i < 8; ++i) {
+        LitTexels& to = texels[static_cast<std::size_t>(i)];
+        for (std::size_t k = 0; k < to.size(); k += 4) {
+            to[k] = to[k + 1] = to[k + 3] = 0, to[k + 2] = 255;  // all of it open, and all of it dark
+        }
+        changed.push_back({.at = Int3{i & 1, i >> 1 & 1, i >> 2} - Int3{1, 1, 1}, .texels = &to});
+    }
+    stage.painter.light_cells({.low = {-1, -1, -1}, .sections = {2, 2, 2}, .glow = {1, 1, 1}, .changed = changed});
+    const Picture closed = stage.take({});
+    std::println("in cells that the sky does not reach, the probes' light is at most {} of 255 away from what it is without cells", most_apart(open, closed));
+    CHECK(most_apart(open, closed) <= 1);
+    stage.painter.throw_light({});  // without probes the cells are asked as ever
+    const auto dark = at(stage.take(kSome), 100, 100);
+    std::println("and without probes it is dark there: {} {} {}", dark[0], dark[1], dark[2]);
+    CHECK(std::ranges::max(dark) <= 2);
+}
+
 // Each probe another light: every point of the ball gets what light_on() says.
 void test_as_reckoned(Card& card) {
     Stage stage(card);
@@ -134,6 +160,7 @@ int main() {
     }
     keep_driver_loaded();
     test_the_same_everywhere(*card);
+    test_cells_do_not_darken_twice(*card);
     test_as_reckoned(*card);
     std::println("ok");
 }

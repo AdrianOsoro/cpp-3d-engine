@@ -12,6 +12,7 @@ namespace {
 constexpr float kFar = 1000;        // metres, and then there is only the sky
 constexpr float kOff = 0.002F;      // so far before a surface a ray to the sun begins, or it would meet that surface itself
 constexpr float kAside = 0.3F;      // of the way between two probes: so far before a surface its light is looked up, or probes behind it would count
+constexpr float kHardlyAny = 0.002F; // of the brightest light there is: what comes after that nobody sees
 constexpr float kMostBehind = 0.1F; // if more of what a probe sees shows its back, the probe lies within something
 
 Vec3 times(Vec3 a, Vec3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
@@ -93,6 +94,11 @@ void BouncedLight::add(const Shape& shape, const Transform& at, Vec3 colour, Vec
     seen_.clear();  // all have to look round again
 }
 
+void BouncedLight::use_lamps(std::span<const Lamp> lamps) {
+    lamps_.assign(lamps.begin(), lamps.end());
+    lamplight_.clear();
+}
+
 std::size_t BouncedLight::count() const { return static_cast<std::size_t>(box_.counts.x) * static_cast<std::size_t>(box_.counts.y) * static_cast<std::size_t>(box_.counts.z); }
 
 Vec3 BouncedLight::probe_at(std::size_t number) const {
@@ -104,19 +110,35 @@ LightProbes BouncedLight::under(const Daylight& day, Jobs& jobs) {
     if (seen_.empty()) {
         look_round(jobs);
     }
+    if (lamplight_.empty()) {
+        light_lamps(jobs);
+    }
     shine_on(day, jobs);
     for (Probe& probe : probes_) {
         probe.light = {};
     }
-    for (int i = 0; i < kTimes; ++i) {
+    int times = 0;
+    do {
         gather(day, jobs);
-    }
+    } while (still_changes() && ++times < kMostTimes);
     return last();
+}
+
+bool BouncedLight::still_changes() const {
+    const auto largest = [](Vec3 a) { return std::max({a.x, a.y, a.z}); };
+    float brightest = 0, change = 0;
+    for (std::size_t i = 0; i < probes_.size(); ++i) {
+        for (std::size_t side = 0; side < 6; ++side) {
+            brightest = std::max(brightest, largest(probes_[i].light[side])), change = std::max(change, largest(probes_[i].light[side] - before_[i].light[side]));  // it only ever grows
+        }
+    }
+    return change > kHardlyAny * brightest;
 }
 
 void BouncedLight::look_round(Jobs& jobs) {
     tree_ = TriangleTree(corners_);
     probes_.assign(count(), {}), before_ = probes_;
+    lamplight_.clear();
     seen_.resize(count() * kRays), sent_.resize(count() * kRays);
     jobs.for_each(count(), [&](std::size_t number) {
         const Vec3 from = probe_at(number);
@@ -130,7 +152,37 @@ void BouncedLight::look_round(Jobs& jobs) {
     });
 }
 
-// What each ray meets, as the sun lights it.
+// What the lamps give to a dull white face, without what stands between.
+Vec3 BouncedLight::from_lamps(Vec3 at, Vec3 normal) const {
+    Vec3 sum{};
+    for (const Lamp& lamp : lamps_) {
+        const Vec3 way = (lamp.at - box_.low) - at;
+        const float metres = length(way), leans = dot(way, normal);
+        if (metres < lamp.reach && leans > 0 && metres > kOff && !tree_.any(at + normal * kOff, way * (1 / metres), metres - std::max(lamp.body, kOff))) {
+            sum = sum + lamp.light * (lamp_left(metres, lamp.reach) * leans / metres);
+        }
+    }
+    return sum;
+}
+
+void BouncedLight::light_lamps(Jobs& jobs) {
+    lamplight_.assign(seen_.size(), {});
+    if (lamps_.empty()) {
+        return;
+    }
+    jobs.for_each(count(), [&](std::size_t number) {
+        const Vec3 from = probe_at(number);
+        for (std::size_t i = 0; i < kRays && probes_[number].counts != 0; ++i) {
+            const TriangleTree::Hit hit = seen_[number * kRays + i];
+            if (hit.which != TriangleTree::kNone && dot(colours_[hit.which].normal, rays_[i]) < 0) {
+                const Colours& it = colours_[hit.which];
+                lamplight_[number * kRays + i] = times(it.throws_back, from_lamps(from + rays_[i] * hit.far, it.normal));
+            }
+        }
+    });
+}
+
+// What each ray meets, as the sun and the lamps light it.
 void BouncedLight::shine_on(const Daylight& day, Jobs& jobs) {
     // What leaves the scene meets the world beyond it, as daylight_at() has it: the lower, the more land and houses stand before the sky. So the light does
     // not jump where the box ends.
@@ -149,7 +201,7 @@ void BouncedLight::shine_on(const Daylight& day, Jobs& jobs) {
                 continue;
             }
             const Colours& it = colours_[hit.which];
-            light = it.shines;
+            light = it.shines * day.glowing + lamplight_[number * kRays + i];
             const float leans = dot(it.normal, day.to_sun);
             if (leans > 0 && dot(it.normal, rays_[i]) < 0 && !tree_.any(from + rays_[i] * hit.far + it.normal * kOff, day.to_sun, kFar)) {
                 light = light + times(it.throws_back, day.sun_light) * leans;

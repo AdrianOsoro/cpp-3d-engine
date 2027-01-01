@@ -86,10 +86,11 @@ Daylight dark() {
     day.sun_light = {}, day.sky_light = {}, day.clear_sky_light = {}, day.clouds_see = {};
     std::ranges::fill(day.sky, std::array<float, 4>{});
     std::ranges::fill(day.soft, Vec3{});
+    day.glowing = 1;
     return day;
 }
 
-// In a closed room whose walls all shine with 1 and throw back a half, there is 1 + 1/2 + 1/4 + ... = 2 everywhere; of that so much as the times count.
+// In a closed room whose walls all shine with 1 and throw back a half, there is 1 + 1/2 + 1/4 + ... = 2 everywhere.
 void test_room(Jobs& jobs) {
     BouncedLight light({.low = {0.5, 0.5, 0.5}, .counts = {5, 5, 5}, .apart = 1});
     light.add(box({0, 0, 0}, {5, 5, 5}, true), {}, {0.5F, 0.5F, 0.5F}, {1, 1, 1});
@@ -97,9 +98,63 @@ void test_room(Jobs& jobs) {
     const LightProbes probes = light.under(day, jobs);
     for (const Probe& probe : probes.probes) {
         CHECK(probe.counts == 1);
-        CHECK(std::ranges::all_of(probe.light, [](Vec3 side) { return near(side.x, 1.875F, 0.001F) && near(side.z, 1.875F, 0.001F); }));
+        CHECK(std::ranges::all_of(probe.light, [](Vec3 side) { return near(side.x, 2, 0.01F) && near(side.z, 2, 0.01F); }));
     }
-    CHECK(near(light_on(probes, day, {2.2, 0, 3.1}, {0, 1, 0}).y, 1.875F, 0.001F));
+    CHECK(near(light_on(probes, day, {2.2, 0, 3.1}, {0, 1, 0}).y, 2, 0.01F));
+}
+
+// A lamp in a white room as round as a ball, wherever it hangs there: on each wall lies what comes from the lamp itself and what the walls throw on, and of that
+// every one sends the same to every other. With I from the lamp at one metre, a radius r and walls that throw back a, all that the walls send to a face is
+// a I / r^2 / (1 - a); from a lamp in the middle there is I / r^2 / (1 - a) in all.
+void test_lamp(Jobs& jobs) {
+    constexpr float kRadius = 3, kBack = 0.6F;
+    Shape room = ball(64);
+    for (std::size_t i = 0; i < room.triangles.size(); i += 3) {
+        std::swap(room.triangles[i + 1], room.triangles[i + 2]);  // seen from within
+    }
+    for (ShapeCorner& corner : room.corners) {
+        corner.at = corner.at * kRadius;
+    }
+    BouncedLight light({.low = {-3, -3, -3}, .counts = {7, 7, 7}, .apart = 1});
+    light.add(room, {}, {kBack, kBack, kBack});
+    const Daylight day = dark();
+    for (const Place at : {Place{0, 0, 0}, Place{1.1, -0.7, 0.9}}) {
+        const Lamp lamp{.at = at, .light = {5, 2, 1}, .reach = 200};
+        light.use_lamps({&lamp, 1});
+        const LightProbes probes = light.under(day, jobs);
+        double worst = 0;
+        for (const Vec3 way : {Vec3{0, 1, 0}, unit({1, 2, 3}), unit({-3, 1, 0.5F}), unit({0.2F, -1, -1})}) {
+            const float walls = light_on(probes, day, Place{} + way * kRadius, way * -1).x, should = kBack * 5 / (kRadius * kRadius) / (1 - kBack);
+            worst = std::max(worst, std::abs(static_cast<double>(walls / should) - 1));
+            if (at == Place{}) {
+                const float all = walls + lamp.light.x * lamp_left(kRadius, lamp.reach), in_all = 5 / (kRadius * kRadius) / (1 - kBack);
+                CHECK(near(all, in_all, 0.03F * in_all));
+            }
+        }
+        std::println("a lamp at {} {} {} in a round room: what the walls send is at most {:.2f} % off", at.x, at.y, at.z, worst * 100);
+        CHECK(worst < 0.03);
+    }
+    light.use_lamps({});  // and without it there is nothing, not a little
+    const LightProbes none = light.under(day, jobs);
+    CHECK(std::ranges::all_of(none.probes, [](const Probe& probe) { return std::ranges::all_of(probe.light, [](Vec3 side) { return side == Vec3{}; }); }));
+}
+
+// What stands before a lamp keeps its light from what lies behind, but for the lamp's own body.
+void test_lamp_behind_wall(Jobs& jobs) {
+    const auto at_ground = [&](bool wall, float body) {
+        BouncedLight light({.low = {-3, 0.5, -3}, .counts = {4, 2, 4}, .apart = 2});
+        light.add(box({-20, -1, -20}, {20, 0, 20}), {}, {0.5F, 0.5F, 0.5F});
+        light.add(box({-0.2F, 2.3F, -0.2F}, {0.2F, 2.7F, 0.2F}), {}, {0.5F, 0.5F, 0.5F});  // the lamp's glass
+        if (wall) {
+            light.add(box({-20, 1.9F, -20}, {20, 2, 20}), {}, {});
+        }
+        const Lamp lamp{.at = {0, 2.5, 0}, .light = {1, 1, 1}, .reach = 20, .body = body};
+        light.use_lamps({&lamp, 1});
+        const Daylight day = dark();
+        return light_on(light.under(day, jobs), day, {1, 1, 1}, {0, -1, 0}).x;
+    };
+    std::println("a lamp over the ground gives {:.4f} from below; its glass takes {:.4f} of it if it counts, and behind a wall it is {:.4f}", at_ground(false, 0.4F), at_ground(false, 0), at_ground(true, 0.4F));
+    CHECK(at_ground(false, 0.4F) > 0.02F && at_ground(false, 0) == 0 && at_ground(true, 0.4F) == 0);
 }
 
 // With nothing round it, a probe gets what Daylight says that the sky gives.
@@ -154,6 +209,8 @@ int main() {
     test_tree();
     Jobs jobs;
     test_room(jobs);
+    test_lamp(jobs);
+    test_lamp_behind_wall(jobs);
     test_open(jobs);
     test_street(jobs);
     test_wrong();
