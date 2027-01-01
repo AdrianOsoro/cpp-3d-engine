@@ -14,6 +14,7 @@
 #   engine/things                    base and itself: a store for things of any kind of game
 #   engine/creatures                 base, voxel, physics, things and itself
 #   engine/view, platform, draw      other parts of engine/, but never the adapter
+#                                    Who draws without cells gets no header of engine/voxel, not even by way of another: `with_cells` below names those that may
 #   engine/menu                      base, voxel, platform, view, draw and itself: it decides nothing about blocks
 #   engine/card                      the parts above and SDL, which nobody else may know
 #   engine/panel                     card, platform and itself, SDL, and ImGui, which nobody else may know; only tools may have a panel
@@ -101,6 +102,42 @@ foreach(file ${app_files})
   find_strangers("${file}" "${allowed}" found)
   list(APPEND failed ${found})
 endforeach()
+# Every header of ours that comes along with `header`, directly or by way of others.
+function(all_included header result)
+  set(waiting ${header})
+  set(seen "")
+  while(waiting)
+    list(POP_FRONT waiting one)
+    file(STRINGS ${ROOT}/${one} lines REGEX "^[ \t]*#[ \t]*include[ \t]*\"engine/")
+    foreach(line ${lines})
+      string(REGEX REPLACE "^[^\"]*\"([^\"]*)\".*$" "\\1" path "${line}")
+      if(NOT path IN_LIST seen)
+        list(APPEND seen ${path})
+        list(APPEND waiting ${path})
+      endif()
+    endforeach()
+  endwhile()
+  set(${result} "${seen}" PARENT_SCOPE)
+endfunction()
+set(with_cells platform/screen view/figures view/known_land view/land_borders view/land_changes view/land_light view/level_cells view/levels view/lit_cells view/loaded_land
+  view/surface view/world_loader view/world_loader_parts)
+file(GLOB drawing RELATIVE ${ROOT}/engine ${ROOT}/engine/view/*.hpp ${ROOT}/engine/platform/*.hpp)
+list(TRANSFORM drawing REPLACE "\\.hpp$" "")
+list(REMOVE_ITEM drawing ${with_cells})
+if(NOT "platform/painter" IN_LIST drawing OR NOT "view/model" IN_LIST drawing)
+  message(FATAL_ERROR "no painter.hpp or model.hpp: the check would prove nothing")
+endif()
+foreach(header ${drawing})
+  all_included(engine/${header}.hpp along)
+  list(FILTER along INCLUDE REGEX "^engine/voxel/")
+  if(along)
+    list(APPEND failed "engine/${header}.hpp brings along ${along} and is not in with_cells")
+  endif()
+endforeach()
+all_included(engine/platform/screen.hpp along)  # this one may, and the check has to see it also two steps away
+if(NOT "engine/voxel/mesh.hpp" IN_LIST along OR NOT "engine/voxel/section.hpp" IN_LIST along)
+  message(FATAL_ERROR "the check does not notice which headers come along")
+endif()
 # The lab shows the engine alone. Its main file also keeps the driver loaded, as the tests do.
 check("^engine/(base|animation|sound|minds|voxel|physics|rigid|change|hands|things|creatures|view|platform|draw|app|tools/lab)/" ${ROOT}/engine/tools/lab)
 find_strangers(${ROOT}/engine/tools/lab.cpp "^engine/(app/run|panel/panel|tools/lab/lab|tests/card_leaks)\\.hpp$" found)

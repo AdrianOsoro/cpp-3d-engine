@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "engine/base/jobs.hpp"
-#include "engine/platform/screen.hpp"
+#include "engine/platform/painter.hpp"
 #include "engine/things/things.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/model.hpp"
