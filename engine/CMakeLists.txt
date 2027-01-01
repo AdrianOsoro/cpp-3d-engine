@@ -104,10 +104,11 @@ endfunction()
 #   PROJECT_DIR     knows the folder of the project
 #   LINK, SOURCES   libraries and files besides the usual ones
 #   PARTS           runs once for each part, side by side, and once more to see that no part is missing: tests/parts.hpp
+#   WRONG_PARTS     parts that are known to fail: for each the same file says why with add_failing_test()
 # Continuous integration builds the target engine_tests and runs the tests with this label: ctest -L engine_alone
 add_custom_target(engine_tests)
 function(engine_test name)
-  cmake_parse_arguments(PARSE_ARGV 1 this "NOT_ALONE;ON_CARD;PROJECT_DIR" "" "LINK;SOURCES;PARTS")
+  cmake_parse_arguments(PARSE_ARGV 1 this "NOT_ALONE;ON_CARD;PROJECT_DIR" "" "LINK;SOURCES;PARTS;WRONG_PARTS")
   if(this_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "engine_test(${name}): what is ${this_UNPARSED_ARGUMENTS}?")
   endif()
@@ -129,7 +130,7 @@ function(engine_test name)
       add_test(NAME ${short}_${part} COMMAND ${program} ${part})
       list(APPEND tests ${short}_${part})
     endforeach()
-    add_test(NAME ${short}_complete COMMAND ${program} complete ${this_PARTS})
+    add_test(NAME ${short}_complete COMMAND ${program} complete ${this_PARTS} ${this_WRONG_PARTS})
     list(APPEND tests ${short}_complete)
   else()
     add_test(NAME ${program} COMMAND ${program})
