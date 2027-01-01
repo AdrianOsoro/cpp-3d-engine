@@ -169,6 +169,11 @@ void test_far_from_the_middle() {
     CHECK(worst < 1e-3);
 }
 
+// Where a number does not fit, a static_assert would not compile if what happens were not defined.
+constexpr bool same_metres(double at, std::int32_t wanted) { return whole_metres({at, -at, 0}, 7) == std::array<std::int32_t, 4>{wanted, static_cast<std::int32_t>(-std::int64_t{wanted}), 0, 7}; }
+static_assert(same_metres(0, 0) && same_metres(204800, 204800) && same_metres(2147483647, 2147483647) && same_metres(-2147483647, -2147483647));
+static_assert(same_metres(4294967296.0 + 5, 5) && same_metres(3e9, 3'000'000'000 - 4'294'967'296) && same_metres(kFarthestPlace, -727379968));
+
 void test_materials_and_views() {
     SurfaceMaterials materials;
     const MaterialId oak = materials.add({.surface = {.red = 0.5F}, .colour = TextureId{3}});
