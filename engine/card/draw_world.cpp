@@ -26,8 +26,8 @@ struct CardPainter::Parts::WorldPass {
 };
 
 // The picture of the world, still as light: colours are made of it by finish_picture(). The order matters; each step says why it comes where it does.
-SDL_GPUTexture* CardPainter::Parts::draw_world(ViewState& view, SDL_GPUCommandBuffer* buffer, const Camera& camera) {
-    take_surroundings(view, buffer, camera);
+SDL_GPUTexture* CardPainter::Parts::draw_world(ViewState& view, SDL_GPUCommandBuffer* buffer, const Camera& camera, bool new_frame) {
+    take_surroundings(view, buffer, camera, new_frame);
     Frames frames = frames_of(view, camera);
     view.puffs.remember(frames.leaning, frames.frame);
     SDL_PushGPUVertexUniformData(buffer, 0, &frames.leaning, sizeof(frames.leaning));
@@ -109,8 +109,8 @@ void CardPainter::Parts::draw_after_solid(ViewState& view, WorldPass& to, Frames
 }
 
 // Lit as the world is, but for the lamps: which of them reach where is only known for what the eye sees.
-void CardPainter::Parts::take_surroundings(ViewState& view, SDL_GPUCommandBuffer* buffer, const Camera& camera) {
-    const std::size_t sides = surroundings->sides_due();
+void CardPainter::Parts::take_surroundings(ViewState& view, SDL_GPUCommandBuffer* buffer, const Camera& camera, bool new_frame) {
+    const std::size_t sides = surroundings->sides_due(new_frame);
     if (sides == 0) {
         return;
     }

@@ -41,6 +41,7 @@ struct CardPainter::ViewState {
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
     CardTexture moved;                                // see moved.glsl. Only for smoothing over time
     bool drawn = false;                               // at this size
+    std::uint64_t frame = 0;    // in which it was last drawn, see Parts::frame_number
     std::uint64_t changes = 0;  // as Parts::changes, of this view alone
 
     std::unique_ptr<TimeSmoother> smoother;  // while edges are smoothed over time

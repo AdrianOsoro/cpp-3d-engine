@@ -173,7 +173,7 @@ void CardPainter::Parts::go_on_with_clouds() {
     }
 }
 
-// Before each picture but the first, which should not have to wait.
+// Before the first picture of each frame, but not before a view's very first one, which should not have to wait.
 void CardPainter::Parts::step_clouds(const ViewState& view) {
     if (cloud_work && view.drawn) {
         go_on_with_clouds();

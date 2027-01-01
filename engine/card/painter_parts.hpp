@@ -169,7 +169,7 @@ struct CardPainter::Parts {
     void use_daylight(const Daylight& now);
     void begin_clouds(bool wanted);
     void go_on_with_clouds();
-    void step_clouds(const ViewState& view);
+    void step_clouds(const ViewState& view);  // once for each frame
     void make_clouds(bool wanted, Clouds when);
 
     // draw_lists.cpp
@@ -181,10 +181,10 @@ struct CardPainter::Parts {
     // draw_world.cpp
     struct Frames;
     struct WorldPass;
-    SDL_GPUTexture* draw_world(ViewState& view, SDL_GPUCommandBuffer* buffer, const Camera& camera);  // returns its light
+    SDL_GPUTexture* draw_world(ViewState& view, SDL_GPUCommandBuffer* buffer, const Camera& camera, bool new_frame);  // returns its light
     FrameUniform frame_of(const ViewState& view, const Camera& camera) const;  // without what the picture before has to do with it
     Frames frames_of(ViewState& view, const Camera& camera);
-    void take_surroundings(ViewState& view, SDL_GPUCommandBuffer* buffer, const Camera& camera);
+    void take_surroundings(ViewState& view, SDL_GPUCommandBuffer* buffer, const Camera& camera, bool new_frame);
     // `onto`: nothing, and the picture begins; or the light it has so far, and it goes on.
     std::array<SDL_GPUColorTargetInfo, 2> world_targets(const ViewState& view, SDL_GPUTexture* onto) const;
     SDL_GPUDepthStencilTargetInfo world_depth(const ViewState& view, SDL_GPUTexture* onto) const;
@@ -220,6 +220,10 @@ struct CardPainter::Parts {
     SDL_GPUSampleCount wanted_samples = SDL_GPU_SAMPLECOUNT_1, samples = SDL_GPU_SAMPLECOUNT_1;  // the second is 1 while edges are smoothed over time
     bool smooths = false;       // whether they are. For all views: the programs are made for it
     std::uint64_t changes = 0;  // of what the lists of a picture do not tell: new meshes, other colours, another sun. See ViewState::changes too
+    // What moves on with time and belongs to all views, as the clouds that fade in and the sides of the surroundings, does so once for each frame. A frame
+    // ends when a view is drawn that has had its picture in it. So with one view every picture is a frame, and nobody has to say where one begins.
+    std::uint64_t frame_number = 0;
+    bool begin_picture(ViewState& view);  // whether a frame begins with it
     bool film = true;  // see draw_film()
     bool tight_curves = true;  // see calm_curves()
 

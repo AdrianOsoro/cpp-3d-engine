@@ -41,6 +41,13 @@ CardPainter::ViewState::ViewState(Parts& parts) : glow(parts.device), eye(parts.
 
 CardPainter::~CardPainter() = default;
 
+bool CardPainter::Parts::begin_picture(ViewState& view) {
+    const bool begins = view.frame == frame_number;
+    frame_number += begins ? 1U : 0U;
+    view.frame = frame_number;
+    return begins;
+}
+
 void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     const Timed timed("draw");
     Parts& p = *parts_;
@@ -55,7 +62,10 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     if (!view.picture) {
         throw std::logic_error("there is no picture to draw into, since the last resize() failed");
     }
-    p.step_clouds(view);
+    const bool new_frame = p.begin_picture(view);
+    if (new_frame) {
+        p.step_clouds(view);
+    }
     Commands work(p.device);
     SDL_GPUCommandBuffer* const buffer = work.get();
     {
@@ -81,7 +91,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         view.changes += view.numbers.shadow_maps + view.numbers.lamp_shadow_maps;  // of the land, that are drawn anew for this picture
         view.smoother->begin(camera, p.content_of(view, camera));
     }
-    p.finish_picture(view, buffer, camera, p.draw_world(view, buffer, camera));
+    p.finish_picture(view, buffer, camera, p.draw_world(view, buffer, camera, new_frame));
     const Timed submitting("submit");
     view.shadows.handing_in();
     SDL_GPUFence* const fence = work.hand_in_with_fence("the graphics card did not take the picture");

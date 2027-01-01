@@ -17,8 +17,8 @@ class Surroundings {
 public:
     explicit Surroundings(SDL_GPUDevice* device);
     void use(const std::optional<MirrorBox>& box);
-    // How many sides want to be drawn for this picture: all six at first, and then one after another, since things move and the light changes.
-    std::size_t sides_due() const { return box_ ? (complete_ ? 1 : kSides) : 0; }
+    // How many sides want to be drawn for this picture: all six at first, and then one after another, a new one for each frame, since things move and the light changes.
+    std::size_t sides_due(bool new_frame) const { return !box_ ? 0 : !complete_ ? kSides : new_frame ? 1 : 0; }
     Camera next_side();  // and what it looks at
     // The pass into the side that next_side() has told, with its program bound.
     template <typename Draw>
