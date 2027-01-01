@@ -13,6 +13,7 @@ namespace {
 // How stiff a joint is. It gives a little, and in a long chain with a heavy end that adds up: 3 % for thirty links with twice a link's weight, 8 % with twenty
 // times, swung and struck hard. Joints that do not give at all are no way out: such a chain, struck once, flew to pieces. A rope from the first link to the weight is one.
 constexpr float kHertz = 60, kDamping = 10;
+constexpr float kBackwards = -0.8f;    // cosine: a bone that leans farther than that from the middle of its cone, 143 degrees, has no twist that could be told
 constexpr float kBlow = 1.0f / 60;  // seconds that a blow on a joint lasts: about half a swing of a wooden beam, as in breakable.hpp
 constexpr float kPi = std::numbers::pi_v<float>;
 
@@ -184,7 +185,8 @@ World::Pose World::pose_of(Joint& j) const {
         j.measure = std::remainder(2 * std::atan2(dot(Vec3{by.x, by.y, by.z}, j.axis), by.w), 2 * kPi);
         p.leans = std::atan2(sine, along);
         p.leans_about = sine > 1e-6f ? aside * (1 / sine) : across(p.axis).one;
-        p.axis = (p.axis + bone) * (1 / std::max(1 + along, 0.01f));
+        p.twists = along > kBackwards;
+        p.axis = p.twists ? (p.axis + bone) * (1 / (1 + along)) : bone;
         return p;
     }
     if (j.kind == JointKind::hinge) {
@@ -206,11 +208,20 @@ void World::get_ready(Joint& j) {
     r.pose = pose_of(j);
     const Pose& p = r.pose;
     const Body &a = bodies_[j.a], &b = bodies_[j.b];
+    // What a hinge or a slider holds with lies across its axis, which has turned since. What of it would now lie along the axis nothing would take back: it
+    // would go on to drive what should be free.
+    if (j.kind == JointKind::hinge) {
+        j.twist = j.twist - p.axis * dot(j.twist, p.axis);
+    } else if (j.kind == JointKind::slider) {
+        j.hold = j.hold - p.axis * dot(j.hold, p.axis);
+    }
     if (j.kind == JointKind::ball) {
         if (j.motor.strength > 0) {
             r.unturn = inverse(sum(a.loose, b.loose));
         }
-        if (std::isfinite(j.low) || std::isfinite(j.high)) {
+        if (!p.twists) {
+            j.below = j.above = 0;  // the limits wait until it can: near there the axis about which it twists grows without end, and so did their push
+        } else if (std::isfinite(j.low) || std::isfinite(j.high)) {
             r.free = way_of(a, b, {}, p.axis, p.axis);
         }
         if (has_cone(j.lean)) {
@@ -321,10 +332,10 @@ void World::solve_ball(Joint& j, const Going& going) {
         change(a, {}, by * -1);
         change(b, {}, by);
     }
-    if (std::isfinite(j.low)) {
+    if (j.ready.pose.twists && std::isfinite(j.low)) {
         stop_at(a, b, j.ready.free, j.below, j.measure - j.low, 1, going);
     }
-    if (std::isfinite(j.high)) {
+    if (j.ready.pose.twists && std::isfinite(j.high)) {
         stop_at(a, b, j.ready.free, j.above, j.high - j.measure, -1, going);
     }
     if (has_cone(j.lean)) {

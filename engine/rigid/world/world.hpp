@@ -265,6 +265,7 @@ private:
         float angle = 0;             // of a hinge, without whole turns
         Vec3 leans_about{};          // of a ball joint with a cone,
         float leans = 0;             // and by how much
+        bool twists = true;          // whether it can be said how far it is twisted
     };
     // One way in which two bodies can move against each other. A push of 1 pushes `b` along it and turns each about its own.
     struct Way {
