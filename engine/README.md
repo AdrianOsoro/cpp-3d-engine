@@ -486,6 +486,8 @@ engine::stand(skeleton, acting.stance(), stood);      // where each bone is
   four bones have it, once for each picture, and shadows, depths and the smoothing over time then take the result like any other shape. A test draws rods
   that were bent there beside the same rods bent by the processor: of 39 000 pixels none differs by more than 1 of 255. Twenty people of 9 944 triangles
   each cost 0.08 ms on a Radeon 780M, less than one of the three shadow maps that they are drawn into.
+  What cannot bend, because it has no skin, a bone is missing, or the 67 million corners that fit one picture are used up, stands as it was modelled; the log says so
+  and `CardNumbers::things_stiff` counts it. A shape with a skin and more than 4,194,240 corners is refused.
 
 A character in a game: `ShapeModel` from a file has the skeleton and the clips, a `Role` says what follows what, and then for each step
 `acting.step()`, `stand()`, `feet.stand_on()`, `skin()`, and for each picture `ShownModel::show(places, groups, who, bones)`. `tools/lab/people.cpp` is all of it.

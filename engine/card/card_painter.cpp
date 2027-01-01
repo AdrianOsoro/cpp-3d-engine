@@ -71,6 +71,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         const bool before = p.smoother && p.smoother->old_camera() != nullptr;
         p.models->send(buffer, before);
         p.shapes->send(buffer, camera, before);
+        p.numbers.things_stiff = p.shapes->stiff();
         p.lamps->send(buffer, camera, p.shadows->light_lamps(p.lamps->all(), camera.eye));
         p.lit_cells->send(buffer);
         p.probes->send(buffer);

@@ -24,6 +24,7 @@ class Overlay;
 struct CardNumbers {
     std::size_t triangles = 0, sections = 0, commands = 0, calls = 0;  // of the last picture
     std::size_t things_seen_before = 0, things_begun_anew = 0;         // of the last picture's, while edges are smoothed over time
+    std::size_t things_stiff = 0;                                      // of the last picture's: they were given bones and stand as they were modelled. The log says why
     std::size_t mesh_bytes = 0, reserved_bytes = 0;                    // on the card, for all meshes kept
     std::size_t depth_triangles = 0;                                   // drawn before those, for their depth alone
     std::size_t shadow_maps = 0, shadow_triangles = 0;                 // drawn anew for the last picture

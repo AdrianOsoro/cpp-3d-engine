@@ -1,12 +1,20 @@
 // Shapes that bend with bones on the graphics card, against the same shapes whose corners were moved here first: one picture must be like the other, with
 // its shadows, and over time without a trail.
+#include <unistd.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <print>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
+#include "engine/base/log.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
@@ -187,6 +195,91 @@ void test_over_time(Card& card) {
     CHECK(d.pixels < 60);
 }
 
+// A thing that cannot bend stands as it was modelled, is counted, and the log says so once.
+void test_cannot_bend(Card& card) {
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("card_skin_test_" + std::to_string(::getpid()));
+    bool fine = true;
+    {
+        const LogFile log(folder, "test");
+        CardPainter painter(card, kWidth, kHeight, 1);
+        Shape shape = rod(), bare = rod();
+        bare.skin.clear();
+        const ShapeHandle bends = painter.keep_shape(shape), no_skin = painter.keep_shape(bare);
+        std::vector<ShapeThing> things{{place_of(0), surface_of(0)}, {place_of(1), surface_of(1)}};
+        const Bent one = bones_at(1), few(one.begin(), one.end() - 1);
+        Bent two = one;
+        two.insert(two.end(), one.begin(), one.end());
+        const auto stiff = [&](ShapeHandle which, std::span<const ShapeThing> of, std::span<const Placement> bones) {
+            painter.place_shapes(std::vector<ShapeGroup>{{.shape = which, .things = of, .bones = bones}});
+            painter.draw(kCamera, {});
+            return painter.numbers().things_stiff;
+        };
+        const std::size_t right = stiff(bends, things, two), none = stiff(no_skin, things, {});
+        const std::size_t without_skin = stiff(no_skin, things, two), missing = stiff(bends, {things.data(), 1}, few);
+        for (int i = 0; i < 5; ++i) {
+            stiff(no_skin, things, two);
+        }
+        std::println("stiff: {} that bend, {} without bones, {} without a skin, {} with a bone too few", right, none, without_skin, missing);
+        fine = fine && right == 0 && none == 0 && without_skin == 2 && missing == 1;
+        // More corners than the card has room for in one buffer.
+        shape.corners.resize(1'100'000, shape.corners.front());
+        shape.skin.resize(shape.corners.size());
+        const ShapeHandle large = painter.keep_shape(shape);
+        things.resize(64, things.front());
+        Bent many;
+        for (std::size_t i = 0; i < things.size(); ++i) {
+            many.insert(many.end(), one.begin(), one.end());
+        }
+        const std::size_t too_many = stiff(large, things, many);
+        const Picture got = painter.rgb();
+        const std::size_t as_modelled = stiff(large, things, {});
+        std::println("of 64 things with 1.1 million corners each {} are stiff", too_many);
+        fine = fine && too_many == things.size() && as_modelled == 0 && got == painter.rgb() && stiff(bends, {things.data(), 1}, one) == 0;
+        // And more than one shape can have.
+        shape.corners.resize(4'194'241, shape.corners.front());
+        shape.skin.resize(shape.corners.size());
+        const bool refused = throws<std::invalid_argument>([&] { painter.keep_shape(shape); });
+        std::println("a shape of {} corners with a skin is {}", shape.corners.size(), refused ? "refused" : "taken");
+        fine = fine && refused;
+    }
+    std::string told;
+    for (const auto& file : std::filesystem::directory_iterator(folder)) {
+        std::ifstream in(file.path());
+        told.append(std::istreambuf_iterator<char>(in), {});
+    }
+    std::filesystem::remove_all(folder);
+    const auto times = [&](std::string_view what) {
+        int out = 0;
+        for (std::size_t at = told.find(what); at != std::string::npos; at = told.find(what, at + 1)) {
+            ++out;
+        }
+        return out;
+    };
+    const int of_skin = times("has bones but no skin"), of_room = times("no room for the corners");
+    std::println("the log tells {} times of a shape without a skin, and {} times of too little room", of_skin, of_room);
+    CHECK(fine && of_skin == 1 && of_room == 1);
+}
+
+// More things in one group than the card can be asked for at once: the last bends as if it were alone.
+void test_very_many(Card& card) {
+    CardPainter painter(card, kWidth, kHeight, 1);
+    const Shape shape{.corners = {{.at = {-1, 0, 0}, .normal = {0, 0, 1}}, {.at = {1, 0, 0}, .normal = {0, 0, 1}}, {.at = {0, 1, 0}, .normal = {0, 0, 1}}}, .triangles = {0, 1, 2}, .skin = std::vector<SkinCorner>(3)};
+    const ShapeHandle kept = painter.keep_shape(shape);
+    const auto look = [&](std::size_t many) {
+        std::vector<ShapeThing> things(many, ShapeThing{placement(Transform{kCamera.eye + kCamera.forward * -50.0F, {}}, kCamera.eye), surface_of(0)});  // behind the eye
+        things.back().at = place_of(1);
+        Bent bones(many, placement(Transform{}, Place{}));
+        bones.back() = placement(Transform{{0.5, 0.5, 0}, turn_about({0, 0, 1}, 0.8F)}, Place{});
+        painter.place_shapes(std::vector<ShapeGroup>{{.shape = kept, .things = things, .bones = bones}});
+        painter.draw(kCamera, {});
+        return painter.rgb();
+    };
+    painter.draw(kCamera, {});
+    const Picture nothing = painter.rgb(), alone = look(1), last = look(65'536 + 3);
+    std::println("the last of 65539 covers {} pixels, and {} differ from the same one alone", difference(alone, nothing).pixels, difference(alone, last).pixels);
+    CHECK(difference(alone, nothing).pixels > 500 && alone == last);
+}
+
 }  // namespace
 
 int main() {
@@ -199,4 +292,6 @@ int main() {
     keep_driver_loaded();
     test_like_moved(*card);
     test_over_time(*card);
+    test_cannot_bend(*card);
+    test_very_many(*card);
 }
