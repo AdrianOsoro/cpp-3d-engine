@@ -140,6 +140,8 @@ public:
     // wakes, unless it fell asleep under the same force, to 0.1 m/s2: so who adds the same one in every step lets it sleep, and need not ask. When such a
     // force ends it sleeps on, wherever that is: then wake() it.
     void carry(BodyId id, Vec3 force, Vec3 turning, float along = 0);
+    // The same for who leaves sleepers alone, as a pool, a car and a net do: on what sleeps it does nothing, and carry() does not miss it there.
+    void carry_awake(BodyId id, Vec3 force, Vec3 turning, float along = 0);
     void wake(BodyId id);
     struct Undo {
         BodyId body;
@@ -199,6 +201,10 @@ public:
     std::span<const Hit> hits() const { return hits_; }  // what push() did to limbs of wholes between the last two steps
 
 private:
+    struct Load {
+        Vec3 force, turning;
+        float along = 0;
+    };
     struct Body {
         Transform where;
         Vec3 velocity, spin;
@@ -217,7 +223,7 @@ private:
         Vec3 force, turning;         // see carry(): for this step,
         float along = 0;
         Vec3 lift, twist;            // and what they do to its speed and spin each second
-        Vec3 bore, bore_twist;       // the same in the last step that it was awake
+        Load asked, bore;            // the part of it that came through carry(), for this step and in the last one that it was awake
         std::uint32_t round = 0, group = 0;  // group: who fell asleep together
         std::uint32_t family = UINT32_MAX;   // who hang together by joints, directly or through others: the lowest slot of them. None: UINT32_MAX
         std::uint32_t lead = 0;      // the slot that has its weight and its speed: its own, or of a limb that of the whole
@@ -343,6 +349,7 @@ private:
     void fall_asleep(float seconds);
     void wake_group(std::uint32_t slot);
     void wake_stirred();
+    void forget_stirred();
     void is_awake(std::uint32_t slot);
     void is_gone(std::uint32_t slot);
     void begin_step(Body& b);

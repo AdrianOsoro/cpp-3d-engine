@@ -190,6 +190,31 @@ void test_forces_on_sleepers() {
     CHECK(world.awake() == 0 && world.asleep(far));
 }
 
+// Who is woken in the middle of a step, because something hits it, has its steady force in that step as well: what is held up by one does not drop.
+void test_hit_while_held_up() {
+    World world;
+    Setup s = box({0, 5, 0}, {0.5f, 0.5f, 0.5f}, 500);
+    s.friction = 0;
+    const BodyId held = world.add(s);
+    for (int i = 0; i < 60; ++i) {
+        world.carry(held, {0, world.mass(held) * 9.81f, 0}, {});
+        world.step(kStep);
+    }
+    CHECK(world.asleep(held));
+    s = box({-3, 5, 0}, {0.2f, 0.2f, 0.2f}, 500);
+    s.friction = 0, s.velocity = {5, 0, 0}, s.solid.shape = Shape::ball;
+    const BodyId ball = world.add(s);
+    float falls = 0;
+    for (int i = 0; i < 60; ++i) {
+        for (const BodyId id : {held, ball}) {
+            world.carry(id, {0, world.mass(id) * 9.81f, 0}, {});
+        }
+        world.step(kStep);
+        falls = std::max(falls, std::abs(world.velocity(held).y));
+    }
+    CHECK(!world.asleep(held) && world.velocity(held).x > 0.1f && falls < 0.01f);
+}
+
 // Forces change nothing about this: on any number of threads all ends the same, to the last bit.
 void test_threads() {
     std::vector<Transform> first;
@@ -249,6 +274,7 @@ int main() {
     test_fast_spin();
     test_fast_spin_touches();
     test_forces_on_sleepers();
+    test_hit_while_held_up();
     test_threads();
     std::println("steady forces: all good");
 }

@@ -171,7 +171,7 @@ void Pool::act_on(World& world, const Standing& body, float seconds) {
     const Vec3 slap = past * (-new_water / seconds);
     const float more = whole / mass;  // the water dragged along makes it slower to turn as well
     const Vec3 brake = turned(body.where.turn, Vec3{held(w.x, l.x * more, sides.round.x), held(w.y, l.y * more, sides.round.y), held(w.z, l.z * more, sides.round.z)}) * -1 - world.angular_momentum(body.body) * (new_water / (mass * seconds));
-    world.carry(body.body, lift + drag + slap, cross(part.middle, lift + drag + slap) + brake, along);
+    world.carry_awake(body.body, lift + drag + slap, cross(part.middle, lift + drag + slap) + brake, along);
     wet_.push_back({body.body, share, past});
 }
 

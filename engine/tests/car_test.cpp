@@ -92,6 +92,27 @@ void test_stands() {
     CHECK(!d.world.asleep(d.body) && d.car.speed(d.world) > 1);
 }
 
+// Parked in a steady wind it sleeps, and stays asleep: that its wheels hold it up no more then is no change of what pushes it. A storm wakes it.
+void test_parked_in_wind() {
+    Drive d;
+    const auto awake = [&](float seconds, Vec3 wind) {
+        int steps = 0;
+        for (int i = 0; i < static_cast<int>(std::lround(seconds / kStep)); ++i) {
+            d.car.drive(d.world, {.brake = 1, .hand_brake = true}, kStep);
+            d.world.carry(d.body, wind, {});
+            d.world.step(kStep);
+            steps += d.world.asleep(d.body) ? 0 : 1;
+        }
+        return steps;
+    };
+    awake(5, {400, 0, 0});
+    CHECK(d.world.asleep(d.body));
+    const int woken = awake(20, {400, 0, 0});
+    std::println("a car that is parked in a wind of 400 N is awake for {} of 1200 steps once it sleeps", woken);
+    CHECK(woken == 0);
+    CHECK(awake(0.2f, {4000, 0, 0}) == 12);
+}
+
 // A lower half with a cabin behind its middle, looking east: such a whole has axes of its own, askew in the car. It stands and drives like any other.
 void test_whole() {
     World world;
@@ -335,6 +356,7 @@ void test_wrong_and_cost() {
 int main() {
     test_tyre();
     test_stands();
+    test_parked_in_wind();
     test_whole();
     test_starts_and_stops();
     test_turns();

@@ -464,7 +464,7 @@ void SoftBody::push_back(World& world, float seconds) {
     }
     for (const Near& near : near_) {
         if (near.moves && (dot(near.push, near.push) > 0 || dot(near.turning, near.turning) > 0)) {
-            world.carry(near.body, near.push * (1 / seconds), near.turning * (1 / seconds));
+            world.carry_awake(near.body, near.push * (1 / seconds), near.turning * (1 / seconds));
         }
     }
 }
