@@ -217,6 +217,8 @@ public:
 
     Things() = default;
     explicit Things(std::size_t most) : most_(std::min(most, kMostThings)) {}  // at a time, for a game that wants to hear of it when they become too many
+    // One that takes the place of another, as when a saved world is loaded: no handle of the old one means anything in it.
+    static std::unique_ptr<Things> instead_of(const Things& old);
     Things(const Things&) = delete;
     Things& operator=(const Things&) = delete;
 
@@ -468,6 +470,7 @@ private:
     std::unordered_map<std::uint64_t, std::uint32_t> table_of_;  // only looked up, never looped over
     std::vector<Slot> slots_;
     std::size_t most_ = kMostThings;
+    std::uint32_t first_round_ = 0;  // of a slot that has never been used
     std::uint64_t too_late_ = 0;
     std::vector<std::uint32_t> free_;
     // Only for arrange(), and kept, so that it asks for memory only when there are more things than ever before.

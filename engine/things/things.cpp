@@ -103,6 +103,15 @@ std::uint32_t Things::table_for(std::uint64_t kinds) {
     return entry->second;
 }
 
+std::unique_ptr<Things> Things::instead_of(const Things& old) {
+    auto fresh = std::make_unique<Things>(old.most_);
+    fresh->first_round_ = old.first_round_ + 1;  // also above those of slots that the old one had not used yet
+    for (const Slot& slot : old.slots_) {
+        fresh->first_round_ = std::max(fresh->first_round_, slot.round + 1);
+    }
+    return fresh;
+}
+
 Thing Things::new_thing(std::uint64_t kinds) {
     if (free_.empty() && slots_.size() >= most_) {
         throw std::length_error("there are as many things as there may be: " + std::to_string(most_));
@@ -111,7 +120,7 @@ Thing Things::new_thing(std::uint64_t kinds) {
     std::uint32_t slot = 0;
     if (free_.empty()) {
         slot = static_cast<std::uint32_t>(slots_.size());
-        slots_.emplace_back();
+        slots_.push_back({.round = first_round_});
     } else {
         slot = free_.back();
         free_.pop_back();
