@@ -44,10 +44,7 @@ std::vector<std::uint32_t> lay_over(std::span<const Shape* const> shapes, Joined
     }
     const auto at = [&](const Found& one) { return shapes[one.shape]->corners[one.corner].at; };
     const auto place = [&](const Found& one) { return std::tuple(at(one).x, at(one).y, at(one).z); };
-    const auto rest = [&](const Found& one) {
-        const ShapeCorner& c = shapes[one.shape]->corners[one.corner];
-        return std::array{c.normal.x, c.normal.y, c.normal.z, c.texture[0], c.texture[1], c.along[0], c.along[1], c.along[2], c.along[3]};
-    };
+    const auto order_of_both = [&](const Found& a, const Found& b) { return order_of(*shapes[a.shape], a.corner, *shapes[b.shape], b.corner); };
     std::ranges::sort(found, [&](const Found& a, const Found& b) {
         if (a.key != b.key) {
             return a.key < b.key;
@@ -58,7 +55,7 @@ std::vector<std::uint32_t> lay_over(std::span<const Shape* const> shapes, Joined
         if (a.shape != b.shape) {
             return a.shape < b.shape;
         }
-        if (const auto order = rest(a) <=> rest(b); std::is_neq(order)) {
+        if (const auto order = order_of_both(a, b); std::is_neq(order)) {
             return std::is_lt(order);
         }
         return a.corner < b.corner;
@@ -72,7 +69,7 @@ std::vector<std::uint32_t> lay_over(std::span<const Shape* const> shapes, Joined
         }
         out.point_of[corner] = static_cast<std::uint32_t>(out.points.size() - 1);
         const Found& before = found[i > 0 ? i - 1 : 0];
-        const bool same = same_place && before.shape == one.shape && same_corner(*shapes[one.shape], one.corner, *shapes[before.shape], before.corner);
+        const bool same = same_place && before.shape == one.shape && std::is_eq(order_of_both(one, before));
         first[corner] = same ? first[out.first_corner[before.shape] + before.corner] : corner;
     }
     // Points that are near each other in the triangles should be so in memory: count them as the triangles come to them.

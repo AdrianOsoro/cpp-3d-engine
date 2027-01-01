@@ -48,6 +48,11 @@ private:
         std::array<double, 2> picture{};  // in parts of JoinedShapes::size, so that how far it slides can be compared with how far it moves
     };
 
+    struct LookExtra {  // the same of ShapeExtra
+        std::array<double, 2> picture{};
+        std::array<double, 4> colour{1, 1, 1, 1};
+    };
+
     struct Use {  // of an edge by a triangle
         std::uint32_t other = 0;      // the point at its other end
         std::uint32_t own = 0, far = 0;  // the corners at both ends
@@ -98,6 +103,7 @@ private:
     bool may(std::uint32_t point, std::uint32_t onto);
     double in_the_air(std::uint32_t point, std::uint32_t onto, double enough) const;
     double missed(std::uint32_t point, std::uint32_t onto, double& looks) const;
+    double extra_lost(std::uint32_t own, const std::array<std::uint32_t, 3>& there, const std::array<double, 3>& shares, double area) const;
     double skin_apart(std::uint32_t a, std::uint32_t b) const;
     void wish(std::uint32_t point);
     void move(std::uint32_t point, std::uint32_t onto);
@@ -116,6 +122,7 @@ private:
     std::vector<Triangle> triangles_;                // as they are now
     std::vector<std::uint32_t> first_slot_;          // of each point the chain of its triangles
     std::vector<Look> looks_;                        // of each corner
+    std::vector<LookExtra> extra_;                   // of each corner, or none
     std::vector<std::uint32_t> shape_of_;            // of each corner
     std::vector<SkinCorner> skin_;                   // of each corner, or none
     std::vector<double> missed_looks_;               // of each corner: what those before it that it stands for have lost

@@ -63,6 +63,10 @@ int main() {
         must_fit(made.shape);
         CHECK(sorted(made.shape.triangles, &made.from) == sorted(shape.triangles, nullptr));
         CHECK(made.shape.skin.empty() == (shape.skin.empty() || made.from.empty()));
+        CHECK(made.shape.extra.empty() == (shape.extra.empty() || made.from.empty()));
+        for (std::size_t i = 0; i < made.from.size(); ++i) {
+            CHECK((shape.skin.empty() || made.shape.skin[i] == shape.skin[made.from[i]]) && (shape.extra.empty() || made.shape.extra[i] == shape.extra[made.from[i]]));
+        }
         std::uint32_t next = 0;
         for (const std::uint32_t one : made.shape.triangles) {  // corners lie in the order of their first use
             CHECK(one <= next);

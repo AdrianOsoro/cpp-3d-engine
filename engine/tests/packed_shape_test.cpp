@@ -21,7 +21,7 @@ void must_be_near(const Shape& old, const PackedShape& made) {
     const Shape back = unpacked(made);
     must_fit(back);
     const PackedError most = packed_error(made.box);
-    CHECK(back.triangles == old.triangles && back.skin == old.skin && back.corners.size() == old.corners.size());
+    CHECK(back.triangles == old.triangles && back.skin == old.skin && back.extra == old.extra && back.corners.size() == old.corners.size());
     for (std::size_t i = 0; i < old.corners.size(); ++i) {
         const ShapeCorner &a = old.corners[i], &b = back.corners[i];
         const Exact3 off = exact(a.at) - exact(b.at);

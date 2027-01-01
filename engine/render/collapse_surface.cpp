@@ -16,26 +16,42 @@ constexpr double kFlat = 1e-20;          // a triangle whose area, squared, is s
 }  // namespace
 
 void Collapser::read_looks() {
-    std::vector<double> scale(shapes_.size(), 0), on_picture(shapes_.size(), 0);
+    std::vector<double> scale(shapes_.size(), 0), on_picture(shapes_.size(), 0), on_second(shapes_.size(), 0);
     const auto corner = [&](std::uint32_t shape, std::uint32_t number) -> const ShapeCorner& { return shapes_[shape]->corners[number - all_.first_corner[shape]]; };
     for (std::size_t t = 0; t < all_.shape_of.size(); ++t) {
         const std::uint32_t shape = all_.shape_of[t], a = all_.triangles[3 * t], b = all_.triangles[3 * t + 1], c = all_.triangles[3 * t + 2];
-        const auto place = [&](std::uint32_t one, std::size_t way) { return static_cast<double>(corner(shape, one).texture[way]); };
+        const auto twice_area = [](const std::array<float, 2>& p, const std::array<float, 2>& q, const std::array<float, 2>& r) {
+            const auto from_p = [&](const std::array<float, 2>& one, std::size_t way) { return static_cast<double>(one[way]) - static_cast<double>(p[way]); };
+            return std::abs(from_p(q, 0) * from_p(r, 1) - from_p(q, 1) * from_p(r, 0));
+        };
         scale[shape] += length(outward(point_of(a), point_of(b), point_of(c)));
-        on_picture[shape] += std::abs((place(b, 0) - place(a, 0)) * (place(c, 1) - place(a, 1)) - (place(b, 1) - place(a, 1)) * (place(c, 0) - place(a, 0)));
+        on_picture[shape] += twice_area(corner(shape, a).texture, corner(shape, b).texture, corner(shape, c).texture);
+        if (const std::vector<ShapeExtra>& extra = shapes_[shape]->extra; !extra.empty()) {
+            const std::uint32_t first = all_.first_corner[shape];
+            on_second[shape] += twice_area(extra[a - first].texture, extra[b - first].texture, extra[c - first].texture);
+        }
     }
     looks_.resize(all_.point_of.size()), shape_of_.resize(all_.point_of.size());
     const bool bends = std::ranges::any_of(shapes_, [](const Shape* one) { return !one->skin.empty(); });
     skin_.resize(bends ? all_.point_of.size() : 0);
+    extra_.resize(std::ranges::any_of(shapes_, [](const Shape* one) { return !one->extra.empty(); }) ? all_.point_of.size() : 0);
     for (std::uint32_t shape = 0; shape < shapes_.size(); ++shape) {
-        double by = std::sqrt(scale[shape] / on_picture[shape]);
-        by = std::isfinite(by) ? by : 0;  // it has no picture, or all of it lies on one point
+        const auto sized = [&](double picture) {
+            const double by = std::sqrt(scale[shape] / picture);
+            return std::isfinite(by) ? by : 0;  // it has no picture, or all of it lies on one point
+        };
+        const double by = sized(on_picture[shape]), second_by = sized(on_second[shape]);
         for (std::uint32_t i = all_.first_corner[shape]; i < all_.first_corner[shape + 1]; ++i) {
             const ShapeCorner& from = corner(shape, i);
             shape_of_[i] = shape;
             looks_[i] = {unit_or(exact(from.normal), {}), {static_cast<double>(from.texture[0]) * by, static_cast<double>(from.texture[1]) * by}};
             if (!shapes_[shape]->skin.empty()) {
                 skin_[i] = shapes_[shape]->skin[i - all_.first_corner[shape]];
+            }
+            if (!shapes_[shape]->extra.empty()) {
+                const ShapeExtra& more = shapes_[shape]->extra[i - all_.first_corner[shape]];
+                extra_[i].picture = {static_cast<double>(more.texture[0]) * second_by, static_cast<double>(more.texture[1]) * second_by};
+                std::ranges::transform(more.colour, extra_[i].colour.begin(), [](std::uint8_t one) { return one / 255.0; });
             }
         }
     }
@@ -151,7 +167,8 @@ bool Collapser::is_smooth(std::span<Use> edge) const {
 
 // Whether light and picture go on from one corner to the other as if they were one. Exporters often give a smooth surface normals that differ a little.
 bool Collapser::alike(std::uint32_t a, std::uint32_t b) const {
-    return a == b || (shape_of_[a] == shape_of_[b] && looks_[a].picture == looks_[b].picture && dot(looks_[a].normal, looks_[b].normal) > kAlike && (skin_.empty() || skin_[a] == skin_[b]));
+    return a == b || (shape_of_[a] == shape_of_[b] && looks_[a].picture == looks_[b].picture && dot(looks_[a].normal, looks_[b].normal) > kAlike && (skin_.empty() || skin_[a] == skin_[b]) &&
+                      (extra_.empty() || (extra_[a].picture == extra_[b].picture && extra_[a].colour == extra_[b].colour)));
 }
 
 // For every corner at the point the one at the other end of this edge that takes its place: the one beside it. If one has none there or two, then none will do, or, with
@@ -162,7 +179,7 @@ bool Collapser::partners(std::span<const Use> edge, bool any) {
         const Look &one = looks_[a], &other = looks_[b];
         const Exact3 turned = one.normal - other.normal;
         const double right = one.picture[0] - other.picture[0], down = one.picture[1] - other.picture[1];
-        return dot(turned, turned) + right * right + down * down;
+        return dot(turned, turned) + right * right + down * down + (extra_.empty() ? 0 : extra_lost(a, {b, b, b}, {1, 0, 0}, 1));
     };
     for (const Use& use : edge) {
         const auto known = std::ranges::find(partners_, use.own, &Partner::own);

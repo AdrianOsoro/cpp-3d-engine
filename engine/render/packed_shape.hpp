@@ -37,7 +37,8 @@ struct PackedShape {
     PackedBox box;
     std::vector<PackedCorner> corners;
     std::vector<std::uint32_t> triangles;
-    std::vector<SkinCorner> skin;  // 8 bytes each, as they were
+    std::vector<SkinCorner> skin;   // 8 bytes each, as they were
+    std::vector<ShapeExtra> extra;  // 12 bytes each, as they were: a second place and a colour, which few shapes have
 };
 // Throws std::invalid_argument if the shape does not fit (must_fit) or sticks out of the box. A normal need not be of length 1, but is afterwards; one that is nothing becomes straight up, and a
 // direction along the picture that is nothing becomes x.

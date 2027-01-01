@@ -191,6 +191,11 @@ inline std::vector<std::pair<std::string, engine::Shape>> strange_shapes() {
     for (int i = 0; i < 3 * 2000; ++i) {
         soup.triangles.push_back(dice.next(300));
     }
-    out.emplace_back("anything with anything", std::move(soup));
+    out.emplace_back("anything with anything", soup);
+    for (std::size_t i = 0; i < soup.corners.size(); ++i) {
+        const auto byte = [&] { return static_cast<std::uint8_t>(dice.next(256)); };
+        soup.extra.push_back({.texture = {i % 9 == 0 ? kMost : static_cast<float>(i), i % 7 == 0 ? -kMost : 0.5F}, .colour = {byte(), byte(), byte(), byte()}});
+    }
+    out.emplace_back("the same with second places and colours", std::move(soup));
     return out;
 }

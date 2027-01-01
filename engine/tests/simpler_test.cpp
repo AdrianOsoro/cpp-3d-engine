@@ -40,11 +40,12 @@ double farthest(const Shape& from, const Shape& to) {
 
 void must_come_from(const SimplerShape& made, const Shape& old) {
     must_fit(made.shape);
-    CHECK(made.from.size() == made.shape.corners.size() && made.shape.skin.empty() == old.skin.empty());
+    CHECK(made.from.size() == made.shape.corners.size() && made.shape.skin.empty() == old.skin.empty() && (made.shape.extra.empty() == old.extra.empty() || made.from.empty()));
     for (std::size_t i = 0; i < made.from.size(); ++i) {
         const ShapeCorner &a = made.shape.corners[i], &b = old.corners[made.from[i]];
         CHECK(a.at == b.at && a.normal == b.normal && a.texture == b.texture && a.along == b.along);
         CHECK(old.skin.empty() || made.shape.skin[i] == old.skin[made.from[i]]);
+        CHECK(old.extra.empty() || made.shape.extra[i] == old.extra[made.from[i]]);
     }
 }
 
@@ -187,6 +188,54 @@ void bones_count() {
     }
 }
 
+bool reaches_over(const Shape& shape, float middle, float beyond) {  // whether a triangle lies on both sides of x = middle
+    for (std::size_t i = 0; i < shape.triangles.size(); i += 3) {
+        const float a = shape.corners[shape.triangles[i]].at.x, b = shape.corners[shape.triangles[i + 1]].at.x, c = shape.corners[shape.triangles[i + 2]].at.x;
+        if (std::min({a, b, c}) < middle - beyond && std::max({a, b, c}) > middle + beyond) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Strips that are flat and have one picture, so that nothing but the second place or the colour of a corner says that something is to be seen in the middle.
+void extra_counts() {
+    const Shape plain = net(64, 2, [](float u, float v) { return corner_at({u * 4, v * 0.1F, 0}); });
+    CHECK(reaches_over(simpler(plain, {.error = 0.01F}).shape, 2, 0.2F));
+    Shape painted = plain, folded = plain;
+    for (const ShapeCorner& one : plain.corners) {
+        painted.extra.push_back({.colour = one.at.x < 2 ? std::array<std::uint8_t, 4>{255, 0, 0, 255} : std::array<std::uint8_t, 4>{0, 0, 255, 255}});
+        folded.extra.push_back({.texture = {std::abs(one.at.x - 2), one.at.y}});  // a second picture that goes up to the middle and back
+    }
+    for (const auto& [old, beyond] : {std::pair(&painted, 0.2F), std::pair(&folded, 0.0F)}) {
+        const SimplerShape made = simpler(*old, {.error = 0.01F});
+        must_come_from(made, *old);
+        std::println("a strip of {} triangles with something only in its extra: {}", old->triangles.size() / 3, made.shape.triangles.size() / 3);
+        CHECK(made.shape.triangles.size() < old->triangles.size() / 4 && !reaches_over(made.shape, 2, beyond));
+    }
+    // Cut in the middle: two corners at each place there, which are the same but for their colour. They stay two, and the cut closed and straight.
+    Shape cut = square(16);
+    const std::size_t corners = cut.corners.size();
+    cut.extra.assign(corners, {.colour = {255, 0, 0, 255}});
+    const std::vector<ShapeCorner> once = cut.corners;
+    cut.corners.insert(cut.corners.end(), once.begin(), once.end());
+    cut.extra.resize(2 * corners, {.colour = {0, 255, 0, 255}});
+    for (std::size_t i = 0; i < cut.triangles.size(); i += 3) {
+        const bool right = cut.corners[cut.triangles[i]].at.x + cut.corners[cut.triangles[i + 1]].at.x + cut.corners[cut.triangles[i + 2]].at.x > 1.5F;
+        for (std::size_t k = 0; k < 3; ++k) {
+            cut.triangles[i + k] += right ? static_cast<std::uint32_t>(corners) : 0;
+        }
+    }
+    const SimplerShape made = simpler(cut, {.error = 0});
+    must_come_from(made, cut);
+    std::println("a square of two colours: {}", made.shape.triangles.size() / 3);
+    CHECK(made.shape.triangles.size() == 3 * 4 && !reaches_over(made.shape, 0.5F, 0));
+    for (std::size_t i = 0; i < made.shape.triangles.size(); i += 3) {
+        const auto colour = [&](std::size_t k) { return made.shape.extra[made.shape.triangles[i + k]].colour; };
+        CHECK(colour(0) == colour(1) && colour(1) == colour(2));
+    }
+}
+
 void small_pieces_go() {
     Shape old = square(20);
     Shape crumb = cube(1);
@@ -260,6 +309,7 @@ int main() {
     the_error_is_a_limit();
     what_touches_stays_together();
     bones_count();
+    extra_counts();
     small_pieces_go();
     nothing_strange_hurts();
     always_the_same();

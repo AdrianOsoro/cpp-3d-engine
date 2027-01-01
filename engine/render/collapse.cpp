@@ -16,7 +16,7 @@ namespace engine {
 namespace {
 
 constexpr double kEdgeHolds = 3;         // so many times its length squared a border or a seam counts as a surface that stands upright on it
-constexpr double kNormals = 0.5, kPictures = 0.5, kBones = 0.5;  // how much a wrong normal, place on the picture or bone counts beside a wrong place
+constexpr double kNormals = 0.5, kPictures = 0.5, kColours = 0.5, kBones = 0.5;  // how much a wrong normal, place on a picture, colour or bone counts beside a wrong place
 constexpr double kCancels = 1e-14;       // what a quadric says of a place that is on all its planes may be as much as this, for it is the difference of large numbers
 constexpr double kShort = 1e-7;          // of two steps that cost the same the shorter one is better
 
@@ -71,6 +71,23 @@ double Collapser::skin_apart(std::uint32_t a, std::uint32_t b) const {  // 0: th
     return apart / 255.0;
 }
 
+// The same for what stands in ShapeExtra: how much is lost when this corner looks as a place between three others does, over so much surface.
+double Collapser::extra_lost(std::uint32_t own, const std::array<std::uint32_t, 3>& there, const std::array<double, 3>& shares, double area) const {
+    const LookExtra& was = extra_[own];
+    const auto apart = [&](const auto& of, const auto& before) {  // squared
+        double sum = 0;
+        for (std::size_t way = 0; way < before.size(); ++way) {
+            double off = -before[way];
+            for (std::size_t i = 0; i < 3; ++i) {
+                off += of(extra_[there[i]])[way] * shares[i];
+            }
+            sum += off * off;
+        }
+        return sum;
+    };
+    return kPictures * kPictures * apart([](const LookExtra& one) { return one.picture; }, was.picture) + kColours * kColours * apart([](const LookExtra& one) { return one.colour; }, was.colour) * area;
+}
+
 // The square of how far the point itself is from the surface without it, and how much of what is seen there differs: normals, pictures, bones.
 double Collapser::missed(std::uint32_t point, std::uint32_t onto, double& looks) const {
     const Exact3 from = all_.points[point];
@@ -103,7 +120,8 @@ double Collapser::missed(std::uint32_t point, std::uint32_t onto, double& looks)
         const Look& was = looks_[own];
         const Exact3 turned = unit_or(normal, was.normal) - was.normal, way = all_.points[onto] - from;
         const double slid = (picture[0] - was.picture[0]) * (picture[0] - was.picture[0]) + (picture[1] - was.picture[1]) * (picture[1] - was.picture[1]);
-        looks = std::max(looks, missed_looks_[own] + kNormals * kNormals * dot(turned, turned) * quadrics_[point].weight + kPictures * kPictures * slid + kBones * kBones * bones * bones * dot(way, way));
+        const double extra = extra_.empty() ? 0 : extra_lost(own, there, best.shares, quadrics_[point].weight);
+        looks = std::max(looks, extra + missed_looks_[own] + kNormals * kNormals * dot(turned, turned) * quadrics_[point].weight + kPictures * kPictures * slid + kBones * kBones * bones * bones * dot(way, way));
     }
     return nearest;
 }

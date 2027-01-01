@@ -62,7 +62,7 @@ PackedBox box_round(std::span<const Shape* const> shapes) {
 
 PackedShape packed(const Shape& shape, const PackedBox& box) {
     must_fit(shape);
-    PackedShape out{.box = box, .corners = {}, .triangles = shape.triangles, .skin = shape.skin};
+    PackedShape out{.box = box, .corners = {}, .triangles = shape.triangles, .skin = shape.skin, .extra = shape.extra};
     out.corners.reserve(shape.corners.size());
     for (const ShapeCorner& from : shape.corners) {
         const Exact3 at{packed_way(from.at.x, box.middle.x, box.half.x), packed_way(from.at.y, box.middle.y, box.half.y), packed_way(from.at.z, box.middle.z, box.half.z)};
@@ -87,7 +87,7 @@ PackedShape packed(const Shape& shape) {
 }
 
 Shape unpacked(const PackedShape& shape) {
-    Shape out{.corners = {}, .triangles = shape.triangles, .skin = shape.skin};
+    Shape out{.corners = {}, .triangles = shape.triangles, .skin = shape.skin, .extra = shape.extra};
     out.corners.reserve(shape.corners.size());
     for (const PackedCorner& from : shape.corners) {
         const Vec3 along = opened(from_number(from.along[0]), from_number(from.along[1]));
