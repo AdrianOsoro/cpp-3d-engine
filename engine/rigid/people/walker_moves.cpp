@@ -145,10 +145,10 @@ bool Walker::climb(const World& world, Vec3 way) {
     const Vec3 ahead = on_flat(where_.at - high);
     if (dot(ahead, way) > 0.1f * dot(way, way)) {
         move(world, {0, before.at.y > where_.at.y ? 0.0f : -static_cast<float>(where_.at.y - before.at.y), 0}, How::straight);
-        // Higher than before; and the floor that it came from is no floor to climb onto.
+        // Higher than before, but no more than a step: its round foot may have slid up an edge beyond that. And the floor that it came from is no floor to climb onto.
         const auto stands_higher = [&] {
             const float higher = static_cast<float>(where_.at.y - before.at.y);
-            return higher > kRises && find_ground(world, higher - kRises);
+            return higher > kRises && higher <= rules_.step + kApart && find_ground(world, higher - kRises);
         };
         const Transform there = where_;
         if (stands_higher()) {

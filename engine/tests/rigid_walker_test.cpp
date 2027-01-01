@@ -206,6 +206,23 @@ void test_others() {
     CHECK(std::abs(c.feet().y - 0.8) < 0.015 && world.asleep(under) && c.on_ground());
 }
 
+// A crate that it pushes tips a little. Its edge is 60 cm up all the same, and that is no step, wherever exactly the walker meets it.
+void test_climbs_no_crate() {
+    for (const double beside : {0.0, 1e-4, -1e-4, 0.001, 0.01, 0.03}) {
+        World world;
+        add_land(world, flat);
+        world.add({.solid = {.half = {0.3f, 0.3f, 0.3f}}, .where = {{2, 0.3, beside}, {}}, .density = 150});
+        Walker w({0, 0.05, 0});
+        double highest = 0;
+        for (int i = 0; i < 180; ++i) {
+            w.step(world, {.velocity = {2, 0, 0}}, kStep);
+            world.step(kStep);
+            highest = std::max(highest, i > 10 ? w.feet().y : 0);
+        }
+        CHECK(highest < 0.1);
+    }
+}
+
 // On a sledge that glides it rides along, and walks on it as on the ground. A ball that rolls at it is stopped and does not go through.
 void test_moving() {
     World world;
@@ -267,6 +284,7 @@ int main() {
     test_hills();
     test_fast();
     test_others();
+    test_climbs_no_crate();
     test_moving();
     test_far();
 }
