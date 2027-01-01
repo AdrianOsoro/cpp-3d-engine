@@ -16,10 +16,10 @@ constexpr float kHertz = 60, kDamping = 10;
 constexpr float kPi = std::numbers::pi_v<float>;
 
 // Two directions across `axis` and across each other.
-struct Across {
+struct Two {
     Vec3 one, two;
 };
-Across across(Vec3 axis) {
+Two across(Vec3 axis) {
     const Vec3 one = unit(std::abs(axis.x) < 0.6f ? cross(axis, {1, 0, 0}) : cross(axis, {0, 1, 0}));
     return {one, cross(axis, one)};
 }
@@ -43,6 +43,20 @@ Quat turn_between(Vec3 from, Vec3 to) {
 bool has_cone(float lean) { return std::isfinite(lean); }
 
 }  // namespace
+
+World::Across World::pair_across(Vec3 axis, const Mat3& gives) {
+    const auto [one, two] = across(axis);
+    const float k11 = dot(one, gives * one), k12 = dot(one, gives * two), k22 = dot(two, gives * two);
+    return {one, two, k11, k12, k22, 1 / (k11 * k22 - k12 * k12)};
+}
+Vec3 World::Across::answer(Vec3 wanted) const {
+    const float w1 = dot(wanted, one), w2 = dot(wanted, two);
+    return one * ((k22 * w1 - k12 * w2) * under) + two * ((k11 * w2 - k12 * w1) * under);
+}
+
+World::Going World::going(float part, bool is_soft) {
+    return {part, is_soft, soft(std::min(kHertz, 0.25f / part), kDamping, part), soft(std::min(30.0f, 0.25f / part), 10, part)};  // for contacts the numbers are those of Box2D 3
+}
 
 JointId World::connect(const JointSetup& setup) {
     if (!alive(setup.a) || !alive(setup.b)) {
@@ -83,7 +97,7 @@ JointId World::connect(const JointSetup& setup) {
     }
     j.lean = s.lean;
     j.low = s.low, j.high = s.high, j.breaks = s.breaks, j.breaks_turning = s.breaks_turning, j.motor = s.motor, j.spring = s.spring;
-    pose_of(j);
+    get_ready(j), measure_hinge(j);
     wake(s.a), wake(s.b);
     list_apart();
     return {slot, round};
@@ -173,8 +187,7 @@ World::Pose World::pose_of(Joint& j) const {
         return p;
     }
     if (j.kind == JointKind::hinge) {
-        const float now = 2 * std::atan2(dot(Vec3{by.x, by.y, by.z}, j.axis), by.w);
-        j.measure += std::remainder(now - j.measure, 2 * kPi);  // counted on from before, so that a wheel has no jump in it
+        p.angle = 2 * std::atan2(dot(Vec3{by.x, by.y, by.z}, j.axis), by.w);
         p.wrong = cross(p.axis, engine::turned(b.where.turn, engine::turned(back(j.lies), j.axis)));
         return p;
     }
@@ -186,10 +199,54 @@ World::Pose World::pose_of(Joint& j) const {
     return p;
 }
 
+// How its two bodies answer is asked three times in each part of a step and in up to three rounds, but it changes only when they turn.
+void World::get_ready(Joint& j) {
+    Ready& r = j.ready;
+    r.pose = pose_of(j);
+    const Pose& p = r.pose;
+    const Body &a = bodies_[j.a], &b = bodies_[j.b];
+    if (j.kind == JointKind::ball) {
+        if (j.motor.strength > 0) {
+            r.unturn = inverse(sum(a.loose, b.loose));
+        }
+        if (std::isfinite(j.low) || std::isfinite(j.high)) {
+            r.free = way_of(a, b, {}, p.axis, p.axis);
+        }
+        if (has_cone(j.lean)) {
+            r.leans = way_of(a, b, {}, p.leans_about, p.leans_about);
+        }
+    } else if (j.kind != JointKind::weld) {
+        r.free = j.kind == JointKind::hinge ? way_of(a, b, {}, p.axis, p.axis) : way_of(a, b, p.axis, cross(p.ra, p.axis), cross(p.rb, p.axis));
+    }
+    if (j.kind == JointKind::rope) {
+        return;  // it holds no point
+    }
+    if (j.kind == JointKind::hinge) {
+        r.across = pair_across(p.axis, sum(a.loose, b.loose));
+    } else if (j.kind != JointKind::ball) {
+        r.unturn = inverse(sum(a.loose, b.loose));
+    }
+    const float light = a.per_kilo + b.per_kilo;
+    const Mat3 gives = sum(sum(lever(p.ra, a.loose), lever(p.rb, b.loose)), scaling({light, light, light}));
+    if (j.kind == JointKind::slider) {
+        r.across = pair_across(p.axis, gives);
+    } else {
+        r.unpush = inverse(gives);
+    }
+}
+
+// Counted on from before, so that a wheel has no jump in it.
+void World::measure_hinge(Joint& j) {
+    if (j.kind == JointKind::hinge) {
+        j.measure += std::remainder(j.ready.pose.angle - j.measure, 2 * kPi);
+    }
+}
+
 // Each part of a step begins with the pushes of the one before.
 void World::push_again(Joint& j) {
+    measure_hinge(j);
     Body &a = bodies_[j.a], &b = bodies_[j.b];
-    const Pose p = pose_of(j);
+    const Pose& p = j.ready.pose;
     const float free = j.below - j.above + j.drive + j.swing;
     const bool turns = j.kind == JointKind::hinge || j.kind == JointKind::ball;
     const Vec3 push = turns ? j.hold : j.hold + p.axis * free, twist = turns ? j.twist + p.axis * free - p.leans_about * j.leaned : j.twist;
@@ -207,13 +264,12 @@ void World::push_along(Body& a, Body& b, const Way& way, float by) {
 }
 
 // A limit. `room`: how much of the way is left until it is reached; `side`: 1 if it pushes forwards, -1 if back; `pushed`: what it did so far in this step.
-void World::stop_at(Body& a, Body& b, const Way& way, float& pushed, float room, float side, float part, bool is_soft) {
+void World::stop_at(Body& a, Body& b, const Way& way, float& pushed, float room, float side, const Going& going) {
     float wanted = 0, share = 1, slack = 0;
     if (room > 0) {
-        wanted = room / part;
-    } else if (is_soft) {
-        const Soft hard = soft(std::min(kHertz, 0.25f / part), kDamping, part);
-        wanted = hard.rate * room, share = hard.share, slack = hard.slack;
+        wanted = room / going.part;
+    } else if (going.is_soft) {
+        wanted = going.joints.rate * room, share = going.joints.share, slack = going.joints.slack;
     }
     const float now = std::max(0.0f, pushed - way.per_speed * share * (side * speed_along(a, b, way) + wanted) - slack * pushed), by = now - pushed;
     pushed = now;
@@ -221,58 +277,54 @@ void World::stop_at(Body& a, Body& b, const Way& way, float& pushed, float room,
 }
 
 // The way that is left: its spring, its motor and its two limits, one after another.
-void World::solve_free_way(Joint& j, const Pose& p, float part, bool is_soft) {
+void World::solve_free_way(Joint& j, const Going& going) {
     Body &a = bodies_[j.a], &b = bodies_[j.b];
-    const bool turns = j.kind == JointKind::hinge;
-    const Way way = turns ? way_of(a, b, {}, p.axis, p.axis) : way_of(a, b, p.axis, cross(p.ra, p.axis), cross(p.rb, p.axis));
+    const Way& way = j.ready.free;
     if (j.spring.hertz > 0) {
-        const Soft s = soft(j.spring.hertz, j.spring.damping, part);
+        const Soft s = soft(j.spring.hertz, j.spring.damping, going.part);
         const float by = -way.per_speed * s.share * (speed_along(a, b, way) + s.rate * (j.measure - j.spring.rest)) - s.slack * j.swing;
         j.swing += by;
         push_along(a, b, way, by);
     }
     if (j.motor.strength > 0) {
-        const float most = j.motor.strength * part, now = std::clamp(j.drive - way.per_speed * (speed_along(a, b, way) - j.motor.speed), -most, most), by = now - j.drive;
+        const float most = j.motor.strength * going.part, now = std::clamp(j.drive - way.per_speed * (speed_along(a, b, way) - j.motor.speed), -most, most), by = now - j.drive;
         j.drive = now;
         push_along(a, b, way, by);
     }
     if (std::isfinite(j.low)) {
-        stop_at(a, b, way, j.below, j.measure - j.low, 1, part, is_soft);
+        stop_at(a, b, way, j.below, j.measure - j.low, 1, going);
     }
     if (std::isfinite(j.high)) {
-        stop_at(a, b, way, j.above, j.high - j.measure, -1, part, is_soft);
+        stop_at(a, b, way, j.above, j.high - j.measure, -1, going);
     }
 }
 
 // What keeps a shoulder from turning as it likes: its stiffness, how far it may twist, and its cone.
-void World::solve_ball(Joint& j, const Pose& p, float part, bool is_soft) {
+void World::solve_ball(Joint& j, const Going& going) {
     Body &a = bodies_[j.a], &b = bodies_[j.b];
     if (j.motor.strength > 0) {
-        const Vec3 wanted = j.twist + inverse(sum(a.loose, b.loose)) * (a.spin - b.spin);
-        const float most = j.motor.strength * part, now = length(wanted);
+        const Vec3 wanted = j.twist + j.ready.unturn * (a.spin - b.spin);
+        const float most = j.motor.strength * going.part, now = length(wanted);
         const Vec3 next = now > most ? wanted * (most / now) : wanted, by = next - j.twist;
         j.twist = next;
         change(a, {}, by * -1);
         change(b, {}, by);
     }
-    if (std::isfinite(j.low) || std::isfinite(j.high)) {
-        const Way twists = way_of(a, b, {}, p.axis, p.axis);
-        if (std::isfinite(j.low)) {
-            stop_at(a, b, twists, j.below, j.measure - j.low, 1, part, is_soft);
-        }
-        if (std::isfinite(j.high)) {
-            stop_at(a, b, twists, j.above, j.high - j.measure, -1, part, is_soft);
-        }
+    if (std::isfinite(j.low)) {
+        stop_at(a, b, j.ready.free, j.below, j.measure - j.low, 1, going);
+    }
+    if (std::isfinite(j.high)) {
+        stop_at(a, b, j.ready.free, j.above, j.high - j.measure, -1, going);
     }
     if (has_cone(j.lean)) {
-        stop_at(a, b, way_of(a, b, {}, p.leans_about, p.leans_about), j.leaned, j.lean - p.leans, -1, part, is_soft);
+        stop_at(a, b, j.ready.leans, j.leaned, j.lean - j.ready.pose.leans, -1, going);
     }
 }
 
-void World::solve_joint(Joint& j, float part, bool is_soft) {
-    const Pose p = pose_of(j);
+void World::solve_joint(Joint& j, const Going& going) {
+    measure_hinge(j);
     if (j.kind == JointKind::weld) {
-        hold_together(j, p, part, is_soft);
+        hold_together(j, going);
         return;
     }
     // A door that is stopped by its limit turns about its middle, until the hinge says otherwise: so each of the two has to hear of the other. With one
@@ -280,51 +332,31 @@ void World::solve_joint(Joint& j, float part, bool is_soft) {
     const bool stops = std::isfinite(j.low) || std::isfinite(j.high) || has_cone(j.lean);
     for (int round = 0; round < (stops && j.kind != JointKind::rope ? 3 : 1); ++round) {
         if (j.kind == JointKind::ball) {
-            solve_ball(j, p, part, is_soft);
+            solve_ball(j, going);
         } else {
-            solve_free_way(j, p, part, is_soft);
+            solve_free_way(j, going);
         }
         if (j.kind != JointKind::rope) {
-            hold_together(j, p, part, is_soft);
+            hold_together(j, going);
         }
     }
 }
 
 // All that the joint takes away: first the turning, then the shared point.
-void World::hold_together(Joint& j, const Pose& p, float part, bool is_soft) {
+void World::hold_together(Joint& j, const Going& going) {
     Body &a = bodies_[j.a], &b = bodies_[j.b];
-    const Soft s = is_soft ? soft(std::min(kHertz, 0.25f / part), kDamping, part) : Soft{0, 1, 0};
-    const Across side = across(p.axis);
+    const Soft s = going.is_soft ? going.joints : Soft{0, 1, 0};
+    const Pose& p = j.ready.pose;
     if (j.kind != JointKind::ball) {  // against turning: every way, or for a hinge the two across its axis
-        const Mat3 loose = sum(a.loose, b.loose);
         const Vec3 wanted = (b.spin - a.spin + p.wrong * s.rate) * -s.share;
-        Vec3 by;
-        if (j.kind == JointKind::hinge) {
-            const float k11 = dot(side.one, loose * side.one), k12 = dot(side.one, loose * side.two), k22 = dot(side.two, loose * side.two);
-            const float w1 = dot(wanted, side.one), w2 = dot(wanted, side.two), under = 1 / (k11 * k22 - k12 * k12);
-            by = side.one * ((k22 * w1 - k12 * w2) * under) + side.two * ((k11 * w2 - k12 * w1) * under);
-        } else {
-            by = inverse(loose) * wanted;
-        }
-        by = by - j.twist * s.slack;
+        const Vec3 by = (j.kind == JointKind::hinge ? j.ready.across.answer(wanted) : j.ready.unturn * wanted) - j.twist * s.slack;
         j.twist = j.twist + by;
         change(a, {}, by * -1);
         change(b, {}, by);
     }
     // And the shared point: every way, or for a slider the two across its axis.
-    Mat3 gives = sum(lever(p.ra, a.loose), lever(p.rb, b.loose));
-    const float light = a.per_kilo + b.per_kilo;
-    gives = sum(gives, scaling({light, light, light}));
     const Vec3 wanted = (b.velocity + cross(b.spin, p.rb) - a.velocity - cross(a.spin, p.ra) + p.apart * s.rate) * -s.share;
-    Vec3 by;
-    if (j.kind == JointKind::slider) {
-        const float k11 = dot(side.one, gives * side.one), k12 = dot(side.one, gives * side.two), k22 = dot(side.two, gives * side.two);
-        const float w1 = dot(wanted, side.one), w2 = dot(wanted, side.two), under = 1 / (k11 * k22 - k12 * k12);
-        by = side.one * ((k22 * w1 - k12 * w2) * under) + side.two * ((k11 * w2 - k12 * w1) * under);
-    } else {
-        by = inverse(gives) * wanted;
-    }
-    by = by - j.hold * s.slack;
+    const Vec3 by = (j.kind == JointKind::slider ? j.ready.across.answer(wanted) : j.ready.unpush * wanted) - j.hold * s.slack;
     j.hold = j.hold + by;
     change(a, by * -1, cross(p.ra, by) * -1);
     change(b, by, cross(p.rb, by));
@@ -335,7 +367,8 @@ void World::break_joints(float seconds) {
     const float part = seconds / static_cast<float>(parts_of(true));
     for (const std::uint32_t i : joint_order_) {
         Joint& j = joints_[i];
-        const Pose p = pose_of(j);
+        measure_hinge(j);
+        const Pose& p = j.ready.pose;  // since they last turned
         const float free = j.below - j.above + j.drive + j.swing;  // along its axis a push, or about it a turning
         const bool turns = j.kind == JointKind::hinge || j.kind == JointKind::ball;
         j.pull = length(j.hold + p.axis * (turns ? 0 : free)) / part;
