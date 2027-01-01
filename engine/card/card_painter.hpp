@@ -30,8 +30,13 @@ struct CardNumbers {
     std::size_t shadow_maps = 0, shadow_triangles = 0;                 // drawn anew for the last picture
     std::size_t moving_shadow_maps = 0;                                // the same, for what moves
     std::size_t lamp_shadow_maps = 0;                                  // the same, for lamps: sheets with six fields each
-    std::size_t shadow_bytes = 0;                                      // on the card, for all maps
+    std::size_t shadow_bytes = 0;                                      // on the card, for all maps of this view
 };
+
+// A camera of its own, with its own size, eye, shadows and everything that one picture leaves for the next. The game chooses the numbers; kFirstView is there
+// from the start.
+enum class ViewId : std::uint32_t {};
+inline constexpr ViewId kFirstView{};
 
 enum class Clouds : std::uint8_t { at_once, little_by_little };
 
@@ -42,6 +47,21 @@ public:
     CardPainter(Card& card, int width, int height, int samples = 4, Vec3 to_sun = kAfternoonSun);
     CardPainter(Card& card, int width, int height, int samples, const Daylight& day);  // any light, also one without a sun
     ~CardPainter() override;
+
+    // SEVERAL VIEWS, for a mirror in a car, a map or a second player. A game with one camera needs none of this.
+    //
+    // All calls mean the view in use, and a new one begins as a new painter does: nothing is placed in it, and it has no shadows, glow, soft shade or mirrors
+    // until it is told. So a game says for each view what it says for one, and draws it. All views have in common what is kept (meshes, models, shapes,
+    // textures) and what these set: use_materials(), use_waters(), use_patterns(), use_daylight(), draw_clouds(), light_cells(), throw_light(),
+    // mirror_around(), draw_film(), calm_curves() and smooth_over_time(), with the samples. The window shows the first view, and lay_over() lies over that.
+    //
+    // What moves on by itself does so once for each frame: clouds that fade in, and the surroundings, which are taken with what is placed in the view that
+    // comes first. A frame ends when a view is drawn for the second time. change_shape() is called once for all.
+    void begin_view(ViewId view, int width, int height);  // it is not in use yet. If the card refuses, there is none
+    void use_view(ViewId view);
+    ViewId view() const;
+    void forget_view(ViewId view);  // gives back all it has on the card. Not the first. If it was in use, the first is now
+    // These throw std::invalid_argument for a view that has not begun, or has already.
 
     void use_materials(std::span<const Material> materials) override;
     // The mesh is copied at once to where the card can fetch it, and is there for the next picture. Whoever loads a world
@@ -66,7 +86,7 @@ public:
     void let_pass(double seconds) override;
     void mirror_around(const std::optional<MirrorBox>& box) override;
     void use_daylight(const Daylight& day) override;  // sky and shadows follow; the clouds keep their shape
-    void lay_over(Overlay* overlay) const;  // in all pictures from now on, until told nullptr
+    void lay_over(Overlay* overlay) const;  // in all pictures of the first view from now on, until told nullptr
     void draw(const Camera& camera, std::span<const DrawItem> items) override;  // does not wait for the card
 
     void resize(int width, int height);

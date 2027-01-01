@@ -33,13 +33,55 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples, const D
     p.lit_cells = std::make_unique<CardLitCells>(p.device);
     p.probes = std::make_unique<CardProbes>(p.device);
     p.index_up_to(1);
-    p.first_view = std::make_unique<ViewState>(p);
-    p.resize(*p.first_view, width, height);
+    p.views.push_back({kFirstView, p.new_view(width, height)});
+    p.first_view = p.view_in_use = p.views.front().state.get();
 }
 
 CardPainter::ViewState::ViewState(Parts& parts) : glow(parts.device), eye(parts.device), shadows(parts.device), lamps(parts.device), models(parts.device, *parts.models), shapes(parts.device, *parts.shapes), puffs(parts.device) {}
 
 CardPainter::~CardPainter() = default;
+
+std::unique_ptr<CardPainter::ViewState> CardPainter::Parts::new_view(int wide, int high) {
+    auto made = std::make_unique<ViewState>(*this);
+    if (smooths) {
+        made->smoother = std::make_unique<TimeSmoother>(device);
+    }
+    resize(*made, wide, high);
+    return made;
+}
+
+void CardPainter::begin_view(ViewId view, int width, int height) {
+    Parts& p = *parts_;
+    if (std::ranges::contains(p.views, view, &Parts::View::id)) {
+        throw std::invalid_argument("a view with this number has begun already");
+    }
+    p.views.push_back({view, p.new_view(width, height)});
+}
+
+void CardPainter::use_view(ViewId view) {
+    const auto found = std::ranges::find(parts_->views, view, &Parts::View::id);
+    if (found == parts_->views.end()) {
+        throw std::invalid_argument("no view with this number has begun");
+    }
+    parts_->view_in_use = found->state.get();
+}
+
+ViewId CardPainter::view() const {
+    return std::ranges::find(parts_->views, parts_->view_in_use, [](const Parts::View& one) { return one.state.get(); })->id;
+}
+
+// The card may still be drawing it: SDL keeps its memory until the last picture that uses it is finished.
+void CardPainter::forget_view(ViewId view) {
+    Parts& p = *parts_;
+    const auto found = std::ranges::find(p.views, view, &Parts::View::id);
+    if (view == kFirstView || found == p.views.end()) {
+        throw std::invalid_argument(view == kFirstView ? "the first view stays" : "no view with this number has begun");
+    }
+    if (p.view_in_use == found->state.get()) {
+        p.view_in_use = p.first_view;
+    }
+    p.views.erase(found);
+}
 
 bool CardPainter::Parts::begin_picture(ViewState& view) {
     const bool begins = view.frame == frame_number;
@@ -51,7 +93,7 @@ bool CardPainter::Parts::begin_picture(ViewState& view) {
 void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     const Timed timed("draw");
     Parts& p = *parts_;
-    ViewState& view = *p.first_view;
+    ViewState& view = *p.view_in_use;
     if (view.smoother) {
         view.smoother->open(camera);
     }
@@ -115,7 +157,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
 
 ModelHandle CardPainter::keep_model(const BoxModel& model) { return parts_->models->keep(model); }
 void CardPainter::forget_model(ModelHandle model) { parts_->models->forget(model); }
-void CardPainter::place_models(std::span<const ModelGroup> groups) { parts_->first_view->models.place(groups); }
+void CardPainter::place_models(std::span<const ModelGroup> groups) { parts_->view_in_use->models.place(groups); }
 
 ShapeHandle CardPainter::keep_shape(const Shape& shape) { return parts_->shapes->keep(shape); }
 void CardPainter::forget_shape(ShapeHandle shape) { parts_->shapes->forget(shape); }
@@ -123,9 +165,9 @@ void CardPainter::change_shape(ShapeHandle shape, std::span<const ShapeCorner> c
 TextureHandle CardPainter::keep_textures(std::span<const Image> layers) { return parts_->shapes->textures().keep(layers); }
 TextureHandle CardPainter::keep_reliefs(std::span<const Relief> layers) { return parts_->shapes->textures().keep(layers); }
 void CardPainter::forget_textures(TextureHandle textures) { parts_->shapes->textures().forget(textures); }
-void CardPainter::place_shapes(std::span<const ShapeGroup> groups) { parts_->first_view->shapes.place(groups); }
-void CardPainter::place_lamps(std::span<const Lamp> lamps) { parts_->first_view->lamps.place(lamps); }
-void CardPainter::place_puffs(std::span<const Puff> puffs) { parts_->first_view->puffs.place(puffs); }
+void CardPainter::place_shapes(std::span<const ShapeGroup> groups) { parts_->view_in_use->shapes.place(groups); }
+void CardPainter::place_lamps(std::span<const Lamp> lamps) { parts_->view_in_use->lamps.place(lamps); }
+void CardPainter::place_puffs(std::span<const Puff> puffs) { parts_->view_in_use->puffs.place(puffs); }
 void CardPainter::light_cells(const LitCellsNews& news) {
     ++parts_->changes;
     parts_->lit_cells->take(news);
@@ -144,16 +186,16 @@ void CardPainter::use_daylight(const Daylight& day) {
 }
 void CardPainter::lay_over(Overlay* overlay) const { parts_->first_view->overlay = overlay; }
 
-void CardPainter::resize(int width, int height) { parts_->resize(*parts_->first_view, width, height); }
-int CardPainter::width() const { return parts_->first_view->width; }
-int CardPainter::height() const { return parts_->first_view->height; }
-double CardPainter::share() const { return parts_->first_view->share; }
-int CardPainter::scene_width() const { return parts_->first_view->scene.width; }
-int CardPainter::scene_height() const { return parts_->first_view->scene.height; }
+void CardPainter::resize(int width, int height) { parts_->resize(*parts_->view_in_use, width, height); }
+int CardPainter::width() const { return parts_->view_in_use->width; }
+int CardPainter::height() const { return parts_->view_in_use->height; }
+double CardPainter::share() const { return parts_->view_in_use->share; }
+int CardPainter::scene_width() const { return parts_->view_in_use->scene.width; }
+int CardPainter::scene_height() const { return parts_->view_in_use->scene.height; }
 
 void CardPainter::draw_share(double share, Enlarge how) {
     Parts& p = *parts_;
-    ViewState& view = *p.first_view;
+    ViewState& view = *p.view_in_use;
     if (!(share >= 0.5 && share <= 1)) {
         throw std::invalid_argument("the scene can be drawn with 0.5 to 1 of the pixels");
     }
@@ -164,14 +206,13 @@ void CardPainter::draw_share(double share, Enlarge how) {
     }
 }
 
-void CardPainter::shift_scene(float right, float down) { parts_->first_view->shift = {right, down}; }
+void CardPainter::shift_scene(float right, float down) { parts_->view_in_use->shift = {right, down}; }
 
 void CardPainter::smooth_over_time(bool wanted) {
     Parts& p = *parts_;
     if (wanted == p.smooths) {
         return;
     }
-    ViewState& view = *p.first_view;
     SDL_GPUSampleCount samples = wanted ? SDL_GPU_SAMPLECOUNT_1 : p.wanted_samples;
     Parts::WorldPrograms programs = p.world_programs(samples, wanted);
     Models::Programs of_models = Models::programs(p.device, samples, wanted);
@@ -180,7 +221,10 @@ void CardPainter::smooth_over_time(bool wanted) {
     if (wanted && !p.smooth_programs) {
         p.smooth_programs = std::make_unique<SmoothPrograms>(p.device);
     }
-    std::unique_ptr<TimeSmoother> smoother = wanted ? std::make_unique<TimeSmoother>(p.device) : nullptr;
+    std::vector<std::unique_ptr<TimeSmoother>> smoothers(p.views.size());
+    for (std::unique_ptr<TimeSmoother>& one : smoothers) {
+        one = wanted ? std::make_unique<TimeSmoother>(p.device) : nullptr;
+    }
     const auto change = [&] {
         p.smooths = !p.smooths;
         std::swap(p.samples, samples);
@@ -188,8 +232,12 @@ void CardPainter::smooth_over_time(bool wanted) {
         p.models->change(of_models);
         p.shapes->change(of_shapes);
         p.waters->change(of_waters);
-        std::swap(view.smoother, smoother);
-        p.resize(view, view.width, view.height);
+        for (std::size_t i = 0; i < smoothers.size(); ++i) {
+            std::swap(p.views[i].state->smoother, smoothers[i]);
+        }
+        for (const Parts::View& one : p.views) {
+            p.resize(*one.state, one.state->width, one.state->height);
+        }
     };
     try {
         change();
@@ -199,13 +247,13 @@ void CardPainter::smooth_over_time(bool wanted) {
     }
 }
 void CardPainter::draw_mirrors(bool wanted) {
-    ViewState& view = *parts_->first_view;
+    ViewState& view = *parts_->view_in_use;
     view.changes += wanted != view.mirrors ? 1U : 0U;
     view.mirrors = wanted;
 }
 void CardPainter::draw_occlusion(bool wanted) {
     Parts& p = *parts_;
-    ViewState& view = *p.first_view;
+    ViewState& view = *p.view_in_use;
     if (wanted == (view.occlusion != nullptr)) {
         return;
     }
@@ -223,14 +271,14 @@ void CardPainter::draw_occlusion(bool wanted) {
 bool CardPainter::smooths_over_time() const { return parts_->smooths; }
 int CardPainter::samples() const { return 1 << static_cast<int>(parts_->samples); }  // SDL counts 1, 2, 4 and 8 as 0, 1, 2 and 3
 void CardPainter::forget_pictures() {
-    parts_->first_view->eye.forget();
-    if (parts_->first_view->smoother) {
-        parts_->first_view->smoother->forget();
+    parts_->view_in_use->eye.forget();
+    if (parts_->view_in_use->smoother) {
+        parts_->view_in_use->smoother->forget();
     }
 }
 
 const CardNumbers& CardPainter::numbers() const {
-    ViewState& view = *parts_->first_view;
+    ViewState& view = *parts_->view_in_use;
     view.numbers.mesh_bytes = parts_->mesh_bytes;
     view.numbers.reserved_bytes = parts_->reserved_bytes;
     return view.numbers;
@@ -238,7 +286,7 @@ const CardNumbers& CardPainter::numbers() const {
 double CardPainter::seconds_until_done() const { return parts_->watch.seconds(); }
 
 void CardPainter::put_on_top(const Flat& flat) {
-    ViewState& view = *parts_->first_view;
+    ViewState& view = *parts_->view_in_use;
     if (!std::ranges::equal(view.flat, flat.boxes())) {
         view.flat.assign(flat.boxes().begin(), flat.boxes().end());
         view.flat_changed = true;
@@ -272,23 +320,30 @@ void CardPainter::use_patterns(const Patterns& patterns) {
 
 void CardPainter::use_waters(std::span<const Water> waters) {
     Parts& p = *parts_;
-    ViewState& view = *p.first_view;
     if (waters.size() > kMostWaters) {
         throw std::invalid_argument("a painter can keep eight sorts of water");
     }
     ++p.changes;
     if (waters.empty()) {
         *p.waters = Waters(p.device);
-        view.waters = {};
+        for (const Parts::View& one : p.views) {
+            one.state->waters = {};
+        }
     } else if (p.waters->any()) {
         p.waters->call_them(waters);
     } else {
         Waters made(p.device, waters, p.samples, p.smooths);
-        view.waters.take_beds(made.bed_picture(view.scene));
+        std::vector<CardTexture> beds;
+        for (const Parts::View& one : p.views) {
+            beds.push_back(made.bed_picture(one.state->scene));
+        }
+        for (std::size_t i = 0; i < beds.size(); ++i) {  // only now that the card has given all
+            p.views[i].state->waters.take_beds(std::move(beds[i]));
+        }
         *p.waters = std::move(made);
     }
 }
-void CardPainter::lay_waters(std::span<const WaterSurface> surfaces, double seconds) { parts_->first_view->waters.lay(surfaces, seconds); }
+void CardPainter::lay_waters(std::span<const WaterSurface> surfaces, double seconds) { parts_->view_in_use->waters.lay(surfaces, seconds); }
 
 void CardPainter::draw_film(bool wanted) {
     ++parts_->changes;
@@ -301,14 +356,14 @@ void CardPainter::calm_curves(bool wanted) {
 
 void CardPainter::draw_glow(bool wanted) {
     Parts& p = *parts_;
-    ViewState& view = *p.first_view;
+    ViewState& view = *p.view_in_use;
     view.glow.use(wanted, view.eye.used(), view.scene);
     view.glows = wanted;
 }
 
 void CardPainter::adapt_eye(const std::optional<EyeRules>& eye) {
     Parts& p = *parts_;
-    ViewState& view = *p.first_view;
+    ViewState& view = *p.view_in_use;
     if (eye && !p.eye_program) {
         p.eye_program = std::make_unique<EyeProgram>(p.device);
     }
@@ -318,22 +373,22 @@ void CardPainter::adapt_eye(const std::optional<EyeRules>& eye) {
         view.glow.use(view.glows, view.eye.used(), view.scene);
     }
 }
-void CardPainter::let_pass(double seconds) { parts_->first_view->eye.let_pass(seconds); }
+void CardPainter::let_pass(double seconds) { parts_->view_in_use->eye.let_pass(seconds); }
 
-ShadowQuality CardPainter::shadows() const { return parts_->first_view->shadows.quality(); }
-void CardPainter::draw_shadows(ShadowQuality quality) { parts_->first_view->shadows.use(quality); }
-double CardPainter::coarse_casters_within() const { return parts_->first_view->shadows.coarse_casters_within(parts_->day.to_sun); }
-void CardPainter::throw_shadows(std::span<const DrawItem> casters, std::span<const DrawItem> coarser) { parts_->first_view->shadows.throw_from(casters, coarser); }
+ShadowQuality CardPainter::shadows() const { return parts_->view_in_use->shadows.quality(); }
+void CardPainter::draw_shadows(ShadowQuality quality) { parts_->view_in_use->shadows.use(quality); }
+double CardPainter::coarse_casters_within() const { return parts_->view_in_use->shadows.coarse_casters_within(parts_->day.to_sun); }
+void CardPainter::throw_shadows(std::span<const DrawItem> casters, std::span<const DrawItem> coarser) { parts_->view_in_use->shadows.throw_from(casters, coarser); }
 
-void CardPainter::throw_moving_shadows(std::span<const DrawItem> casters) { parts_->first_view->shadows.throw_moving(casters); }
+void CardPainter::throw_moving_shadows(std::span<const DrawItem> casters) { parts_->view_in_use->shadows.throw_moving(casters); }
 
-void CardPainter::show_edges(const std::optional<BoxEdges>& edges) { parts_->first_view->framed = edges; }
+void CardPainter::show_edges(const std::optional<BoxEdges>& edges) { parts_->view_in_use->framed = edges; }
 
-void CardPainter::show_lines(const DebugLines& lines) { parts_->first_view->debug_list.assign(lines.lines().begin(), lines.lines().end()); }
+void CardPainter::show_lines(const DebugLines& lines) { parts_->view_in_use->debug_list.assign(lines.lines().begin(), lines.lines().end()); }
 
 std::vector<std::uint8_t> CardPainter::rgb() {
     Parts& p = *parts_;
-    ViewState& view = *p.first_view;
+    ViewState& view = *p.view_in_use;
     if (!view.drawn) {
         throw std::logic_error("nothing has been drawn at this size yet");
     }

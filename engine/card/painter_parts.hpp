@@ -156,6 +156,7 @@ struct CardPainter::Parts {
     };
     void make_pipelines();
     WorldPrograms world_programs(SDL_GPUSampleCount with, bool over_time) const;
+    std::unique_ptr<ViewState> new_view(int wide, int high);
     void resize(ViewState& view, int wide, int high);
 
     // mesh_store.cpp
@@ -267,7 +268,13 @@ struct CardPainter::Parts {
     CardBuffer materials, indices;
     std::uint32_t index_rectangles = 0;
 
-    std::unique_ptr<ViewState> first_view;  // declared last, so that it goes first: it looks into the shapes and models above
+    struct View {
+        ViewId id;
+        std::unique_ptr<ViewState> state;
+    };
+    std::vector<View> views;  // declared last, so that they go first: they look into the shapes and models above
+    ViewState* first_view = nullptr;
+    ViewState* view_in_use = nullptr;
 };
 
 }  // namespace engine
