@@ -181,6 +181,13 @@ void test_forces_on_sleepers() {
     CHECK(steps_awake(1, {4500, 0, 0}, {}) == 0);
     world.carry(crate, {2250, 0, 0}, {});
     CHECK(steps_awake(1, {2250, 0, 0}, {}) == 1 && world.velocity(crate).x > 0.04f);
+    // And one on what is gone before the next step wakes nobody, neither its neighbour nor who has its place by then.
+    steps_awake(300, {}, {});
+    CHECK(world.awake() == 0);
+    world.carry(crate, {4500, 0, 0}, {});
+    world.remove(crate);
+    world.step(kStep);
+    CHECK(world.awake() == 0 && world.asleep(far));
 }
 
 // Forces change nothing about this: on any number of threads all ends the same, to the last bit.
