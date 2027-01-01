@@ -430,7 +430,6 @@ void World::begin_step(Body& b) {
 
 void World::step(float seconds, Jobs* jobs) {
     wake_stirred();
-    forget_stirred();
     wake_joined();
     std::swap(hits_, new_hits_);
     new_hits_.clear();
@@ -438,6 +437,7 @@ void World::step(float seconds, Jobs* jobs) {
         follow(bodies_[i]);
     }
     find_contacts(seconds, jobs);
+    forget_stirred();
     for (const std::vector<std::uint32_t>* some : {&moving_, &awake_}) {  // who moved in the last step, and who will in this one
         for (const std::uint32_t i : *some) {
             begin_step(bodies_[i]);

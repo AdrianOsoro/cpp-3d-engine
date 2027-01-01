@@ -64,7 +64,7 @@ void World::wake_stirred() {
     }
 }
 
-// Who sleeps on does not keep the force for a later step.
+// Who sleeps on does not keep the force for a later step. Not before it is known who is hit: whoever that wakes needs it in this one.
 void World::forget_stirred() {
     for (const std::uint32_t slot : stirred_) {
         if (Body& b = bodies_[slot]; b.asleep) {
