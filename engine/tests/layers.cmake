@@ -160,6 +160,10 @@ if(NOT lab_links STREQUAL "target_link_libraries(engine_lab PRIVATE engine_lab_s
   message(FATAL_ERROR "the lab links more than engine_app, engine_rigid and engine_panel")
 endif()
 check("^engine/(base|animation|view|tools/convert)/" ${ROOT}/engine/tools/convert)
+file(READ ${ROOT}/engine/tools/convert/convert.cmake convert_lists)
+if(NOT convert_lists MATCHES "\n  target_link_libraries\\(engine_gltf PUBLIC engine_core engine_render\\)\n")
+  message(FATAL_ERROR "engine_gltf links something else than engine_core and engine_render: who shows a model needs no cells")
+endif()
 check("^([^e]|e[^n]|en[^g])" ${ROOT}/src ${ROOT}/tests)
 
 # Only the panel knows ImGui, and only tools have a panel: never what a finished game is made of.
