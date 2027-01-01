@@ -55,6 +55,7 @@ void old_way(Card& card, std::span<const Placed> things, ShadowQuality shadows) 
     painter.draw_shadows(shadows);
     std::vector<ShapeHandle> shapes;
     std::vector<TextureHandle> textures;
+    shapes.reserve(kMeshes), textures.reserve(kTextures);
     for (std::uint32_t i = 0; i < kMeshes; ++i) {
         shapes.push_back(painter.keep_shape(mesh(i)));
     }
@@ -83,7 +84,7 @@ void old_way(Card& card, std::span<const Placed> things, ShadowQuality shadows) 
         groups.clear();
         for (std::size_t i = 0; i < lists.size(); ++i) {
             if (!lists[i].things.empty()) {
-                groups.push_back({.shape = shapes[i / (kTextures * kKinds)], .things = lists[i].things, .textures = textures[i / kKinds % kTextures], .who = lists[i].who});
+                groups.push_back({.shape = shapes[i / kTextures / kKinds], .things = lists[i].things, .textures = textures[i / kKinds % kTextures], .who = lists[i].who});
             }
         }
         painter.place_shapes(groups);
@@ -106,6 +107,7 @@ void new_way(Card& card, std::span<const Placed> things, ShadowQuality shadows) 
     std::vector<MeshId> meshes;
     std::vector<TextureId> textures;
     std::vector<MaterialId> materials;
+    meshes.reserve(kMeshes), textures.reserve(kTextures), materials.reserve(kMaterials);
     for (std::uint32_t i = 0; i < kMeshes; ++i) {
         meshes.push_back(renderer.keep(mesh(i)));
     }
@@ -148,6 +150,7 @@ int main(int argc, char** argv) {
     const auto count = static_cast<std::size_t>(argc > 1 ? std::max(1.0, tools::numbers(argv[1]).at(0)) : 10'000);
     Dice dice;
     std::vector<Placed> things;
+    things.reserve(count);
     for (std::size_t i = 0; i < count; ++i) {
         const auto metres = [&](std::uint32_t wide) { return (dice.next(wide * 1000) - wide * 500.0) * 0.001; };
         things.push_back({.at = {metres(120), metres(20), metres(120)}, .mesh = dice.next(kMeshes), .material = dice.next(kMaterials)});

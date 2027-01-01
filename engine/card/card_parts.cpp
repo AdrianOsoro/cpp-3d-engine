@@ -236,6 +236,7 @@ void CardParts::use_waters(std::span<const Water> now) {
     } else {
         Waters made(device, now, samples, smooths);
         std::vector<CardTexture> beds;
+        beds.reserve(views.size());
         for (const View& one : views) {
             beds.push_back(made.bed_picture(one.state->scene));
         }
