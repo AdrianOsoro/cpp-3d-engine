@@ -35,8 +35,14 @@ class CountingRenderer final : public Renderer {
 public:
     std::set<std::uint32_t> meshes, materials, textures;
     int given = 0;
+    std::size_t most_corners = 1'000'000;  // of a mesh with bones
 
-    MeshId keep(const Shape&) override { return static_cast<MeshId>(new_in(meshes)); }
+    MeshId keep(const Shape& mesh) override {
+        if (!mesh.skin.empty() && mesh.corners.size() > most_corners) {
+            throw std::invalid_argument("more corners than the card can move");  // as CardRenderer does, see card/skins.cpp
+        }
+        return static_cast<MeshId>(new_in(meshes));
+    }
     void change(MeshId, std::span<const ShapeCorner>) override {}
     void forget(MeshId one) override { CHECK(meshes.erase(static_cast<std::uint32_t>(one)) == 1); }
     MaterialId keep(const SurfaceMaterial&) override { return static_cast<MaterialId>(new_in(materials)); }
@@ -241,6 +247,19 @@ void test_far_away() {
     CHECK(std::abs(ground.x - 100000003) < 2 && std::abs(ground.z + 100000001) < 2 && ground.y < 0 && told.lines.empty());
 }
 
+// The renderer does not take one of the models: that is told, and the others are there.
+void test_too_large() {
+    CountingRenderer renderer;
+    renderer.most_corners = 10;
+    std::filesystem::copy_file(kModels / "person.glb", kFolder / "person.glb", std::filesystem::copy_options::overwrite_existing);
+    {
+        Told told;
+        Viewed viewed(renderer, written("large.scene", "scene 1\nthing 1 model=\"person.glb\"\n  pose\nthing 2 model=\"lamp.gltf\"\n  pose\nend\n"), true, told.tell());
+        CHECK(told.lines.size() == 1 && told.naming("person.glb: more corners") == 1 && viewed.models().kept() == 1);
+    }
+    CHECK(renderer.is_empty() && throws<std::runtime_error>([&] { const Viewed alone(renderer, kFolder / "person.glb", true, [](const std::string&) {}); }));
+}
+
 // Exactly one line, which names the file and says `why`.
 void refused(const std::filesystem::path& file, std::string_view why) {
     CountingRenderer renderer;
@@ -335,6 +354,7 @@ int main() {
     test_scene();
     test_strange_data();
     test_far_away();
+    test_too_large();
     test_wrong_files();
     test_options();
     test_png();
