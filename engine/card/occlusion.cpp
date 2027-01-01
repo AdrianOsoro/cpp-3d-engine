@@ -51,9 +51,8 @@ void Occlusion::resize(PictureSize scene) {
 }
 
 SDL_GPUTexture* Occlusion::run(SDL_GPUCommandBuffer* buffer, const OcclusionPrograms& programs, const Camera& camera, std::array<float, 2> shift, SDL_GPUTexture* light, SDL_GPUTexture* depth, const CardSampler& nearest) {
-    pictures_ = (pictures_ + 1) % kTurns;
     ran_ = true;
-    const float turn = static_cast<float>(pictures_) * 0.61803399F;  // the golden part: however many follow each other, they lie evenly
+    const float turn = static_cast<float>((pictures_ + 1) % kTurns) * 0.61803399F;  // the golden part: however many follow each other, they lie evenly
     const std::array<std::array<float, 4>, 3> looks{{{camera.half_width, camera.half_height, camera.nearest, kAround},
                                                     {static_cast<float>(size_.width), static_cast<float>(size_.height), shift[0], shift[1]},
                                                     {turn - static_cast<float>(static_cast<int>(turn)), 0, 0, 0}}};
@@ -94,6 +93,7 @@ void Occlusion::look_again(SDL_GPUCommandBuffer* buffer, const OcclusionPrograms
 void Occlusion::handed_in() {
     if (ran_) {  // while the picture rests, the last one stays as well
         at_ = 1 - at_;
+        pictures_ = (pictures_ + 1) % kTurns;
         there_ = true;
     }
     ran_ = false;

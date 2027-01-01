@@ -111,7 +111,7 @@ void CardParts::draw_after_solid(CardView& view, WorldPass& to, Frames& frames, 
 
 // Lit as the world is, but for the lamps: which of them reach where is only known for what the eye sees.
 void CardParts::take_surroundings(CardView& view, SDL_GPUCommandBuffer* buffer, const Camera& camera, bool new_frame) {
-    const std::size_t sides = surroundings->sides_due(new_frame);
+    const std::size_t sides = surroundings->begin(new_frame);
     if (sides == 0) {
         return;
     }

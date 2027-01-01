@@ -66,8 +66,9 @@ void Surroundings::use(const std::optional<MirrorBox>& box) {
         cube_ = make_cube(device_, kWide);
         depth_ = std::move(deep);
     }
-    complete_ = complete_ && box && box_ && box->from == box_->from;
-    side_ = complete_ ? side_ : kSides - 1;
+    if (!(now_.complete && box && box_ && box->from == box_->from)) {
+        now_ = {};
+    }
     box_ = box;
 }
 
@@ -77,8 +78,8 @@ Camera Surroundings::next_side() {
     constexpr std::array<std::array<Vec3, 3>, kSides> kWays{{{{{1, 0, 0}, {0, 0, -1}, {0, 1, 0}}}, {{{-1, 0, 0}, {0, 0, 1}, {0, 1, 0}}}, {{{0, 1, 0}, {1, 0, 0}, {0, 0, -1}}},
                                                              {{{0, -1, 0}, {1, 0, 0}, {0, 0, 1}}}, {{{0, 0, 1}, {1, 0, 0}, {0, 1, 0}}}, {{{0, 0, -1}, {-1, 0, 0}, {0, 1, 0}}}}};
     ENGINE_MUST(box_.has_value());
-    side_ = (side_ + 1) % kSides;
-    return {.eye = box_->from, .forward = kWays[side_][0], .right = kWays[side_][1], .up = kWays[side_][2], .half_width = 1, .half_height = 1, .nearest = 0.05F};
+    const std::size_t side = coming_.side = (coming_.side + 1) % kSides;
+    return {.eye = box_->from, .forward = kWays[side][0], .right = kWays[side][1], .up = kWays[side][2], .half_width = 1, .half_height = 1, .nearest = 0.05F};
 }
 
 SDL_GPUColorTargetInfo Surroundings::target_of(std::size_t side) const {
@@ -105,7 +106,7 @@ SDL_GPUDepthStencilTargetInfo Surroundings::depth_target() const {
 
 void Surroundings::finish(SDL_GPUCommandBuffer* buffer) {
     SDL_GenerateMipmapsForGPUTexture(buffer, cube_.get());
-    complete_ = true;
+    coming_.complete = true;
 }
 
 void Surroundings::bind(SDL_GPURenderPass* pass, std::uint32_t slot) const {
@@ -114,7 +115,7 @@ void Surroundings::bind(SDL_GPURenderPass* pass, std::uint32_t slot) const {
 }
 
 std::array<std::array<float, 4>, 3> Surroundings::frame(Place eye) const {
-    if (!box_ || !complete_) {
+    if (!box_ || !coming_.complete) {
         return {};
     }
     return {four(box_->low - eye, 1), four(box_->high - eye, 0), four(box_->from - eye, 0)};

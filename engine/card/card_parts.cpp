@@ -94,6 +94,12 @@ void CardParts::draw(CardView& view, const Camera& camera, std::span<const DrawI
     const Timed submitting("submit");
     view.shadows.handing_in();
     SDL_GPUFence* const fence = work.hand_in_with_fence("the graphics card did not take the picture");
+    meshes_handed_in();
+    shapes->handed_in();
+    lit_cells->handed_in();
+    probes->handed_in();
+    surroundings->handed_in();
+    view.flat_changed = false;
     view.shadows.handed_in();
     view.eye.handed_in();
     if (view.smoother) {
@@ -258,7 +264,8 @@ void CardParts::adapt_eye(CardView& view, const std::optional<EyeRules>& rules) 
     }
     const bool before = view.eye.used();
     view.eye.use(rules);
-    if (before != view.eye.used()) {
+    const bool missing = (view.glows || view.eye.used()) && view.glow.small() == nullptr;  // the card refused them the last time
+    if (before != view.eye.used() || missing) {
         view.glow.use(view.glows, view.eye.used(), view.scene);
     }
 }

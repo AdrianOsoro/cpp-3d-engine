@@ -35,6 +35,7 @@ void CardEye::use(const std::optional<EyeRules>& eye) {
         first_ = true;
     }
     eye_ = eye;
+    ran_ = false;
 }
 
 void CardEye::run(SDL_GPUCommandBuffer* buffer, const EyeProgram& program, SDL_GPUTexture* small, float exposure, const CardSampler& nearest, const CardSampler& mixing) {
@@ -51,12 +52,12 @@ void CardEye::run(SDL_GPUCommandBuffer* buffer, const EyeProgram& program, SDL_G
     const std::array<SDL_GPUTextureSamplerBinding, 2> read{{{small, mixing.get()}, {kept_[now_].get(), nearest.get()}}};
     SDL_BindGPUFragmentSamplers(pass.get(), 0, read.data(), 2);
     SDL_DrawGPUPrimitives(pass.get(), 3, 1, 0, 0);
-    now_ = next;
     ran_ = true;
 }
 
 void CardEye::handed_in() {
     if (std::exchange(ran_, false)) {
+        now_ = 1 - now_;
         first_ = false;
         seconds_ = 0;
     }

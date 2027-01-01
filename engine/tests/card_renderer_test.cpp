@@ -584,6 +584,32 @@ void test_mistakes(Card& card) {
 
 }  // namespace
 
+// A game may tell of light that it keeps itself. Then the next one may well lie where the last one lay.
+void test_same_address(Card& card) {
+    const auto colour = [](Vec3 bright) {
+        std::vector<Probe> probes = glow_of_walls();
+        std::ranges::for_each(probes, [&](Probe& one) { one.light.fill(bright); });
+        return ProbeLight(LightProbes{probe_box(), probes});
+    };
+    const ProbeLight red = colour({0.5F, 0, 0}), blue = colour({0, 0, 0.5F});
+    const Eye& eye = kFront;
+    const View view{.id = eye.id, .camera = camera_of(eye, 0), .width = eye.width, .height = eye.height};
+    const auto picture = [&](CardRenderer& renderer, MeshId mesh, const ProbeLight& light) {
+        Snapshot snapshot;
+        snapshot.add({.at = kFar, .mesh = mesh});
+        snapshot.probes = std::shared_ptr<const ProbeLight>(&light, [](const ProbeLight*) {});
+        renderer.draw(snapshot, {&view, 1});
+        return renderer.rgb(view.id);
+    };
+    CardRenderer renderer(card), other(card);
+    const MeshId mesh = renderer.keep(ball(32)), same = other.keep(ball(32));
+    std::optional<ProbeLight> here(red);
+    const Picture first = picture(renderer, mesh, *here);
+    here.emplace(blue);
+    const Picture then = picture(renderer, mesh, *here);
+    CHECK(then != first && then == picture(other, same, blue));
+}
+
 int main() {
     // As in card_views_test.cpp: without it mirrors change from run to run on AMD cards, whoever draws them.
     setenv("ACO_DEBUG", "force-waitcnt", 1);
@@ -602,4 +628,5 @@ int main() {
     test_exchange(*card, before);
     test_two_views(*card);
     test_mistakes(*card);
+    test_same_address(*card);
 }
