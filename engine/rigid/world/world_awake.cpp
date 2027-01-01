@@ -113,6 +113,9 @@ void World::note_places() {
 }
 
 void World::fall_asleep(float seconds) {
+    if (rules_.exact) {
+        return;
+    }
     restless_.assign(bodies_.size(), 0);
     for (const std::uint32_t i : moving_) {
         Body& b = bodies_[i];
@@ -133,6 +136,8 @@ void World::fall_asleep(float seconds) {
     for (const std::uint32_t i : moving_) {
         if (const std::uint32_t root = island(i); restless_[root] == 0) {
             Body& b = bodies_[i];
+            const Vec3 had = b.velocity;
+            told_.push_back({Limit::fell_asleep, static_cast<double>(dot(had, had) / b.per_kilo + dot(b.spin, angular_momentum(body_of(i)))) / 2, body_of(i)});
             b.asleep = true;
             b.velocity = {}, b.spin = {};
             b.group = first + root;

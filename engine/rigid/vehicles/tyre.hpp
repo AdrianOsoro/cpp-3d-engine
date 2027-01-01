@@ -14,6 +14,7 @@ struct Tread {
 };
 struct Pull {
     float along = 0, across = 0;  // newton seconds, against the tread's way over the road
+    float wrong = 0;              // by what part, if the search for it ended too early
 };
 // The push with which the tyre answers within a step. It fits the slip that is left at the end of the step, not that of its beginning: a wheel is so
 // light and a tyre so stiff that it would else spin and stand in turns. `most`: newton seconds; `rolls`: metres a second.

@@ -31,6 +31,7 @@ struct Touch {
     Vec3 away;  // from a to b, length 1
     int count = 0;
     std::array<TouchPoint, 4> point;
+    bool full = false;  // it has more corners than outline.hpp holds, and some were left out
 };
 
 // Half as wide as the shape is along its own axes.

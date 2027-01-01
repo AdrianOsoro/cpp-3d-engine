@@ -1,0 +1,1 @@
+engine_test(rigid_report_test LINK engine_rigid)

@@ -5,9 +5,11 @@
 #include <cstdint>
 #include <numbers>
 #include <span>
+#include <tuple>
 #include <utility>
 
 #include "engine/rigid/shapes/on_way.hpp"
+#include "engine/rigid/shapes/outline.hpp"
 #include "engine/rigid/world/world.hpp"
 #include "engine/rigid/world/world_parts.hpp"
 
@@ -156,7 +158,7 @@ float World::look_ahead(const Body& a, const Body& b, float seconds) const {
 // edge of what it would only have passed. So where they are still far apart it is looked at whether they meet at all. How they turn and fall
 // within the step is not known yet, and so by that much they may miss each other and count as meeting. What carry() does to their speed is known: a
 // push from a standstill goes only a little more than half as far as one at the end speed, and its way bends off the straight one by an eighth of that.
-bool World::flies_past(const Body& a, const Body& b, const Touch& t, float seconds) const {
+bool World::flies_past(const Body& a, const Body& b, const Touch& t, float seconds, float& places) const {
     const Vec3 pull = (pulled(b) - pulled(a)) * (seconds * seconds);
     const float finer = 1 / static_cast<float>(2 * rules_.parts);  // the speed changes at the beginning of each part, so it goes that much farther
     const Vec3 way = (b.velocity - a.velocity) * seconds + pull * (0.5f + finer);
@@ -165,7 +167,11 @@ bool World::flies_past(const Body& a, const Body& b, const Touch& t, float secon
         return false;
     }
     const float unsure = kLook + (length(rules_.gravity) * seconds + length(a.spin) * a.reach + length(b.spin) * b.reach + (whirled(a) + whirled(b)) * seconds) * seconds + length(pull) * (0.125f + finer / 2);
-    return !touches_on_way(a.solid, a.where, b.solid, {b.where.at + way, b.where.turn}, way, unsure);
+    constexpr float kMostExact = 1e6f;
+    Places looked{.most = rules_.exact ? kMostExact : Places{}.most};
+    const bool meets = touches_on_way(a.solid, a.where, b.solid, {b.where.at + way, b.where.turn}, way, unsure, &looked);
+    places = looked.wanted > looked.most ? looked.wanted : 0;
+    return !meets;
 }
 
 // Before the contacts are written down, since only this says how many a pair has.
@@ -223,6 +229,7 @@ void World::find_contacts(float seconds, Jobs* jobs) {
     const auto write_down = [&](Contact& c, const Touch& t) {
         c.away = t.away;
         c.count = t.count;
+        c.full = t.full;
         const Vec3 more_a = from_lead({c.limb_a, 0}), more_b = from_lead({c.limb_b, 0});
         // touch() gives the point halfway between the two. While they are still far apart that is far from both, and a push there is one on a long lever:
         // of fast spin that makes ever more, from nothing, a ball of 5 cm by another one 2 m away. So those are pushed where their own surface is.
@@ -269,7 +276,7 @@ void World::find_contacts(float seconds, Jobs* jobs) {
         if (!a.ground && !b.ground) {
             const Touch t = touch(a.solid, a.where.turn, b.solid, b.where.turn, b.where.at - a.where.at, look_ahead(a, b, seconds));
             write_down(c, t);
-            if (t.count > 0 && flies_past(a, b, t, seconds)) {
+            if (t.count > 0 && flies_past(a, b, t, seconds, c.places)) {
                 c.count = 0;
                 return;
             }
@@ -283,6 +290,14 @@ void World::find_contacts(float seconds, Jobs* jobs) {
             }
         }
     });
+    for (const Contact& c : contacts_) {
+        if (c.places > 0) {
+            told_.push_back({Limit::way, static_cast<double>(c.places), body_of(c.limb_b)});
+        }
+        if (c.full) {
+            told_.push_back({Limit::outline, static_cast<double>(std::tuple_size_v<decltype(Outline::corner)>), body_of(c.limb_b)});
+        }
+    }
     std::erase_if(contacts_, [](const Contact& c) { return c.count == 0; });
 
     // Who is touched by something awake wakes up, with its whole group.

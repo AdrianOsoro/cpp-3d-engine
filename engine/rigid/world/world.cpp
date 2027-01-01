@@ -14,23 +14,12 @@ namespace engine::rigid {
 namespace {
 
 constexpr float kSink = 0.0025f;       // metres that bodies may lie in each other: so that a point that carries does not come and go
-constexpr float kPushOut = 3.0f;       // metres a second, at most, with which bodies leave each other
+constexpr float kDeep = 4;             // times that, and it is told (report.hpp)
 constexpr float kBounceFrom = 1.0f;    // slower than that nothing bounces, or it would never lie still
-constexpr int kMostGoes = 16;          // in which a fast body turns in one part of a step: with four parts, 3016 radians a second
 constexpr float kLighter = 1.0f / 8;   // by more than that the turning of a body does not change how hard it is to push at a point
-constexpr int kMostGoesJoined = 2;     // the same with joints, 754 radians a second with eight parts: they are solved once in a part, and what turns farther meanwhile drives them
 constexpr std::uint32_t kEnough = 64;  // bodies and contacts that are worth asking a thread for
 
 }  // namespace
-
-void World::set_loose(Body& b) {
-    if (b.per_kilo > 0) {
-        const Mat3 r = matrix(b.where.turn);
-        b.loose = r * scaling({1 / b.heavy.x, 1 / b.heavy.y, 1 / b.heavy.z}) * flipped(r);
-    } else {
-        b.loose = scaling({0, 0, 0});
-    }
-}
 
 std::uint32_t World::take_slot() {
     std::uint32_t slot = static_cast<std::uint32_t>(bodies_.size());
@@ -108,12 +97,6 @@ bool World::remove(BodyId id) {
     return true;
 }
 
-Vec3 World::angular_momentum(BodyId id) const {
-    const Body& b = lead(id);
-    const Vec3 own = engine::turned(back(b.where.turn), b.spin);
-    return engine::turned(b.where.turn, {own.x * b.heavy.x, own.y * b.heavy.y, own.z * b.heavy.z});
-}
-
 // Where a point of contact has got to since it was found. On a corner it turns with the body; under something round it stays where it is, and of a capsule
 // only the place along its line turns.
 Vec3 World::arm(const Body& b, Vec3 point) {
@@ -136,7 +119,7 @@ void World::find_arms(Contact& c) const {
     }
 }
 
-void World::begin(Contact& c, float part) {
+float World::begin(Contact& c, float part) {
     find_arms(c);
     // It begins with the force of the step before, and how long a part is may have changed: by another step, or since something with joints has come to it.
     const float longer = c.part > 0 && c.part != part ? part / c.part : 1;
@@ -147,6 +130,7 @@ void World::begin(Contact& c, float part) {
         return a.per_kilo + b.per_kilo + dot(ta, a.loose * ta) + dot(tb, b.loose * tb);
     };
     const Vec3 side = unit(std::abs(c.away.x) < 0.6f ? cross(c.away, {1, 0, 0}) : cross(c.away, {0, 1, 0})), other = cross(c.away, side);
+    float least = 0;
     for (int i = 0; i < c.count; ++i) {
         Contact::Point& p = c.point[static_cast<std::size_t>(i)];
         const float was = p.per_push;
@@ -159,7 +143,9 @@ void World::begin(Contact& c, float part) {
         p.coming = dot(b.velocity + cross(b.spin, p.on_b) - a.velocity - cross(a.spin, p.on_a), c.away);
         p.push *= longer, p.rub = p.rub * longer;
         p.most_push = 0, p.given = {};
+        least = std::min(least, p.gap);
     }
+    return least;
 }
 
 void World::push_again(Contact& c) {
@@ -197,7 +183,7 @@ void World::solve(Contact& c, const Going& going) {
         if (gap > 0) {
             wanted = gap / part;  // it may still come nearer by just that much: so a fast body stops at the wall, not behind it
         } else if (is_soft) {
-            wanted = std::max(spring.rate * std::min(0.0f, gap + kSink), -kPushOut);
+            wanted = std::max(spring.rate * std::min(0.0f, gap + kSink), -going.most_out);
             share = spring.share, slack = spring.slack;
         }
         const float speed = dot(b.velocity + cross(b.spin, rb) - a.velocity - cross(a.spin, ra), away);
@@ -235,59 +221,6 @@ void World::solve(Contact& c, const Going& going) {
         }
     }
     a.keep(), b.keep();
-}
-
-// Moves and turns a body. One that nobody touches keeps its angular momentum, but not its spin: a thrown plank wobbles. So the momentum
-// is held, and the spin follows from how the body lies in the middle of the way (the midpoint rule).
-void World::turn_on(Body& b, float part) {
-    const Vec3 by = b.velocity * part;
-    b.where.at = b.where.at + by;
-    b.moved = b.moved + by;
-    const auto turn = [&](Quat q, Vec3 spin, float seconds) {
-        const float half = seconds / 2;
-        const Quat d = Quat{spin.x * half, spin.y * half, spin.z * half, 0} * q;
-        return evened({q.x + d.x, q.y + d.y, q.z + d.z, q.w + d.w});
-    };
-    const auto momentum = [&](Quat q, Vec3 spin) {
-        const Vec3 own = engine::turned(back(q), spin);
-        return engine::turned(q, {own.x * b.heavy.x, own.y * b.heavy.y, own.z * b.heavy.z});
-    };
-    const auto spin_of = [&](Quat q, Vec3 m) {
-        const Vec3 own = engine::turned(back(q), m);
-        return engine::turned(q, {own.x / b.heavy.x, own.y / b.heavy.y, own.z / b.heavy.z});
-    };
-    // Not more than an eighth of a round at once, or the formula turns it less far than its spin says: what is faster is turned in several goes. They
-    // have an end, and only what would need more is slowed.
-    const float most = std::numbers::pi_v<float> / 4 / part;
-    const float limit = most * static_cast<float>(b.family == UINT32_MAX ? kMostGoes : kMostGoesJoined);
-    if (const float fast = length(b.spin); fast > limit) {
-        b.spin = b.spin * (limit / fast);
-        b.slowed = true;
-    }
-    // The middle of the way is guessed with the spin at its beginning, and where it turns far also with the one that this gives. Without that a plank with
-    // 100 radians a second took energy from nowhere until it whirled about its thinnest axis with 680.
-    const int guesses = length(b.spin) * part > std::numbers::pi_v<float> / 16 ? 2 : 1;
-    const int goes = static_cast<int>(std::min(std::max(1.0f, std::ceil(length(b.spin) / most)), static_cast<float>(kMostGoes)));
-    const Quat was = b.where.turn;
-    for (int i = 0; i < goes; ++i) {
-        const float some = part / static_cast<float>(goes);
-        const Quat from = b.where.turn;
-        if (b.solid.shape == Shape::ball) {
-            b.where.turn = turn(from, b.spin, some);
-        } else {
-            const Vec3 m = momentum(from, b.spin), before = spin_of(from, m);
-            Vec3 spin = b.spin;
-            for (int guess = 0; guess < guesses; ++guess) {
-                spin = spin_of(turn(from, spin, some / 2), m);
-            }
-            b.where.turn = turn(from, spin, some);
-            // Only what changes is added. To and from the momentum the spin is rounded each time, always the same way: taken as it came out, a plank that
-            // turned about its middle axis had 2 % more energy after 13 s at 960 steps a second.
-            b.spin = b.spin + (spin_of(b.where.turn, m) - before);
-        }
-    }
-    b.turned = evened(b.where.turn * back(was) * b.turned);
-    set_loose(b);
 }
 
 std::uint32_t World::island(std::uint32_t slot) {
@@ -397,7 +330,7 @@ void World::bounce(Contact& c) {
     }
 }
 
-void World::solve_batch(const Batch& batch, float seconds) {
+void World::solve_batch(Batch& batch, float seconds) {
     const bool joined = batch.joint_end > batch.joint;
     const int parts = parts_of(joined);
     const float part = seconds / static_cast<float>(parts);
@@ -413,7 +346,15 @@ void World::solve_batch(const Batch& batch, float seconds) {
         }
     };
     const Going softly = going(part, true), firmly = going(part, false);
-    each([&](Contact& c) { begin(c, part); });
+    each([&](Contact& c) {
+        const float gap = begin(c, part), leaves = -softly.contacts.rate * (gap + kSink);
+        if (gap < -kDeep * kSink) {
+            batch.hit.push_back({Limit::deep, static_cast<double>(-gap), body_of(c.limb_b)});
+        }
+        if (leaves > softly.most_out) {
+            batch.hit.push_back({Limit::push_out, static_cast<double>(leaves), body_of(c.limb_b)});
+        }
+    });
     each_joint([&](Joint& j) { last_for(j, part), get_ready(j); });
     for (int i = 0; i < parts; ++i) {
         for (const std::uint32_t k : bodies) {
@@ -444,10 +385,11 @@ void World::solve_batch(const Batch& batch, float seconds) {
         });
     }
     each([&](Contact& c) { bounce(c); });
+    look_back(batch);
 }
 
 void World::begin_step(Body& b) {
-    b.moved = {}, b.turned = {}, b.slowed = false;
+    b.moved = {}, b.turned = {}, b.whirls = 0;
     b.came = b.velocity, b.came_spin = b.spin;
     for (const std::uint32_t limb : b.limbs) {
         bodies_[limb].moved = {};
@@ -476,14 +418,13 @@ void World::step(float seconds, Jobs* jobs) {
     put_down();
     wake_struck();
     break_joints(seconds);
-    slowed_ = 0;
     for (const std::uint32_t i : moving_) {
         follow(bodies_[i]);
-        slowed_ += bodies_[i].slowed ? 1 : 0;
     }
     stop_at_walls();
     fall_asleep(seconds);
     note_places();
+    sum_up();
 }
 
 }  // namespace engine::rigid

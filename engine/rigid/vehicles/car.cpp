@@ -15,6 +15,7 @@ namespace engine::rigid {
 namespace {
 
 constexpr int kRounds = 10;            // how often the wheels take turns within a step at most, until what one does to the others is settled:
+constexpr int kRoundsExact = 1000;
 constexpr float kSettled = 1e-3f;      // when no push changes by more than this part of the car's weight
 constexpr float kWheelWeighs = 260;    // kg a cubic metre: tyre, rim and brake of a car's wheel come to 17
 constexpr float kStop = 10;            // times as stiff as the spring is what a wheel meets at the end of its travel
@@ -46,6 +47,7 @@ struct Car::Moving {
     const World& world;
     BodyId body;
     Vec3 velocity, spin, force{}, turning{};  // force and turning: newton seconds, newton metre seconds
+    float wrong = 0;  // of the push of a tyre, see Pull
 
     void push(Vec3 arm, Vec3 by) {
         const Vec3 turns = cross(arm, by);
@@ -216,7 +218,8 @@ void Car::drive(World& world, const Controls& controls, float seconds) {
     }
     const float settled = kSettled * world.mass(body_) * length(world.rules().gravity) * seconds;
     float changes = settled + 1;
-    for (int round = 0; round < kRounds && changes > settled; ++round) {
+    const int most_rounds = world.rules().exact ? kRoundsExact : kRounds;
+    for (int round = 0; round < most_rounds && changes > settled; ++round) {
         changes = 0;
         for (std::size_t k = 0; k < holds.size(); ++k) {
             Hold& h = holds[round % 2 == 0 ? k : holds.size() - 1 - k];  // there and back, so that no side of the car always comes first
@@ -236,6 +239,12 @@ void Car::drive(World& world, const Controls& controls, float seconds) {
             w.turns -= std::clamp(w.turns, -most, most);
         }
         w.angle = std::remainder(w.angle + w.turns * seconds, 2 * std::numbers::pi_v<float>);
+    }
+    if (changes > settled) {
+        world.tell(Limit::wheels, static_cast<double>(changes), body_);
+    }
+    if (car.wrong > 0) {
+        world.tell(Limit::tyre, static_cast<double>(car.wrong), body_);
     }
 }
 
@@ -328,6 +337,7 @@ float Car::push_along(Moving& car, Hold& h, const Controls& controls, float seco
         pull = tyre_pull({along - braked * radius, across, h.along_gives + radius * radius / heavy, h.side_gives}, h.grip * h.up, h.rolls);
         turns = braked + pull.along * radius / heavy;
     }
+    car.wrong = std::max(car.wrong, pull.wrong);
     wheels_[h.wheel].turns = turns;
     const float ahead = h.along - pull.along, aside = h.across - pull.across;
     car.push(h.arm, h.forward * ahead + h.side * aside);

@@ -27,6 +27,13 @@ public:
         waiting_ = std::max(waiting_ - steps * step_, 0.0);
         return steps;
     }
+    // For tests and measurements: exactly so many steps, however long that takes. Nothing is dropped, and no time counts as having passed.
+    template <typename Step>
+    void run(int steps, const Step& step) const {
+        for (int i = 0; i < steps; ++i) {
+            step(step_);
+        }
+    }
     double step() const { return step_; }
     double dropped() const { return dropped_; }  // seconds that the world did not go on by, since the start
     // How far the picture is on its way from the step before the last one (0) to the last one (1).

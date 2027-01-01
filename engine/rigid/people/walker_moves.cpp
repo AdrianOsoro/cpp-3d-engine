@@ -35,7 +35,7 @@ void Walker::look(const World& world, float reach) {
 }
 
 // How far it gets of `way`: up to the first wall, then along that, and between two along the line in which they meet.
-Vec3 Walker::slide(Vec3 way, How how) const {
+Vec3 Walker::slide(Vec3 way, How how) {
     Vec3 gone, left = way;
     std::array<Vec3, kTurns> met;
     std::size_t many = 0;
@@ -74,6 +74,7 @@ Vec3 Walker::slide(Vec3 way, How how) const {
             return gone;  // a corner
         }
     }
+    not_gone_ = std::max(not_gone_, length(left) * time);
     return gone;
 }
 

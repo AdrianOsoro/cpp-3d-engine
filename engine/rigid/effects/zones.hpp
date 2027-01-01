@@ -57,6 +57,8 @@ public:
     // Call it once after each step. What has changed since the last look: zone by zone, first the bodies and then the guests, in the order of
     // their numbers; of one visitor, coming before going. So it is the same on every run. The list is good until the next look.
     std::span<const ZoneEvent> look(const World& world, std::span<const Guest> guests = {});
+    // How many flew so far in a step that they were looked for at a thousand places only, and were found at none: they may have been in between. Since the start.
+    std::size_t coarse() const { return coarse_; }
 
 private:
     struct Zone {
@@ -79,6 +81,7 @@ private:
     std::vector<Passing> near_;  // these three are only kept so that nothing asks the heap each step
     std::vector<Seen> seen_;
     std::vector<Guest> guests_;
+    std::size_t coarse_ = 0;
 };
 
 }  // namespace engine::rigid

@@ -123,6 +123,7 @@ private:
     std::vector<Broke> broke_, cuts_;
     std::size_t open_ = 0;
     int rounds_ = 0;
+    float unsure_ = 0;  // how much of the loads was left when one was asked before its balance was found, World::tell
 };
 
 }  // namespace engine::rigid

@@ -53,7 +53,7 @@ void test_van_tyre() {
 
 // How fast a row of dominoes falls, by sqrt(g H), once it has settled. All stones turn about their lower edge and do not slip on the table.
 double domino_speed(double high, double gap, int rate) {
-    World world;
+    World world({.exact = true});
     world.add({.solid = {.half = {as_float(80 * high), 0.5f, 3}}, .where = {{0, -0.5, 0}, {}}, .density = 0, .friction = 3.2f});  // with a stone that makes 0.8
     const double thick = 0.179 * high, from_one_to_next = gap * high + thick;
     constexpr int kFirst = 20, kLast = 40, kAll = 50;
@@ -66,7 +66,6 @@ double domino_speed(double high, double gap, int rate) {
     world.push_and_turn(all[0], Vec3{as_float(falls * high / 2), 0, 0} * world.mass(all[0]), Vec3{0, 0, as_float(-falls * (high * high + thick * thick) / 12)} * world.mass(all[0]));
     std::array<double, 2> when{-1, -1};
     for (int i = 1; i < 20 * rate && when[1] < 0; ++i) {
-        std::ranges::for_each(all, [&](BodyId id) { world.wake(id); });
         world.step(1 / static_cast<float>(rate));
         for (std::size_t k = 0; k < 2; ++k) {  // the next one is struck when it begins to lean
             const Vec3 up = turned(world.where(all[k == 0 ? kFirst : kLast]).turn, {0, 1, 0});
@@ -106,7 +105,7 @@ void test_cantilever() {
             for (std::uint32_t row = 0; row <= 2; ++row) {
                 strip.hold(row * (kCells + 1)), strip.hold(row * (kCells + 1) + 1);
             }
-            World world;
+            World world({.exact = true});
             for (int i = 0; i < 10 * rate; ++i) {
                 strip.wake();
                 strip.act(world, 1 / static_cast<float>(rate));

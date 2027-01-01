@@ -178,6 +178,14 @@ void Walker::glide(const World& world, float seconds) {
 }
 
 void Walker::step(World& world, const WalkerWish& wish, float seconds, const Nearby& nearby) {
+    not_gone_ = 0;
+    go(world, wish, seconds, nearby);
+    if (not_gone_ > 0) {
+        world.tell(Limit::walker, static_cast<double>(not_gone_), {});
+    }
+}
+
+void Walker::go(World& world, const WalkerWish& wish, float seconds, const Nearby& nearby) {
     crouch(world, wish.crouch);
     const Ladder* const ladder = ladder_here(nearby.ladders);
     const bool climbed = climbs_;

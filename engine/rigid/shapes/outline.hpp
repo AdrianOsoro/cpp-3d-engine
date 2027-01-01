@@ -20,21 +20,30 @@ struct Corner {
 struct Outline {
     std::array<Corner, 8> corner;
     int count = 0;
+    bool full = false;  // there was no room for a corner. One more with each cut, from at most four: that does not happen yet
 };
 
 // Keeps what lies behind the plane dot(normal, p) = limit (Sutherland and Hodgman, 1974).
 inline Outline cut(const Outline& from, Vec3 normal, float limit, std::uint8_t line) {
     Outline to;
+    to.full = from.full;
     for (int i = 0; i < from.count; ++i) {
         const Corner& a = from.corner[static_cast<std::size_t>(i)];
         const Corner& b = from.corner[static_cast<std::size_t>((i + 1) % from.count)];
         const float over_a = dot(normal, a.at) - limit, over_b = dot(normal, b.at) - limit;
-        if (over_a <= 0 && to.count < 8) {
-            to.corner[static_cast<std::size_t>(to.count++)] = a;
+        const auto put = [&](const Corner& corner) {
+            if (to.count < static_cast<int>(to.corner.size())) {
+                to.corner[static_cast<std::size_t>(to.count++)] = corner;
+            } else {
+                to.full = true;
+            }
+        };
+        if (over_a <= 0) {
+            put(a);
         }
-        if ((over_a <= 0) != (over_b <= 0) && to.count < 8) {
+        if ((over_a <= 0) != (over_b <= 0)) {
             const Vec3 at = a.at + (b.at - a.at) * (over_a / (over_a - over_b));
-            to.corner[static_cast<std::size_t>(to.count++)] = over_a <= 0 ? Corner{at, a.out, line} : Corner{at, line, a.out};
+            put(over_a <= 0 ? Corner{at, a.out, line} : Corner{at, line, a.out});
         }
     }
     return to;

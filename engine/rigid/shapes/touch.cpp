@@ -86,6 +86,7 @@ void face_points(const Box& flat, std::size_t i, Vec3 out, const Box& other, boo
         }
     }
     keep_four(found, count, out);
+    result.full = outline.full;
     result.count = count;
     std::copy_n(found.begin(), count, result.point.begin());
 }

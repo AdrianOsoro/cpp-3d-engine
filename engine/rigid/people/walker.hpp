@@ -73,13 +73,14 @@ private:
         float gap;
     };
 
+    void go(World& world, const WalkerWish& wish, float seconds, const Nearby& nearby);
     void look(const World& world, float reach);
     bool too_steep(Vec3 out) const { return out.y < level_; }
     // At what is in the way: along it; along it, but over ground without getting slower; or no farther.
     enum class How { slides, walks, straight };
     // From where it is, as far along `way` as it can get.
     void move(const World& world, Vec3 way, How how);
-    Vec3 slide(Vec3 way, How how) const;
+    Vec3 slide(Vec3 way, How how);
     bool find_ground(const World& world, float deep);
     bool floor_below(const World& world, float deep);
     bool climb(const World& world, Vec3 way);
@@ -106,6 +107,7 @@ private:
     bool on_ground_ = false, climbs_ = false, swims_ = false;
     bool blocked_ = false;          // while it swims: something is in its way
     BodyId under_;                  // the loose body on which it stood
+    float not_gone_ = 0;            // metres that were left when it had met too many walls in this step; World::tell
     std::vector<Meeting> near_;     // these only save asking for memory
     std::vector<Wall> walls_;
 };

@@ -23,7 +23,7 @@ Pull tyre_pull(const Tread& tread, float most, float rolls) {
     const float speed = std::max(std::abs(rolls), kCreeps);
     // The tyre leaves `slack` metres a second for each newton second that it pushes. The more it leaves the less stiff it is, and the less stiff it is
     // the more it leaves: so there is one number that fits, between that of no slip at all and that of a tyre which does nothing.
-    const auto left = [&](float slack) { return Pull{tread.along * slack / (slack + tread.along_gives), tread.across * slack / (slack + tread.across_gives)}; };
+    const auto left = [&](float slack) { return Pull{.along = tread.along * slack / (slack + tread.along_gives), .across = tread.across * slack / (slack + tread.across_gives)}; };
     const auto slack_of = [&](Pull still) {
         const float slides = std::max(std::sqrt(still.along * still.along + still.across * still.across), 1e-9f);
         return slides / (most * tyre_holds(slides / speed));
@@ -31,10 +31,11 @@ Pull tyre_pull(const Tread& tread, float most, float rolls) {
     float low = speed / (most * kFalls * kRises), high = slack_of({tread.along, tread.across}), slack = low;
     float at_low = slack_of(left(low)) - low, at_high = slack_of(left(high)) - high;
     // False position, where the end that stays twice counts half ("Illinois"): 5 looks at the curve instead of the 24 that halving takes.
-    int stayed = 0;
-    for (int i = 0; i < kLooks && at_low - at_high > kExact * high; ++i) {
+    int stayed = 0, looks = 0;
+    float now = at_high - at_low;
+    for (; looks < kLooks && at_low - at_high > kExact * high; ++looks) {
         slack = (low * at_high - high * at_low) / (at_high - at_low);
-        const float now = slack_of(left(slack)) - slack;
+        now = slack_of(left(slack)) - slack;
         if (std::abs(now) < kExact * slack) {
             break;
         }
@@ -45,7 +46,7 @@ Pull tyre_pull(const Tread& tread, float most, float rolls) {
         }
     }
     const Pull still = left(slack);
-    return {still.along / slack, still.across / slack};
+    return {still.along / slack, still.across / slack, looks < kLooks ? 0 : std::abs(now) / slack};
 }
 
 }  // namespace engine::rigid

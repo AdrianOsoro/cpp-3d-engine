@@ -44,8 +44,13 @@ void Zones::see(const Zone& zone, const Visitor& who, const Solid& solid, const 
     const bool was = std::ranges::binary_search(zone.inside, order(who), {}, order);
     if (touches(zone.solid, zone.where, solid, where, was ? kOut : 0)) {
         seen_.push_back({who, true});
-    } else if (!was && length(moved) > thinnest(solid) && touches_on_way(zone.solid, zone.where, solid, where, moved, 0)) {
-        seen_.push_back({who, false});
+    } else if (!was && length(moved) > thinnest(solid)) {
+        Places places;
+        if (touches_on_way(zone.solid, zone.where, solid, where, moved, 0, &places)) {
+            seen_.push_back({who, false});
+        } else if (places.wanted > places.most) {
+            ++coarse_;
+        }
     }
 }
 

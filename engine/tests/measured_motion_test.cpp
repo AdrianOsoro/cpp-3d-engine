@@ -25,11 +25,9 @@ float as_float(double v) { return static_cast<float>(v); }
 
 struct Run {
     World& world;
-    BodyId body;
     float step;
     void on(double seconds) const {
         for (int i = 0, n = static_cast<int>(std::lround(seconds / as_double(step))); i < n; ++i) {
-            world.wake(body);  // nothing may fall asleep here
             world.step(step);
         }
     }
@@ -38,14 +36,14 @@ struct Run {
 // Down a slope of `angle`: how fast it gets faster, from the first half second to the next one.
 double down_slope(const Solid& solid, double angle, double friction, int rate) {
     const Quat turn = turn_about({0, 0, 1}, as_float(-angle));
-    World world;
+    World world({.exact = true});
     Setup ground{.solid = {.half = {60, 0.5f, 5}}, .where = {{}, turn}, .density = 0, .friction = as_float(friction)};
     world.add(ground);
     const float high = solid.shape == Shape::box ? solid.half.y : solid.half.x;
     const Quat lies = solid.shape == Shape::capsule ? turn_about({1, 0, 0}, as_float(kPi / 2)) : Quat{};
     const BodyId id = world.add({.solid = solid, .where = {Place{} + turned(turn, {-20, 0.5f + high, 0}), turn * lies}, .friction = as_float(friction), .rolling = 0});
     const Vec3 down = turned(turn, {1, 0, 0});
-    const Run run{world, id, 1 / static_cast<float>(rate)};
+    const Run run{world, 1 / static_cast<float>(rate)};
     run.on(0.5);
     const double before = as_double(dot(world.velocity(id), down));
     run.on(1);
@@ -85,7 +83,7 @@ void test_rolling() {
 void test_bounce() {
     const double half = 0.033;
     const auto up_again = [&](int rate) {
-        World world;
+        World world({.exact = true});
         world.add({.solid = {.half = {5, 0.5f, 5}}, .where = {{0, -0.5, 0}, {}}, .density = 0});
         const BodyId ball = world.add({.solid = {.shape = Shape::ball, .half = {as_float(half), 0, 0}}, .where = {{0, 2.54 + half, 0}, {}}, .density = 380, .bounce = 0.745f});
         double top = 0;
@@ -117,13 +115,13 @@ bool swings_from(std::initializer_list<int> all) {
     for (const int degrees : all) {
         const double angle = degrees * kPi / 180, half = 0.1, normal = 2 * kPi * std::sqrt((1 + 0.4 * half * half) / kG);
         const auto swing = [&](int rate) {
-            World world;
+            World world({.exact = true});
             const BodyId nail = world.add({.solid = {}, .where = {{0, 2, 0}, {}}, .density = 0});
             const BodyId ball = world.add({.solid = {.shape = Shape::ball, .half = {as_float(half), 0, 0}}, .where = {{std::sin(angle), 2 - std::cos(angle), 0}, turn_about({0, 0, 1}, as_float(angle))}});
             JointSetup s{.kind = JointKind::hinge, .a = nail, .b = ball, .at = {0, 2, 0}};
             s.axis = {0, 0, 1};
             world.connect(s);
-            const Run run{world, ball, 1 / static_cast<float>(rate)};
+            const Run run{world, 1 / static_cast<float>(rate)};
             const auto now = [&] { return std::atan2(world.where(ball).at.x, 2 - world.where(ball).at.y); };
             double before = now(), first = -1, last = 0;
             int swings = -1;
@@ -152,13 +150,13 @@ void test_pendulum_keeps() {
     bool good = true;
     const double angle = kPi / 4;
     const auto kept = [&](int rate) {
-        World world;
+        World world({.exact = true});
         const BodyId nail = world.add({.solid = {}, .where = {{0, 2, 0}, {}}, .density = 0});
         const BodyId ball = world.add({.solid = {.shape = Shape::ball, .half = {0.1f, 0, 0}}, .where = {{std::sin(angle), 2 - std::cos(angle), 0}, turn_about({0, 0, 1}, as_float(angle))}});
         JointSetup s{.kind = JointKind::hinge, .a = nail, .b = ball, .at = {0, 2, 0}};
         s.axis = {0, 0, 1};
         world.connect(s);
-        const Run run{world, ball, 1 / static_cast<float>(rate)};
+        const Run run{world, 1 / static_cast<float>(rate)};
         run.on(209);
         double widest = 0;
         for (int i = 0; i < 3 * rate; ++i) {
@@ -176,9 +174,9 @@ void test_pendulum_keeps() {
 // Brizard, https://arxiv.org/abs/0711.4064. For 2 x 0.8 x 0.2 m with (0.1, 5, 0) radians a second about its axes, from the easiest to the hardest, every 2.6248 s.
 void test_middle_axis() {
     const auto turns_over = [](int rate) {
-        World world({.gravity = {}});
+        World world({.gravity = {}, .exact = true});
         const BodyId box = world.add({.solid = {.half = {1, 0.4f, 0.1f}}, .where = {}, .spin = {0.1f, 5, 0}});
-        const Run run{world, box, 1 / static_cast<float>(rate)};
+        const Run run{world, 1 / static_cast<float>(rate)};
         double before = 5, first = -1, last = 0;
         int times = 0;
         for (int i = 0; times < 5 && i < 20 * rate; ++i) {
@@ -200,7 +198,7 @@ void test_middle_axis() {
 // https://ocw.mit.edu/courses/16-07-dynamics-fall-2009/99f271d601bb3d9d04e8b8ce0c73cb7a_MIT16_07F09_Lec30.pdf
 struct Top {
     static constexpr double kHigh = 0.04, kOwn = 2 * 0.05 * 0.05 / 3, kAcross = (0.05 * 0.05 + 0.01 * 0.01) / 3 + kHigh * kHigh;  // by its mass
-    World world;
+    World world{{.exact = true}};
     BodyId id{};
     Top(double lean, double spin, double round) {
         const Quat turn = turn_about({0, 0, 1}, as_float(lean));
@@ -220,7 +218,7 @@ void test_top() {
         const double round = (b - std::sqrt(b * b - 4 * a * c)) / (2 * a);
         const auto goes_round = [&](int rate) {
             Top top(lean, spin, round);
-            const Run run{top.world, top.id, 1 / static_cast<float>(rate)};
+            const Run run{top.world, 1 / static_cast<float>(rate)};
             double all = 0;
             Vec3 before = top.axis();
             for (int i = 0; i < rate * 5; ++i) {
@@ -243,7 +241,7 @@ void test_sleeping_top() {
     for (const double part : {0.95, 1.05}) {
         const auto leans = [&](int rate) {
             Top top(0.001, least * part, 0);
-            const Run run{top.world, top.id, 1 / static_cast<float>(rate)};
+            const Run run{top.world, 1 / static_cast<float>(rate)};
             double most = 0;
             for (int i = 0; i < rate * 10; ++i) {
                 run.on(as_double(run.step));
@@ -267,11 +265,11 @@ void test_brick() {
     }
     CHECK(std::abs(truth - 0.3471) < 1e-4);
     const auto strikes = [&](double from, int rate) {  // after so many seconds, or never
-        World world;
+        World world({.exact = true});
         world.add({.solid = {.half = {5, 0.5f, 5}}, .where = {{0, -0.5, 0}, {}}, .density = 0, .friction = 2});
         const Quat turn = turn_about({0, 0, 1}, as_float(from));  // about its left edge, which lies in the middle of the world
         const BodyId brick = world.add({.solid = {.half = {as_float(wide), as_float(high), 0.2f}}, .where = {Place{} + turned(turn, {as_float(wide), as_float(high), 0}), turn}, .friction = 2});
-        const Run run{world, brick, 1 / static_cast<float>(rate)};
+        const Run run{world, 1 / static_cast<float>(rate)};
         double before = from;
         for (int i = 0; i < 4 * rate; ++i) {
             run.on(as_double(run.step));

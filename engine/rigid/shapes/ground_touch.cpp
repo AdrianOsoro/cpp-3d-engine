@@ -35,6 +35,7 @@ void add(std::vector<Touch>& out, std::size_t from, const Touch& t, std::span<co
         out.push_back(t);
         return;
     }
+    same->full |= t.full;
     std::array<TouchPoint, 8> all;
     int count = same->count;
     std::copy_n(same->point.begin(), count, all.begin());
@@ -376,13 +377,14 @@ Touch Ground::touch_box(std::uint32_t number, const std::array<Vec3, 3>& axis, V
             found[static_cast<std::size_t>(count++)] = {at + point, point, gap, own << 8 | static_cast<std::uint32_t>(c.in) << 4 | c.out};
         }
     }
+    result.full = outline.full;
     std::vector<Touch> one;
     const auto first = std::min(count, 4);
     result.count = first;
     std::copy_n(found.begin(), first, result.point.begin());
     if (count > 4) {
         one.push_back(result);
-        Touch rest{.away = away, .count = count - 4, .point = {}};
+        Touch rest{.away = away, .count = count - 4, .point = {}, .full = outline.full};
         std::copy_n(found.begin() + 4, count - 4, rest.point.begin());
         add(one, 0, rest, diagonals(axis[u], axis[v]));
         return one.front();

@@ -32,13 +32,17 @@ bool touches(const Solid& a, const Transform& at, const Solid& b, const Transfor
     return std::ranges::any_of(std::span(t.point).first(static_cast<std::size_t>(t.count)), [&](const TouchPoint& p) { return p.gap < reach; });
 }
 
-bool touches_on_way(const Solid& a, const Transform& at, const Solid& b, const Transform& end, Vec3 way, float reach) {
-    constexpr float kMostPlaces = 1000, kLeast = 1e-6f;
+bool touches_on_way(const Solid& a, const Transform& at, const Solid& b, const Transform& end, Vec3 way, float reach, Places* looked) {
+    constexpr float kLeast = 1e-6f;
+    Places own;
+    Places& p = looked != nullptr ? *looked : own;
     const Shares near = near_part(end.at - at.at, way, length(outside(a)) + length(outside(b)) + reach);
     if (near.from > near.to) {
         return false;
     }
-    const float part = near.to - near.from, places = std::clamp(std::ceil(part * length(way) / std::max(thinnest(b), kLeast)), 1.0f, kMostPlaces);
+    const float part = near.to - near.from;
+    p.wanted = std::ceil(part * length(way) / std::max(thinnest(b), kLeast));
+    const float places = std::clamp(p.wanted, 1.0f, p.most);
     for (float i = 0; i <= places; ++i) {
         if (touches(a, at, b, {end.at + way * (near.from + part * i / places - 1), end.turn}, reach)) {
             return true;

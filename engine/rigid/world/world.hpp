@@ -30,6 +30,7 @@
 #include "engine/rigid/world/box_row.hpp"
 #include "engine/rigid/world/box_tree.hpp"
 #include "engine/rigid/world/joint.hpp"
+#include "engine/rigid/world/report.hpp"
 
 namespace engine::rigid {
 
@@ -49,6 +50,9 @@ struct Setup {
 struct Rules {
     Vec3 gravity{0, -9.81f, 0};
     int parts = 4;             // each step is cut into so many; for what hangs together by joints into twice as many
+    // For tests and measurements, not for games: nothing falls asleep, and the limits of report.hpp are lifted, whatever that costs. step() throws LimitHit
+    // where one cannot be. The steps and their parts are as you ask for them, and the solver stays one of first order: finer steps come nearer to the truth.
+    bool exact = false;
 };
 
 struct Asking {  // whom a question to the world is about
@@ -185,13 +189,18 @@ public:
     std::size_t awake() const { return awake_.size(); }
     // How many bodies the last step had to slow, since they turned faster than it can follow: two whole rounds in each part of a
     // step, and a quarter of one for what has joints.
-    std::size_t slowed() const { return slowed_; }
+    std::size_t slowed() const { return report_.of(Limit::spin).last; }
+    const Report& report() const { return report_; }  // that, and all else that did not go as it should
+    // For what belongs to the world and is no body, such as walkers and cars. It counts for the step that comes next; an exact world throws at once.
+    void tell(Limit limit, double value, BodyId body);
 
     struct Contact {
         std::uint32_t a = 0, b = 0;            // slots of the two bodies, of a whole the one that all its limbs have in common
         std::uint32_t limb_a = 0, limb_b = 0;  // and of the solids that touch, limb_a < limb_b. With ground there is one contact for each direction
         Vec3 away;
         int count = 0;
+        float places = 0;                      // at which it should have been looked at on its way, if that were too many; see report.hpp
+        bool full = false;                     // it has more corners than an outline holds
         struct Point {
             Vec3 on_a, on_b;         // from the middles of a and b
             Vec3 arm_a, arm_b;       // and where that is since the two have turned within the step
@@ -245,7 +254,7 @@ private:
         bool alive = false, asleep = false;
         float bears = 0;             // kilos that rest on it in this step, see find_loads()
         bool pressed = false;        // carry() did something to it in this step
-        bool slowed = false;         // it turned too fast in this step
+        float whirls = 0;            // radians a second with which it would have turned in this step, if that was too fast
     };
     struct Faster;  // world_parts.hpp
     struct Alone {  // what a body weighs without what it drags along
@@ -309,11 +318,18 @@ private:
         float part = 0;              // seconds
         bool is_soft = false;        // whether what is wrong is put right as well, or only the speeds
         Soft joints, contacts;
+        float most_out = 0;          // metres a second with which bodies leave each other, at most
     };
 
+    struct Hitting {
+        Limit limit;
+        double value;
+        BodyId body;
+    };
     // Bodies, contacts and joints that one thread works on: one island, or several small ones.
     struct Batch {
         std::uint32_t body, body_end, contact, contact_end, joint, joint_end;  // in moving_, in order_ and in joint_order_
+        std::vector<Hitting> hit{};
     };
 
     // What a contact was a step ago: nothing, one contact, or with ground several one after another.
@@ -357,14 +373,16 @@ private:
     float hurries(const Body& b, float seconds) const;       // and both together until the end of the step, at most
     float look_ahead(const Body& a, const Body& b, float seconds) const;
     bool one_family(std::uint32_t a, std::uint32_t b) const { return bodies_[a].family == bodies_[b].family && bodies_[a].family != UINT32_MAX; }
-    bool flies_past(const Body& a, const Body& b, const Touch& t, float seconds) const;
+    bool flies_past(const Body& a, const Body& b, const Touch& t, float seconds, float& places) const;
     void find_islands();
-    void solve_batch(const Batch& batch, float seconds);
+    void solve_batch(Batch& batch, float seconds);
+    void look_back(Batch& batch) const;  // what of its bodies has to be told
+    void sum_up();
     // Joints open less when a step is cut finer; that helps more than going over all of them more often, and costs the same.
     int parts_of(bool joined) const { return joined ? rules_.parts * 2 : rules_.parts; }
     void bounce(Contact& c);
     void wake_joined();
-    static Going going(float part, bool is_soft);
+    Going going(float part, bool is_soft) const;
     Pose pose_of(Joint& j) const;
     void get_ready(Joint& j);
     static void measure_hinge(Joint& j);
@@ -381,10 +399,11 @@ private:
     static void push_along(Body& a, Body& b, const Way& way, float by);
     static void stop_at(Body& a, Body& b, const Way& way, float& pushed, float room, float side, const Going& going);
     void break_joints(float seconds);
+    static float gapes(const Joint& j);
     void list_apart();
     static Vec3 arm(const Body& b, Vec3 point);
     void find_arms(Contact& c) const;
-    void begin(Contact& c, float part);
+    float begin(Contact& c, float part);  // returns the gap where it is least
     void push_again(Contact& c);
     void solve(Contact& c, const Going& going);
     void turn_on(Body& b, float part);
@@ -443,7 +462,9 @@ private:
     std::vector<Joint> joints_;
     std::vector<std::uint32_t> free_joints_, joint_order_;
     std::vector<std::uint64_t> apart_;             // pairs that do not touch, since a joint holds them; in order
-    std::size_t alive_ = 0, slowed_ = 0;
+    std::size_t alive_ = 0;
+    Report report_;
+    std::vector<Hitting> told_;                    // since the last step, and in this one by those who work alone
     std::uint32_t next_group_ = 1;
 };
 

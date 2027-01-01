@@ -1,5 +1,5 @@
 // For tests that hold the physics against the real world: a published measurement or an exact solution, what comes out here with 60, 240 and 960 steps a
-// second, and by how much it may be off. Each row is printed, so the table of errors is written by the tests themselves. What counts is 240 steps a second.
+// second, and by how much it may be off. Each row is printed, so the table of errors is written by the tests themselves. What counts is 240 steps a second. The worlds are exact (Rules::exact).
 #pragma once
 
 #include <array>

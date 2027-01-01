@@ -1,6 +1,7 @@
 // Joints: what each of them asks of its two bodies. How they take their turn with the contacts is in World::solve_batch().
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 
@@ -15,6 +16,7 @@ namespace {
 constexpr float kHertz = 60, kDamping = 10;
 constexpr float kBackwards = -0.8f;    // cosine: a bone that leans farther than that from the middle of its cone, 143 degrees, has no twist that could be told
 constexpr float kBlow = 1.0f / 60;  // seconds that a blow on a joint lasts: about half a swing of a wooden beam, as in breakable.hpp
+constexpr float kGapes = 0.01f;     // metres: a joint that is so far open is told
 constexpr float kPi = std::numbers::pi_v<float>;
 
 // Two directions across `axis` and across each other.
@@ -56,8 +58,9 @@ Vec3 World::Across::answer(Vec3 wanted) const {
     return one * ((k22 * w1 - k12 * w2) * under) + two * ((k11 * w2 - k12 * w1) * under);
 }
 
-World::Going World::going(float part, bool is_soft) {
-    return {part, is_soft, soft(std::min(kHertz, 0.25f / part), kDamping, part), soft(std::min(30.0f, 0.25f / part), 10, part)};  // for contacts the numbers are those of Box2D 3
+World::Going World::going(float part, bool is_soft) const {
+    constexpr float kPushOut = 3.0f;  // metres a second, at most, with which bodies leave each other
+    return {part, is_soft, soft(std::min(kHertz, 0.25f / part), kDamping, part), soft(std::min(30.0f, 0.25f / part), 10, part), rules_.exact ? std::numeric_limits<float>::infinity() : kPushOut};  // for contacts the numbers are those of Box2D 3
 }
 
 JointId World::connect(const JointSetup& setup) {
@@ -396,11 +399,23 @@ void World::add_up(Joint& j, float part) {
     j.most = std::max(j.most, length(j.strains)), j.most_turning = std::max(j.most_turning, length(j.strains_turning));
 }
 
+// How far the two are from where it holds them.
+float World::gapes(const Joint& j) {
+    const Pose& p = j.ready.pose;
+    if (j.kind == JointKind::rope) {
+        return std::max({0.0f, j.measure - j.high, j.low - j.measure});
+    }
+    return length(j.kind == JointKind::slider ? p.apart - p.axis * dot(p.apart, p.axis) : p.apart);
+}
+
 // How much each had to hold; what is too much breaks it.
 void World::break_joints(float seconds) {
     for (const std::uint32_t i : joint_order_) {
         Joint& j = joints_[i];
         measure_hinge(j);
+        if (const float open = gapes(j); open > kGapes) {
+            told_.push_back({Limit::joint_open, static_cast<double>(open), body_of(bodies_[j.a].per_kilo > 0 ? j.a : j.b)});
+        }
         j.pull = length(j.passed) / seconds, j.turning = length(j.passed_turning) / seconds;
         const bool breaks = j.most > j.breaks || j.most_turning > j.breaks_turning;
         j.passed = j.passed_turning = {}, j.most = j.most_turning = 0;

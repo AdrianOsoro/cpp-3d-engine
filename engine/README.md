@@ -71,7 +71,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `minds/` | What creatures think with in any kind of game; it knows no world. `keep_apart`: many who walk about without running into each other (ORCA). `senses`: whom they see and hear, how sure they are and what they remember. `choices`: what they do next, as a text says it. `squares`: who is near whom. |
 | `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `shapes/` knows only itself, `world/` the shapes, and all others these two; `people/` also the water in `effects/`. |
 | `rigid/shapes/` | Geometry alone. `touch` and `capsule`: where two solids touch. `ground`: land of any triangles, such as hills, roads and bridges. `on_way`: what something fast touches within a step. `ray`: where a line or a ball that flies meets a solid. `weight`: how heavy it is. |
-| `rigid/world/` | `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest, also several that move as one body. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `box_tree` and `box_row`: who is near whom, without asking everybody. |
+| `rigid/world/` | `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest, also several that move as one body. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `box_tree` and `box_row`: who is near whom, without asking everybody. `report`: what it could not do as it should. |
 | `rigid/people/` | `walker`: someone who walks over all that, up steps and along walls, crouches, climbs ladders, swims, and rides on lifts and turntables. `way_map`: how they find their way, and `way_queue`: many who want one at once. `doll`: people who fall, made of sixteen bones. |
 | `rigid/vehicles/` | `car`: anything on wheels, with `tyre` (how hard one holds the road) and `gearbox` (the motor and its gears). |
 | `rigid/soft/` | `soft_body`: cloth, nets and jelly, with ready `soft_plans`. |
@@ -956,6 +956,15 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   the last step had to slow even so. Two faults came to light that the limit had hidden. A tumbling plank with 100 radians a second took energy from nowhere:
   now it keeps it to 0.002 % in ten seconds, up to 2900. What has joints is slowed from 754 on, with eight parts a step: joints are solved once in a part, and what
   turns farther meanwhile drove them (`engine_rigid_scenes_test`, scene 13). And fast balls whirled each other ever faster from 2 m away (`engine_rigid_forces_test`).
+- **What the world cannot do, it tells.** Some searches have to end, what whirls too fast is slowed, and what lies deep in something is pushed out gently. In a game that
+  is right, but it used to be a secret. `World::report()` (`rigid/world/report.hpp`) counts each of these limits, in the last step and since the beginning, with its worst case
+  and whose it was; also how deep bodies lie in each other, how far joints gape, and how many joules sleep takes away. A world with `Rules::exact` is for tests and measurements:
+  nothing sleeps, the limits are lifted where that is possible whatever it costs, and where it is not `step()` throws `LimitHit` (`engine_rigid_report_test`).
+  `FixedSteps::run` takes exactly as many steps as it is told. Exact does not mean true: the solver is of first order, and how far off it is stands in the next point.
+- **The physics is held against the world outside.** `engine_measured_motion_test` and `engine_measured_grip_test` write a table: what was measured or follows exactly, its
+  source, and what comes out with 60, 240 and 960 steps a second. At 240 a block slides and a ball rolls down a slope to 0.3 %, a top goes round to 0.1 %, a brick that rocks
+  strikes the floor to 0.1 %, and stones of a metre fall as fast as the exact solution says to 1 %. What is not yet right is marked as known, with the reason, in the
+  `.cmake` files beside them: the widest swings of a pendulum, tyres other than a summer tyre, and strips of cloth that hold against bending.
 - **A force wakes what sleeps, but not for ever.** `World::carry` on a sleeping body used to do nothing, and said so only in a comment. Now it wakes the body, and
   one that its friction holds falls asleep again after half a second. From then on the same force in every step, to 0.1 m/s2, lets it sleep: what changes less would
   not keep it awake either. Pools, cars and nets leave sleepers alone, so they push with `World::carry_awake`, which is not compared: else a crate afloat in a

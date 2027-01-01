@@ -116,7 +116,8 @@ void World::find_loads() {
     }
     // Each passes on what it weighs and what it bears, from one to the next, until nothing changes. Where each of a ring lies on the next that has no end.
     bool changes = true;
-    for (int round = 0; round < kLayers && changes; ++round) {
+    const int most = rules_.exact ? std::max(kLayers, static_cast<int>(moving_.size())) : kLayers;  // none has more below it than there are
+    for (int round = 0; round < most && changes; ++round) {
         for (const Resting& r : resting_) {
             if (r.below != UINT32_MAX) {
                 next_bears_[r.below] += (1 / bodies_[r.above].per_kilo + bodies_[r.above].bears) / shares_[r.above];
@@ -131,6 +132,9 @@ void World::find_loads() {
             }
         }
     }
+    if (changes) {
+        told_.push_back({Limit::layers, static_cast<double>(most), body_of(resting_.front().above)});
+    }
     for (const std::uint32_t i : moving_) {  // what falls together with its load does not carry it
         bodies_[i].bears = shares_[i] > 0 ? std::min(bodies_[i].bears, crowds_[rank_[island(i)]].all) : 0;
     }
@@ -144,7 +148,10 @@ void World::take_up() {
         Body& b = bodies_[i];
         b.pressed = carries(b);
         b.bore = b.asked, b.asked = {};
-        const float along = b.along + std::max(0.0f, b.bears / kBorne - 1 / b.per_kilo - b.along);
+        const float more_for_load = std::max(0.0f, b.bears / kBorne - 1 / b.per_kilo - b.along), along = b.along + more_for_load;
+        if (more_for_load > 0) {
+            told_.push_back({Limit::burdened, static_cast<double>(more_for_load), body_of(i)});
+        }
         if (!b.pressed && along == 0) {
             continue;
         }
