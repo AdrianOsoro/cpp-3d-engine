@@ -18,6 +18,7 @@ public:
 
     void take(const LitCellsNews& news);
     void send(SDL_GPUCommandBuffer* buffer);
+    void handed_in() { waiting_.clear(), to_send_.clear(); }
     void bind(SDL_GPURenderPass* pass) const;  // to the fourth place for pictures of the fragment programs
     // For FrameUniform: where the box begins, from the eye, and 1 if there is one; how the picture is turned round in it; the light of what glows.
     std::array<std::array<float, 4>, 3> frame(Place eye) const;

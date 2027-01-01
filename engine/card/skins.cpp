@@ -89,7 +89,7 @@ void Skins::begin(bool before) {
     }
 }
 
-std::optional<std::uint32_t> Skins::add(const Kept& kept, SDL_GPUBuffer* corners, std::uint32_t many, std::span<const Placement> bones, std::size_t things, std::span<const std::uint64_t> who, std::uint32_t kind) {
+std::optional<std::uint32_t> Skins::add(const Kept& kept, SDL_GPUBuffer* corners, std::uint32_t many, std::span<const Placement> bones, std::size_t things, std::span<const std::uint64_t> who, std::span<const std::uint32_t> parts, std::uint32_t shape) {
     if (things * many > kMostCorners - corners_ || bones.size() > kMostBones - bones_.size()) {
         if (!told_) {
             log_warning("card", "no room for the corners of {} more things with bones, {} each: they stand as they were modelled", things, many);
@@ -102,10 +102,11 @@ std::optional<std::uint32_t> Skins::add(const Kept& kept, SDL_GPUBuffer* corners
         const auto before = static_cast<std::uint32_t>(from);
         jobs_.push_back({corners, kept.corners.get(), static_cast<std::uint32_t>(std::min(things - from, kMostGroups)), {many, each, static_cast<std::uint32_t>(bones_.size()) + before * each, to + before * many}});
     }
+    const auto first_bone = static_cast<std::uint32_t>(bones_.size());
     bones_.insert(bones_.end(), bones.begin(), bones.end());
     for (std::size_t i = 0; i < who.size(); ++i) {
         if (who[i] != 0) {
-            seen_.push_back({who[i], kind, static_cast<std::uint32_t>(to + i * many)});
+            seen_.push_back({who[i], parts.empty() ? shape : parts[i], static_cast<std::uint32_t>(to + i * many), shape, first_bone + static_cast<std::uint32_t>(i) * each, each});
         }
     }
     corners_ += things * many;
@@ -153,14 +154,25 @@ void Skins::send(SDL_GPUCommandBuffer* buffer, const SkinProgram& program) {
 void Skins::handed_in() {
     std::ranges::sort(seen_, {}, &Seen::key);
     seen_before_.swap(seen_);
+    bones_before_.swap(bones_);
     if (!jobs_.empty()) {
         at_ = 1 - at_;
     }
 }
 
-std::optional<std::uint32_t> Skins::was(std::uint64_t who, std::uint32_t kind) const {
+std::optional<Skins::Was> Skins::was(const Kept& kept, SDL_GPUBuffer* corners, std::uint32_t many, std::uint64_t who, std::uint32_t kind, std::uint32_t shape) {
     const auto same = std::ranges::lower_bound(seen_before_, std::pair(who, kind), {}, &Seen::key);
-    return who != 0 && same != seen_before_.end() && same->key() == std::pair(who, kind) ? std::optional(same->first) : std::nullopt;
+    if (who == 0 || same == seen_before_.end() || same->key() != std::pair(who, kind)) {
+        return {};
+    }
+    if (same->shape == shape) {
+        return Was{.again = false, .first = same->first};
+    }
+    if (same->each < kept.around.size()) {
+        return {};
+    }
+    const auto first = add(kept, corners, many, std::span(bones_before_).subspan(same->bones, same->each), 1, {}, {}, shape);
+    return first ? std::optional(Was{.again = true, .first = *first}) : std::nullopt;
 }
 
 }  // namespace engine

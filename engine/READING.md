@@ -9,8 +9,8 @@ A short guide for going through the code. You do not need to read all of it, nor
 - **Folders are layers.** Each may use only certain others, and a test (`tests/layers.cmake`) fails if one breaks that rule. So you can
   read a lower folder without knowing the upper ones.
 - **One big class, several files.** Where one `.cpp` would be too long it is split: `world_loader.cpp` and `world_loader_*.cpp` are one class, and
-  `view/world_loader_parts.hpp` says what each file does. In `card/`, `painter_parts.hpp` does the same for the painter, and
-  `view_state.hpp` beside it holds what belongs to a single view of the world.
+  `view/world_loader_parts.hpp` says what each file does. In `card/`, `painter_parts.hpp` does the same for the painter and for
+  `card_renderer.hpp`, and `view_state.hpp` beside it holds what belongs to a single view of the world.
 
 ## Where to start
 

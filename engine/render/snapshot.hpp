@@ -57,7 +57,7 @@ public:
         friend bool operator==(const Bones&, const Bones&) = default;
     };
 
-    void clear();  // nothing is in it any more. What it has of memory it keeps, so the next picture asks for none
+    void clear();  // nothing is in it any more, and `seconds` is 0. What it has of memory it keeps, so the next picture asks for none
     void reserve(std::size_t instances, std::size_t bones = 0);
 
     // False, and the log tells, if it cannot be shown: without a mesh, a number that is not finite, a turn that is none, a size not above 0, or farther away
@@ -72,6 +72,10 @@ public:
     // Too large to copy for each picture, and they change only with the sun. Nobody may write to them any more.
     std::shared_ptr<const Daylight> day;        // none: afternoon()
     std::shared_ptr<const ProbeLight> probes;  // none: all that is dull gets the light of the open sky
+
+    // When this is, in seconds of the game since any moment that stays the same; while the game rests it does not grow. Waves run by it, and an eye gets used
+    // to the light for as long as has passed since the last picture of its view. In double, so that waves stay smooth after days of play.
+    double seconds = 0;
 
     // Side by side: number i of each belongs to the same instance. Valid until the next add().
     std::size_t size() const { return count_; }

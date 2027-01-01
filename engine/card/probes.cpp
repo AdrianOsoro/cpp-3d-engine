@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <span>
+#include <utility>
 
 #include "engine/base/profiler.hpp"
 #include "engine/card/painter_parts.hpp"
@@ -28,16 +29,18 @@ void CardProbes::make_picture(Uint32 wide, Uint32 high, Uint32 layers) {
 }
 
 void CardProbes::take(const LightProbes& light) {
-    box_ = {};
-    to_send_.clear();
     if (light.probes.empty()) {
+        box_ = {};
+        to_send_.clear();
         return;
     }
     const std::array<Uint32, 3> size{static_cast<Uint32>(light.box.counts.x), static_cast<Uint32>(light.box.counts.z), static_cast<Uint32>(light.box.counts.y) * kSides};
     if (size != size_) {
-        way_ = make_transfer(device_, "thrown light", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, static_cast<std::uint32_t>(light.probes.size() * kSides * 4 * sizeof(Half)));
-        make_picture(size[0], size[1], size[2]);  // last, for it notes the size: if one of the two fails, the next time tries both again
+        CardTransfer way = make_transfer(device_, "thrown light", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, static_cast<std::uint32_t>(light.probes.size() * kSides * 4 * sizeof(Half)));
+        make_picture(size[0], size[1], size[2]);
+        way_ = std::move(way);  // only now that there are both
     }
+    to_send_.clear();
     to_send_.reserve(light.probes.size() * kSides * 4);
     for (std::size_t side = 0; side < kSides; ++side) {
         for (const Probe& probe : light.probes) {
@@ -69,7 +72,6 @@ void CardProbes::send(SDL_GPUCommandBuffer* buffer) {
         to.w = size_[0], to.h = size_[1], to.d = 1;
         SDL_UploadToGPUTexture(pass.get(), &from, &to, false);
     }
-    to_send_.clear();
 }
 
 void CardProbes::bind(SDL_GPURenderPass* pass, std::uint32_t slot) const {

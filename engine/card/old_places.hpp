@@ -20,7 +20,7 @@ public:
     // For each picture, in this order. `before`: what was handed in last has to do with this picture. What is kept counts only once the
     // card has taken the work, as in TimeSmoother.
     void begin(bool before);
-    // `now`: its parts, counted from the eye. `who`: 0 if nobody says. `kind`: its model, for one number may stand for a thing of each.
+    // `now`: its parts, counted from the eye. `who`: 0 if nobody says. `kind`: its model, for one number may stand for a thing of each; or its part, see ShapeRun.
     void add(std::uint64_t who, std::uint32_t kind, std::span<const Placement> now);
     void send(SDL_GPUCommandBuffer* buffer);
     void handed_in();

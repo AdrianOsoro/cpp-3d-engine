@@ -120,6 +120,9 @@ private:
     // What light passes through, and clear varnish.
     void add_layers(const cgltf_material& from, ShapeMaterial& to) {
         const auto part = [](float value) { return std::clamp(value, 0.0F, 1.0F); };  // NaN stays one, and must_fit() refuses it
+        tell((from.has_transmission && from.transmission.transmission_texture.texture != nullptr) ||
+                 (from.has_clearcoat && (from.clearcoat.clearcoat_texture.texture != nullptr || from.clearcoat.clearcoat_roughness_texture.texture != nullptr || from.clearcoat.clearcoat_normal_texture.texture != nullptr)),
+             "pictures that say where a surface is clear or varnished: it is so all over");
         const float mean = (to.colour[0] + to.colour[1] + to.colour[2]) / 3;
         if (from.has_transmission) {
             const float through = part(from.transmission.transmission_factor);
