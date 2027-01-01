@@ -28,6 +28,7 @@ class Clustering {
 public:
     explicit Clustering(const Shape& shape);
     Clusters run();
+    std::uint64_t looks() const { return read_; }
 
 private:
     void add(std::uint32_t triangle);
@@ -56,6 +57,7 @@ private:
     std::uint32_t last_ = 0;                       // the triangle that came last
     double reach_ = 0;                             // the square of how far from its middle a cluster looks for more when nothing hangs on it any more
     std::uint32_t from_start_ = 0;
+    std::uint64_t read_ = 0;                       // entries of at_
     static constexpr std::uint8_t kOut = 255;
 };
 
@@ -162,25 +164,22 @@ void Clustering::add(std::uint32_t triangle) {
         if (place_[one] == kOut) {
             place_[one] = static_cast<std::uint8_t>(now_.corners++);
             out_.corners.push_back(one);
-            // Lets go of those that are in clusters, and takes a few of the others.
-            std::uint32_t kept = first_[one], taken = 0;
-            for (std::uint32_t i = first_[one]; i < end_[one]; ++i) {
+            // Takes a few of those that are in no cluster yet, and lets go of the others on the way there. What comes after stays where it is, so nothing is let go of twice.
+            std::array<std::uint32_t, kLooks> taken;
+            std::uint32_t count = 0, i = first_[one];
+            for (; i < end_[one] && count < kLooks; ++i) {
                 const std::uint32_t other = at_[i];
-                if (taken == kLooks) {
-                    at_[kept++] = other;
-                    if (kept == i + 1) {  // nothing to close up, so the rest may stay where it is
-                        kept = end_[one];
-                        break;
-                    }
-                } else if (is_in_[other] == 0) {
-                    at_[kept++] = other, ++taken;
+                ++read_;
+                if (is_in_[other] == 0) {
+                    taken[count++] = other;
                     if (is_near_[other] != out_.clusters.size()) {
                         is_near_[other] = static_cast<std::uint32_t>(out_.clusters.size());
                         near_.push_back(other);
                     }
                 }
             }
-            end_[one] = kept;
+            first_[one] = i - count;
+            std::ranges::copy(std::span(taken).first(count), at_.begin() + first_[one]);
         }
         places[k] = place_[one];
     }
@@ -299,9 +298,14 @@ Clusters Clustering::run() {
 
 }  // namespace
 
-Clusters clusters_of(const Shape& shape) {
+Clusters clusters_of(const Shape& shape, std::uint64_t* looks) {
     must_fit(shape);
-    return Clustering(shape).run();
+    Clustering all(shape);
+    Clusters out = all.run();
+    if (looks != nullptr) {
+        *looks = all.looks();
+    }
+    return out;
 }
 
 // From anywhere in the ball, d away from the eye, every direction within the cone has to lead away from the eye. With a for the angle between the axis and the way to the ball's middle, and s for

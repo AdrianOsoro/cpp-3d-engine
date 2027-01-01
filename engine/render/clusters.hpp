@@ -27,8 +27,9 @@ struct Clusters {
     std::vector<std::array<std::uint8_t, 3>> triangles;    // which of its cluster's corners. All triangles of the shape, each in one cluster and turned as it was
 };
 // Best after in_cache_order(), for it begins where the shape's list begins. Of a shape that bends with bones the balls and directions are those in which it was modelled. Throws
-// std::invalid_argument if the shape does not fit (must_fit).
-Clusters clusters_of(const Shape& shape);
+// std::invalid_argument if the shape does not fit (must_fit). `looks` gets how often it read an entry in the list of a corner's triangles, which is most of the work: it grows with the triangles, and
+// not with their square, even if all of them have one corner in common.
+Clusters clusters_of(const Shape& shape, std::uint64_t* looks = nullptr);
 
 // Whether every triangle of it is seen from behind, from there. Both in the shape's own measures. True only if it is sure. A shape that is drawn larger in one way than in another needs the eye brought
 // into its measures, not the cluster into the world's.

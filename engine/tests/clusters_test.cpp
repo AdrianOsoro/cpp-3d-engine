@@ -67,9 +67,27 @@ double must_be_whole(const Shape& shape, const Clusters& made) {
     return old.empty() ? 0 : static_cast<double>(left_out) / static_cast<double>(old.size() * kEyes);
 }
 
+// All triangles at one corner: whoever goes through the whole list of it for every cluster is at it for ever.
+void a_fan_of_a_million() {
+    constexpr std::uint32_t kBlades = kWatched ? 100'000 : 1'000'000;
+    Shape fan{.corners = {corner_at({0, 0, 0})}, .triangles = {}};
+    for (std::uint32_t i = 0; i <= kBlades; ++i) {
+        const float t = static_cast<float>(i) / kBlades * 8 - 4;
+        fan.corners.push_back(corner_at({(1 - t * t) / (1 + t * t), 2 * t / (1 + t * t), 0}));
+        if (i > 0) {
+            fan.triangles.insert(fan.triangles.end(), {0, i, i + 1});
+        }
+    }
+    std::uint64_t looks = 0;
+    const Clusters made = clusters_of(fan, &looks);
+    std::println("a fan of {}: {} clusters, {} looks", kBlades, made.clusters.size(), looks);
+    CHECK(made.triangles.size() == kBlades && looks < 20 * std::uint64_t{kBlades});
+}
+
 }  // namespace
 
 int main() {
+    a_fan_of_a_million();
     for (const auto& [name, shape] : strange_shapes()) {
         const Stopwatch watch;
         const Clusters made = clusters_of(shape);
