@@ -944,7 +944,8 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **A force wakes what sleeps, but not for ever.** `World::carry` on a sleeping body used to do nothing, and said so only in a comment. Now it wakes the body, and
   one that its friction holds falls asleep again after half a second. From then on the same force in every step, to 0.1 m/s2, lets it sleep: what changes less would
   not keep it awake either. Pools, cars and nets leave sleepers alone, so they push with `World::carry_awake`, which is not compared: else a crate afloat in a
-  breeze would miss its lift as soon as it slept, and wake for ever. Whoever stops adding a force under which a body fell asleep has to call `wake()` (`engine_rigid_forces_test`).
+  breeze would miss its lift as soon as it slept, and wake for ever. What they push a sleeper with is kept until the end of the step: if something else wakes it
+  meanwhile, it has its lift at once, where it used to fall for one step (`engine_pool_test`). Whoever stops adding a force under which a body fell asleep has to call `wake()` (`engine_rigid_forces_test`).
 - **An explosion pushes what it can see.** `explode` (`rigid/effects/explosion.hpp`) cuts each body near it into patches of up to 25 cm (a large box
   into at most 8 by 8 on a side), and pushes in each that faces the blast with nothing between. So a wall shelters, what is hit low tips over, and
   light things fly farther, without a rule for any of it. The push on a square metre falls as 1 / distance, as in open air. What it does not do:

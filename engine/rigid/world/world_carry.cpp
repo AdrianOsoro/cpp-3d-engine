@@ -42,8 +42,19 @@ void World::carry(BodyId id, Vec3 force, Vec3 turning, float along) {
 }
 void World::carry_awake(BodyId id, Vec3 force, Vec3 turning, float along) {
     Body& b = bodies_[bodies_[id.slot].lead];
-    if (!b.asleep && b.per_kilo > 0) {
+    if (b.per_kilo > 0) {
+        if (b.asleep) {
+            stirred_.push_back(bodies_[id.slot].lead);  // it counts only if something else wakes it
+        }
         b.force = b.force + force, b.turning = b.turning + turning + cross(from_lead(id), force), b.along += along;
+    }
+}
+
+void World::carry_awake(std::span<const Carried> what) {
+    for (const Carried& c : what) {
+        if (alive(c.body)) {
+            carry_awake(c.body, c.force, c.turning);
+        }
     }
 }
 

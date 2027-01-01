@@ -146,8 +146,14 @@ public:
     // wakes, unless it fell asleep under the same force, to 0.1 m/s2: so who adds the same one in every step lets it sleep, and need not ask. When such a
     // force ends it sleeps on, wherever that is: then wake() it.
     void carry(BodyId id, Vec3 force, Vec3 turning, float along = 0);
-    // The same for who leaves sleepers alone, as a pool, a car and a net do: on what sleeps it does nothing, and carry() does not miss it there.
+    // The same for who leaves sleepers alone, as a pool, a car and a net do: it wakes nobody, and carry() does not miss it there. But if something else wakes
+    // the body before the next step is done, the force is there: a raft that is struck would else fall for one step as if there were no water.
     void carry_awake(BodyId id, Vec3 force, Vec3 turning, float along = 0);
+    struct Carried {
+        BodyId body;
+        Vec3 force, turning;
+    };
+    void carry_awake(std::span<const Carried> what);  // of those that are still there: for who sleeps as well, and so does not reckon its forces anew
     void wake(BodyId id);
     struct Undo {
         BodyId body;
@@ -398,7 +404,7 @@ private:
     };
     std::vector<std::uint32_t> awake_;  // slots of all that can move and do not sleep, in order; of a whole only its own
     std::vector<Sleeping> sleeping_;    // and of those that do
-    std::vector<std::uint32_t> stirred_;  // those that slept when carry() was asked of them
+    std::vector<std::uint32_t> stirred_;  // those that slept when carry() or carry_awake() was asked of them
     std::vector<std::uint32_t> free_, root_, moving_;
     std::vector<std::uint32_t> names_, rank_;  // of the islands that are awake: their lowest slots in order, and for such a slot which it is
     std::vector<Contact> contacts_, before_;
