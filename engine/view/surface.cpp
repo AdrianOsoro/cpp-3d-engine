@@ -4,8 +4,6 @@
 #include <array>
 #include <cmath>
 
-#include "engine/voxel/corners.hpp"
-
 namespace engine {
 
 namespace {
@@ -72,14 +70,6 @@ FromAround back_from_around(const Material& m, float across) {
     const AtOnce at_once = mirrored_at_once(std::max(m.rough, kSmoothest), across);
     const Vec3 straight = straight_on(m), flat{at_once.flat, at_once.flat, at_once.flat};
     return {times(straight * (at_once.whole - at_once.flat) + flat, again(straight, at_once)), Vec3{m.red, m.green, m.blue} * ((1 - m.metal) * (1 - at_once.by_varnish()))};
-}
-
-Vec3 thrown_back(const Daylight& day, const Material& m, Vec3 normal, Vec3 from_eye, float open, const Reaches& reaches) {
-    const Vec3 colour{m.red, m.green, m.blue}, to_eye = unit(from_eye) * -1;
-    const float across = std::max(dot(normal, to_eye), 1e-4F);
-    const auto [mirrored, inside] = back_from_around(m, across);
-    const Vec3 around = (times(sky_light_on(day, normal), inside) + times(soft_sky_towards(day, normal * (2 * across) - to_eye, m.rough), mirrored)) * reaches.sky + times(reaches.glow, inside + mirrored);
-    return times(day.sun_light, back_from_sun(m, normal, to_eye, day.to_sun)) + times(around, with_light_thrown_back(open, colour));
 }
 
 }  // namespace engine

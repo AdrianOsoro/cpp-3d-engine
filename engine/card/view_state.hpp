@@ -1,5 +1,5 @@
 // What belongs to one view of the world: its size, its pictures on the card, what the picture before has left for the next one, its shadows, and what is
-// placed in it. The passes take it beside CardPainter::Parts, which holds what all views have in common.
+// placed in it. The passes take it beside CardParts, which holds what all views have in common.
 #pragma once
 
 #include <array>
@@ -25,10 +25,10 @@
 
 namespace engine {
 
-struct CardPainter::ViewState {
-    using Command = Parts::Command;
+struct CardView {
+    using Command = CardParts::Command;
 
-    explicit ViewState(Parts& parts);  // without a size: see Parts::resize()
+    explicit CardView(CardParts& parts);  // without a size: see CardParts::resize()
 
     int width = 0, height = 0;
     PictureSize scene;  // smaller than the picture, or the same
@@ -41,8 +41,8 @@ struct CardPainter::ViewState {
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
     CardTexture moved;                                // see moved.glsl. Only for smoothing over time
     bool drawn = false;                               // at this size
-    std::uint64_t frame = 0;    // in which it was last drawn, see Parts::frame_number
-    std::uint64_t changes = 0;  // as Parts::changes, of this view alone
+    std::uint64_t frame = 0;    // in which it was last drawn, see CardParts::frame_number
+    std::uint64_t changes = 0;  // as CardParts::changes, of this view alone
 
     std::unique_ptr<TimeSmoother> smoother;  // while edges are smoothed over time
     std::unique_ptr<Occlusion> occlusion;    // only if wanted
@@ -71,7 +71,7 @@ struct CardPainter::ViewState {
     std::optional<BoxEdges> framed;
 
     std::vector<DebugLine> debug_list;      // as the game gave them
-    std::vector<Parts::LineEnd> line_ends;  // two for each line, made anew for each picture because the eye moves
+    std::vector<CardParts::LineEnd> line_ends;  // two for each line, made anew for each picture because the eye moves
     std::size_t hidden_ends = 0;            // so many of them, the first ones, hide behind walls
     CardBuffer line_buffer;
     CardTransfer line_way;      // to line_buffer, and as long. Kept: a new one for each picture took 0.4 ms with 19,000 lines
@@ -81,11 +81,11 @@ struct CardPainter::ViewState {
     std::vector<std::vector<Command>> solid_commands, cut_out_commands;  // for each block
     std::vector<std::vector<Command>> thing_solid_commands, thing_cut_out_commands;  // the same for what moves, while edges are smoothed over time
     std::vector<Command> glass_commands;
-    std::vector<Parts::Run> glass_runs;
-    std::vector<Parts::PlaceOfSection> section_places;  // one for each item, and then one more for each thing that moves
-    std::vector<Parts::PlaceOfSection> thing_places;    // the latter
+    std::vector<CardParts::Run> glass_runs;
+    std::vector<CardParts::PlaceOfSection> section_places;  // one for each item, and then one more for each thing that moves
+    std::vector<CardParts::PlaceOfSection> thing_places;    // the latter
     std::vector<Placement> old_places;                  // for each of the latter, see thing.vert
-    std::vector<Parts::SeenThing> seen_now, seen_before;  // the second by key(), of the last picture that was drawn
+    std::vector<CardParts::SeenThing> seen_now, seen_before;  // the second by key(), of the last picture that was drawn
     CardNumbers numbers;  // without those of the meshes
 };
 

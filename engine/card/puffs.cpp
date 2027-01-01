@@ -127,7 +127,7 @@ void Puffs::send(SDL_GPUCommandBuffer* buffer, PuffPrograms& programs, const Cam
 
 std::uint64_t Puffs::content() const { return seen_.empty() ? 0 : mixed_bytes(seen_.size(), std::as_bytes(std::span(seen_))); }
 
-void Puffs::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye, SDL_GPUTexture* depths) const {
+void Puffs::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardParts& parts, const CardView& view, Place eye, SDL_GPUTexture* depths) const {
     const std::array<float, 4> how{depths != nullptr ? 1.0F : 0.0F, 1.2F * straight_.right[3] / static_cast<float>(view.scene.width), 0, 0};  // y: a little more than half a pixel, one metre away
     SDL_PushGPUVertexUniformData(buffer, 0, &leaning_, sizeof(leaning_));
     SDL_PushGPUVertexUniformData(buffer, 2, how.data(), sizeof(how));
@@ -144,14 +144,14 @@ void Puffs::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Ca
     SDL_DrawGPUPrimitives(pass, 6, static_cast<Uint32>(seen_.size()), 0, 0);
 }
 
-void Puffs::draw_in_scene(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye) const {
+void Puffs::draw_in_scene(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardParts& parts, const CardView& view, Place eye) const {
     if (!seen_.empty()) {
         const NamedWork work(buffer, "smoke");
         draw(buffer, pass, parts, view, eye, nullptr);
     }
 }
 
-void Puffs::draw_after(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye, SDL_GPUTexture* light) const {
+void Puffs::draw_after(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const CardView& view, Place eye, SDL_GPUTexture* light) const {
     if (seen_.empty()) {
         return;
     }

@@ -137,7 +137,7 @@ private:
     };
     struct Seen {  // of a slot of the store, where it is in the picture
         std::uint64_t fill = 0;  // in which fill() this was found
-        Pose pose;
+        Pose pose, was;  // the second at the step before
         Vec3 size;
         bool still = false;
     };

@@ -12,7 +12,7 @@ constexpr float kGlow = 0.05F;  // how much of the light goes astray, see glow.h
 
 }  // namespace
 
-void CardPainter::Parts::finish_picture(ViewState& view, SDL_GPUCommandBuffer* buffer, const Camera& camera, SDL_GPUTexture* lit) {
+void CardParts::finish_picture(CardView& view, SDL_GPUCommandBuffer* buffer, const Camera& camera, SDL_GPUTexture* lit) {
     // Enlarging comes after the light has become screen colours, which is what its methods are made for, and before the letters.
     if (view.smoother) {
         if (!view.smoother->rests()) {
@@ -57,7 +57,7 @@ void CardPainter::Parts::finish_picture(ViewState& view, SDL_GPUCommandBuffer* b
     }
 }
 
-void CardPainter::Parts::send_flat(ViewState& view, SDL_GPUCommandBuffer* buffer) {
+void CardParts::send_flat(CardView& view, SDL_GPUCommandBuffer* buffer) {
     if (!view.flat_changed || view.flat.empty()) {
         return;
     }
@@ -74,10 +74,9 @@ void CardPainter::Parts::send_flat(ViewState& view, SDL_GPUCommandBuffer* buffer
     const SDL_GPUTransferBufferLocation from{way.get(), 0};
     const SDL_GPUBufferRegion to{view.flat_buffer.get(), 0, bytes};
     SDL_UploadToGPUBuffer(pass.get(), &from, &to, true);
-    view.flat_changed = false;
 }
 
-void CardPainter::Parts::draw_flat(const ViewState& view, SDL_GPUCommandBuffer* buffer, const SDL_GPUColorTargetInfo& target) {
+void CardParts::draw_flat(const CardView& view, SDL_GPUCommandBuffer* buffer, const SDL_GPUColorTargetInfo& target) {
     const RenderPass on_top(buffer, "menu and letters", target);
     SDL_GPURenderPass* const pass = on_top.get();
     SDL_BindGPUGraphicsPipeline(pass, flat_boxes.get());

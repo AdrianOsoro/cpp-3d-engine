@@ -2,6 +2,7 @@
 // what is near the eye is as exact 1,000 km from the middle of the world as in the middle.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <span>
 
@@ -17,6 +18,12 @@ inline constexpr double kFarthestPlace = 1e12;
 constexpr bool is_in_reach(Place at) {  // false also for what is no number
     const auto within = [](double v) { return v >= -kFarthestPlace && v <= kFarthestPlace; };
     return within(at.x) && within(at.y) && within(at.z);
+}
+
+// A place of whole metres, and a fourth number, for a program of the graphics card, whose whole numbers have 32 bits. Beyond 2^31 they go on at the other end.
+constexpr std::array<std::int32_t, 4> whole_metres(Place metres, std::int32_t fourth) {
+    const auto wrapped = [](double whole) { return static_cast<std::int32_t>(static_cast<std::int64_t>(whole)); };
+    return {wrapped(metres.x), wrapped(metres.y), wrapped(metres.z), fourth};
 }
 
 // As sized(placement({at, turn}, eye), size): first made so many times as large, then turned, then put there.

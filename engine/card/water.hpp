@@ -47,20 +47,20 @@ public:
     void lay(std::span<const WaterSurface> surfaces, double seconds);
 
     // For each picture, in this order. Where no water is in view, none of them asks anything of the card.
-    void list(const CardPainter::Parts& parts, const Camera& camera, std::span<const DrawItem> items);
-    std::span<const CardPainter::Parts::Command> commands() const { return commands_; }  // they go to the card with those of the land
+    void list(const CardParts& parts, const Camera& camera, std::span<const DrawItem> items);
+    std::span<const CardParts::Command> commands() const { return commands_; }  // they go to the card with those of the land
     // Before the picture is begun. `first_command`: where commands() begins on the card. The vertex programs know the frame already.
-    void draw_beds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const CardPainter::ViewState& view, std::uint32_t first_command);
+    void draw_beds(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const CardView& view, std::uint32_t first_command);
     bool any_in_view() const { return !water_runs_.empty() || !seen_.empty(); }
     // Within the picture, after everything that hides something. Returns how many calls it took.
-    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye);
+    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardParts& parts, const CardView& view, Place eye);
 
 private:
-    using Command = CardPainter::Parts::Command;
-    using Run = CardPainter::Parts::Run;
-    void find_beds(const CardPainter::Parts& parts, std::span<const DrawItem> items, double whole);
+    using Command = CardParts::Command;
+    using Run = CardParts::Run;
+    void find_beds(const CardParts& parts, std::span<const DrawItem> items, double whole);
     void tell(SDL_GPUCommandBuffer* buffer, const Waters& all, Place eye, float ends_at) const;
-    void run(SDL_GPURenderPass* pass, const CardPainter::Parts& parts, const CardPainter::ViewState& view, std::span<const Run> runs) const;
+    void run(SDL_GPURenderPass* pass, const CardParts& parts, const CardView& view, std::span<const Run> runs) const;
 
     bool bed_seen_ = false;  // in this picture something lies behind the water
     CardTexture beds_;

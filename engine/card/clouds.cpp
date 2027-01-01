@@ -50,7 +50,7 @@ float work_in(int tile) {
 
 }  // namespace
 
-void CardPainter::Parts::use_daylight(const Daylight& now) {
+void CardParts::use_daylight(const Daylight& now) {
     // Under the sky itself lie the blurred ones, two side by side.
     static_assert(Daylight::kAcross == 2 * Daylight::kSoftAcross && Daylight::kSoft % 2 == 0);
     constexpr int kAcross = static_cast<int>(Daylight::kAcross), kUp = static_cast<int>(Daylight::kUp + Daylight::kSoft / 2 * Daylight::kSoftUp);
@@ -94,7 +94,7 @@ void CardPainter::Parts::use_daylight(const Daylight& now) {
     make_clouds(cloudy, Clouds::at_once);
 }
 
-void CardPainter::Parts::begin_clouds(bool wanted) {
+void CardParts::begin_clouds(bool wanted) {
     const int edge = wanted ? kMapEdge : 1;  // without clouds one empty texel, because the sky's program wants to be given something
     // 16 bits for each number: with 8 the edges of thin clouds showed as lines. The map takes 32 MB of the card's memory so, not 16.
     const auto map = [&](const char* name) { return make_texture(device, name, kLightFormat, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, edge, edge); };
@@ -120,7 +120,7 @@ void CardPainter::Parts::begin_clouds(bool wanted) {
 
 // The next piece, or the last touch. Each is handed in by itself, so that pictures get their turn in between. If the card refuses
 // one, the same comes again at the next call.
-void CardPainter::Parts::go_on_with_clouds() {
+void CardParts::go_on_with_clouds() {
     CloudWork& now = *cloud_work;
     Commands work(device);
     SDL_GPUCommandBuffer* const buffer = work.get();
@@ -174,7 +174,7 @@ void CardPainter::Parts::go_on_with_clouds() {
 }
 
 // Before the first picture of each frame, but not before a view's very first one, which should not have to wait.
-void CardPainter::Parts::step_clouds(const ViewState& view) {
+void CardParts::step_clouds(const CardView& view) {
     if (cloud_work && view.drawn) {
         go_on_with_clouds();
     } else if (!cloud_work) {
@@ -182,7 +182,7 @@ void CardPainter::Parts::step_clouds(const ViewState& view) {
     }
 }
 
-void CardPainter::Parts::make_clouds(bool wanted, Clouds when) {
+void CardParts::make_clouds(bool wanted, Clouds when) {
     const bool before = cloudy;
     try {
         begin_clouds(wanted);
@@ -199,11 +199,11 @@ void CardPainter::Parts::make_clouds(bool wanted, Clouds when) {
     }
 }
 
-void CardPainter::draw_clouds(bool wanted, Clouds when) {
-    if (wanted != parts_->cloudy || (when == Clouds::at_once && !sky_ready())) {
-        parts_->make_clouds(wanted, when);
+void CardParts::draw_clouds(bool wanted, Clouds when) {
+    if (wanted != cloudy || (when == Clouds::at_once && !sky_ready())) {
+        make_clouds(wanted, when);
     }
 }
-bool CardPainter::sky_ready() const { return !parts_->cloud_work && parts_->cloud_share >= 1; }
+bool CardParts::sky_ready() const { return !cloud_work && cloud_share >= 1; }
 
 }  // namespace engine

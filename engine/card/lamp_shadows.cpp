@@ -7,6 +7,8 @@
 #include <tuple>
 
 #include "engine/card/view_state.hpp"
+#include "engine/render/from_eye.hpp"
+#include "engine/voxel/section.hpp"  // only how large cells and sections are
 
 namespace engine {
 
@@ -122,7 +124,7 @@ std::span<const float> Shadows::light_lamps(std::span<const Lamp> lamps, Place e
     return marks_;
 }
 
-void Shadows::list_lamps(const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye) {
+void Shadows::list_lamps(const CardParts& parts, const CardView& view, Place eye) {
     const std::array<std::span<const Caster>, 2> models{view.models.casters(), view.shapes.casters()};
     const float field = std::floor(static_cast<float>(moving_rules_.texels) / 3), wide = field / (field - 2 * kFieldRim);
     for (LampSheet& sheet : lamp_sheets_) {
@@ -134,7 +136,7 @@ void Shadows::list_lamps(const CardPainter::Parts& parts, const CardPainter::Vie
         std::uint64_t sum = 1;
         for (const std::span<const DrawItem> items : {std::span<const DrawItem>(casters_), std::span<const DrawItem>(moving_)}) {
             for (const DrawItem& item : items) {
-                const CardPainter::Parts::Kept* const mesh = parts.kept.find(item.mesh);
+                const CardParts::Kept* const mesh = parts.kept.find(item.mesh);
                 if (mesh != nullptr && mesh->starts.back() > 0 && reaches(around(item, sheet.at), sheet.reach)) {
                     found_.push_back(item);
                     sum = mixed(mixed(sum, static_cast<std::uint32_t>(item.mesh)), item.skirts);
@@ -173,7 +175,7 @@ void Shadows::list_lamps(const CardPainter::Parts& parts, const CardPainter::Vie
     }
 }
 
-std::size_t Shadows::draw_lamp(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const CardPainter::ViewState& view, std::size_t number, Place eye) const {
+std::size_t Shadows::draw_lamp(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const CardView& view, std::size_t number, Place eye) const {
     const LampSheet& sheet = lamp_sheets_[number];
     SDL_GPUDepthStencilTargetInfo target{};
     target.texture = moving_maps_.get();
@@ -201,7 +203,7 @@ std::size_t Shadows::draw_lamp(SDL_GPUCommandBuffer* buffer, const CardPainter::
         const FrameUniform frame{four(axes.right, wide),
                           four(axes.up, wide),
                           four(axes.forward, -std::max(sheet.body, 0.01F)),  // see onto_map.glsl
-                          {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), 0},
+                          whole_metres(metres, 0),
                           four(sheet.at - metres, kLampGrow),
                           {0, 0, 0, sheet.reach}, {}, {}, {}, {}, {}, {}, {}, {}};
         SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));

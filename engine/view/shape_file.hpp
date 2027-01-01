@@ -31,6 +31,7 @@ struct ShapeMaterial {
     std::uint32_t relief = kNoPicture;     // which of its reliefs
     friend bool operator==(const ShapeMaterial&, const ShapeMaterial&) = default;
 };
+Surface surface_of(const ShapeMaterial& material);  // without its pictures
 struct ShapePart {
     Shape shape;
     std::uint32_t material = 0;

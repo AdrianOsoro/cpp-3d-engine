@@ -5,7 +5,7 @@
 #include <cmath>
 #include <numbers>
 
-#include "engine/voxel/looks.hpp"
+#include "engine/base/side.hpp"
 
 namespace engine {
 

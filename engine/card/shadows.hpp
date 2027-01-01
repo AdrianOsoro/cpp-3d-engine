@@ -35,7 +35,7 @@ public:
     //
     // Usually draw() draws one portion of one map, on a sheet that nobody looks at yet. With the last portion the map moves there, and its
     // old sheet is free for the next one. Only a map that no longer reaches far enough is drawn whole and at once.
-    void draw(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, CardPainter::ViewState& view, Place eye);
+    void draw(SDL_GPUCommandBuffer* buffer, const CardParts& parts, CardView& view, Place eye);
     void tell_where(SDL_GPUCommandBuffer* buffer, Place eye) const;                 // to the programs that light the land
     void bind(SDL_GPURenderPass* pass) const;                                       // as their second and third picture
     void tell_corners_where(SDL_GPUCommandBuffer* buffer, Place eye) const;         // to a program that asks at corners only: SHADOWS_FOR_CORNERS
@@ -46,8 +46,8 @@ public:
 private:
     struct Suns;
     Suns suns_from(Place eye) const;
-    using Command = CardPainter::Parts::Command;
-    using PlaceOfSection = CardPainter::Parts::PlaceOfSection;
+    using Command = CardParts::Command;
+    using PlaceOfSection = CardParts::PlaceOfSection;
     struct Run {
         std::uint32_t block, first, count;
         bool cut_out;
@@ -79,20 +79,20 @@ private:
         std::optional<Making> making;
     };
 
-    std::uint64_t find_casters(const CardPainter::Parts& parts, const SunTurn& turn);  // into found_. See Shown::casters
+    std::uint64_t find_casters(const CardParts& parts, const SunTurn& turn);  // into found_. See Shown::casters
     // Lists what is to be drawn, from `next` on up to about so many triangles, and returns where it stopped.
-    std::size_t list(const CardPainter::Parts& parts, const SunTurn& turn, std::span<const DrawItem> casters, std::size_t next, std::size_t triangles);
-    void draw_moving(const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye);
-    bool draw_portion(const CardPainter::Parts& parts, Place eye);  // of the map that is being made, if any. Whether it is ready now
+    std::size_t list(const CardParts& parts, const SunTurn& turn, std::span<const DrawItem> casters, std::size_t next, std::size_t triangles);
+    void draw_moving(const CardParts& parts, const CardView& view, Place eye);
+    bool draw_portion(const CardParts& parts, Place eye);  // of the map that is being made, if any. Whether it is ready now
     // One mesh into sorted_: its faces to these sides. How many triangles.
-    std::size_t sort_in(const CardPainter::Parts& parts, const DrawItem& item, Place middle, unsigned sides, bool holes);
+    std::size_t sort_in(const CardParts& parts, const DrawItem& item, Place middle, unsigned sides, bool holes);
     void list_sorted(std::size_t blocks);  // from there into runs_
-    void draw_runs(SDL_GPURenderPass* pass, const CardPainter::Parts& parts, std::size_t from, std::size_t to, bool of_lamp) const;
+    void draw_runs(SDL_GPURenderPass* pass, const CardParts& parts, std::size_t from, std::size_t to, bool of_lamp) const;
     CardTexture make_moving_maps(const SunRules& moving_rules, bool for_lamps) const;
-    void list_lamps(const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye);
-    std::size_t draw_lamp(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const CardPainter::ViewState& view, std::size_t sheet, Place eye) const;  // returns as draw_map does
+    void list_lamps(const CardParts& parts, const CardView& view, Place eye);
+    std::size_t draw_lamp(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const CardView& view, std::size_t sheet, Place eye) const;  // returns as draw_map does
     void send_lists(SDL_GPUCommandBuffer* buffer);
-    std::size_t draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const CardPainter::ViewState& view, const Job& job, Place eye) const;  // returns how many triangles of models and shapes
+    std::size_t draw_map(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const CardView& view, const Job& job, Place eye) const;  // returns how many triangles of models and shapes
 
     SDL_GPUDevice* device_;
     ShadowQuality quality_ = ShadowQuality::off;

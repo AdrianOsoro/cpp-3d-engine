@@ -46,6 +46,7 @@ void Snapshot::clear() {
     mirror_box_.reset();
     day.reset();
     probes.reset();
+    seconds = 0;
 }
 
 void Snapshot::reserve(std::size_t instances, std::size_t bones) {
