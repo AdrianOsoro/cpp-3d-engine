@@ -165,7 +165,7 @@ scripts/lab.sh --model chair.glb
 
 The script converts it with `engine_convert`, which says what it leaves out, and the lab shows it as large as it is, turning slowly, beside a post as high as
 a person. Colours with their pictures (PNG or JPEG), metal, roughness, bumps and light of its own are there, and so are bones and movements: the lab plays them one after another. A surface is as much metal
-as its picture says on average; pictures of light and shade are not there yet.
+as its picture says on average, and glows as much as its picture of light does on average: a small screen on a dark thing is a faint glow all over, and the converter says so. Pictures of shade are not there yet.
 `tests/models/lamp.gltf`, `crate.gltf`, `chair.glb`, `chest.glb` and `person.glb` are five to try; Blender made the last three, by the scripts beside them. A `.shape` from before 1 January 2027 has to be converted anew.
 Glass comes along too (glTF's transmission, or a colour that is partly clear), and clear varnish as on a car. Panes are drawn from far to near, each as a whole, throw no shadow, and mirror as brightly as anything else.
 Hair, leaves and fences are pictures with holes (glTF's alpha mode MASK, `Surface::holes` in a game; the colour's own alpha counts too, and what it leaves nothing of is not taken along): both sides are seen, the shadow has the holes too, and what is thin stays as thick as it is at any

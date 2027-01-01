@@ -2,6 +2,7 @@
 // stranger, or a broken disk, might think of: each has to be refused in words, and none may read what it should not.
 #include <unistd.h>
 
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -340,6 +341,32 @@ void test_masks() {
     refused("no triangles", with(with(plain, "[0.9,0.5,0.3,1]", "[0.9,0.5,0.3,0]"), R"("name":"copper",)", std::format(R"("name":"copper",{})", kMask)));
 }
 
+// A picture of light of its own. Our materials glow all alike, so each colour glows as its picture does on average, in light and not in the numbers of a screen.
+void test_glowing_pictures() {
+    const auto got = [](const std::string& text) { return read(glb(text, square_data())); };
+    const auto glowing = [](std::string_view picture, std::string_view how = R"("index":0)") {  // the square glows with 0, 2, 0 without a picture
+        return with(with(std::string(kSquare), R"("buffers")", std::format(R"("textures":[{{"source":0}}],"images":[{{"uri":"{}"}}],"buffers")", picture)), R"("emissiveFactor":[0,0.5,0])", std::format(R"("emissiveTexture":{{{}}},"emissiveFactor":[0.25,0.5,0])", how));
+    };
+    write_file(kFolder / "black.png", kBlackPng), write_file(kFolder / "white.png", kWhitePng), write_file(kFolder / "screen.png", kScreenPng), write_file(kFolder / "grey.png", kGreyPng);
+    // All dark, and all bright: nothing is lost, so nothing is said.
+    const convert::Read black = got(glowing("black.png")), white = got(glowing("white.png"));
+    CHECK((black.model.materials[0].glows == std::array<float, 3>{}) && black.left_out.empty());
+    CHECK((white.model.materials[0].glows == std::array<float, 3>{1, 2, 0}) && white.left_out.empty());
+    const convert::Read grey = got(glowing("grey.png"));  // 128 of 255 on a screen is 0.2159 of the light
+    CHECK(std::abs(grey.model.materials[0].glows[1] - 2 * 0.21586F) < 1e-4F && grey.left_out.empty());
+    // One of its eight points is lit: an eighth of the light, and the converter says what became of it.
+    for (const std::string_view how : {R"("index":0)", R"("index":0,"texCoord":1)"}) {  // where it lies does not matter to the mean
+        const convert::Read screen = got(glowing("screen.png", how));
+        CHECK(std::abs(screen.model.materials[0].glows[0] - 1.0F / 8) < 1e-6F && std::abs(screen.model.materials[0].glows[1] - 2.0F / 8) < 1e-6F && screen.model.materials[0].glows[2] == 0);
+        CHECK(screen.left_out.size() == 1 && screen.left_out[0].contains("light of its own") && screen.left_out[0].contains("average") && screen.model.pictures.empty());
+    }
+    // One that cannot be read must not become a glow all over.
+    const convert::Read unknown = got(with(glowing("black.png"), R"({"source":0})", "{}"));
+    CHECK((unknown.model.materials[0].glows == std::array<float, 3>{}) && unknown.left_out.size() == 1 && unknown.left_out[0].contains("neither PNG nor JPEG"));
+    const convert::Read shade = got(with(std::string(kSquare), R"("emissiveFactor")", R"("occlusionTexture":{"index":0},"emissiveFactor")").replace(0, 1, R"({"textures":[{}],)"));
+    CHECK(shade.left_out.size() == 1 && shade.left_out[0].contains("shade") && !shade.left_out[0].contains("light"));
+}
+
 // Bytes changed at random and files cut off. The build with sanitizers sees every step outside of the memory.
 void test_damage() {
     Dice dice;
@@ -408,6 +435,7 @@ int main() {
     test_reliefs();
     test_layers();
     test_masks();
+    test_glowing_pictures();
     test_colour_of_holes();
     test_damage();
     std::filesystem::remove_all(kFolder);
