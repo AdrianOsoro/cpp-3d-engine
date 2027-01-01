@@ -52,14 +52,14 @@ std::vector<std::uint32_t> lay_over(std::span<const Shape* const> shapes, Joined
         if (a.key != b.key) {
             return a.key < b.key;
         }
-        if (const auto order = place(a) <=> place(b); order != 0) {
-            return order < 0;
+        if (const auto order = place(a) <=> place(b); std::is_neq(order)) {
+            return std::is_lt(order);
         }
         if (a.shape != b.shape) {
             return a.shape < b.shape;
         }
-        if (const auto order = rest(a) <=> rest(b); order != 0) {
-            return order < 0;
+        if (const auto order = rest(a) <=> rest(b); std::is_neq(order)) {
+            return std::is_lt(order);
         }
         return a.corner < b.corner;
     });

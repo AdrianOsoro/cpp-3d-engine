@@ -28,7 +28,8 @@ struct Sums {
     std::size_t clusters = 0;
     double order_ms = 0, clusters_ms = 0, pack_ms = 0;
     void add(const Shape& shape) {
-        const auto count = static_cast<double>(shape.triangles.size() / 3);
+        const std::size_t whole = shape.triangles.size() / 3;
+        const auto count = static_cast<double>(whole);
         triangles += count, misses += misses_for_each(shape.triangles) * count;
         Stopwatch watch;
         const Shape ordered = in_cache_order(shape).shape;

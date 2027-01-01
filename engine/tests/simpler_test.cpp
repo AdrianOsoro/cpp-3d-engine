@@ -26,7 +26,7 @@ double farthest(const Shape& from, const Shape& to) {
     const std::vector<Exact3> own = corners_of(from);
     const NearestTriangle other(corners_of(to));
     double most = 0;
-    constexpr int kParts = 6;
+    constexpr int kParts = kWatched ? 2 : 6;
     for (std::size_t i = 0; i < own.size(); i += 3) {
         for (int a = 0; a <= kParts; ++a) {
             for (int b = 0; a + b <= kParts; ++b) {

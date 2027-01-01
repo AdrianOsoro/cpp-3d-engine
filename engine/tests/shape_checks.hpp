@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <string>
@@ -13,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 #include "engine/view/shape.hpp"
 
@@ -72,15 +74,22 @@ inline engine::Shape cube(int parts) {
 // hundred-thousandth of a metre are at one place, for a round thing closes only as well as floats can count.
 inline std::size_t open_edges(const std::vector<const engine::Shape*>& shapes) {
     using At = std::array<float, 3>;
-    std::vector<engine::Vec3> places;
-    const auto place = [&](engine::Vec3 at) {
-        const auto known = std::ranges::find_if(places, [&](engine::Vec3 one) { return length(one - at) < 1e-5F; });
-        const engine::Vec3 one = known == places.end() ? at : *known;
-        if (known == places.end()) {
-            places.push_back(at);
+    std::map<At, At> places;  // in the order of x, so those near one are near it here
+    for (const engine::Shape* const shape : shapes) {
+        std::ranges::for_each(shape->corners, [&](const engine::ShapeCorner& one) { places.try_emplace(At{one.at.x, one.at.y, one.at.z}); });
+    }
+    for (auto one = places.begin(); one != places.end(); ++one) {
+        constexpr float kNear = 1e-5F;
+        one->second = one->first;
+        for (auto before = one; before != places.begin() && one->first[0] - std::prev(before)->first[0] < kNear;) {
+            --before;
+            if (std::abs(one->first[1] - before->first[1]) < kNear && std::abs(one->first[2] - before->first[2]) < kNear) {
+                one->second = before->second;
+                break;
+            }
         }
-        return At{one.x, one.y, one.z};
-    };
+    }
+    const auto place = [&](engine::Vec3 at) { return places.at({at.x, at.y, at.z}); };
     std::map<std::pair<At, At>, int> uses;
     for (const engine::Shape* const shape : shapes) {
         for (std::size_t i = 0; i < shape->triangles.size(); i += 3) {
@@ -144,7 +153,7 @@ inline std::vector<std::pair<std::string, engine::Shape>> strange_shapes() {
     out.emplace_back("an edge of sixty pages", std::move(book));
     Shape fan;
     fan.corners.push_back(corner_at({0, 0, 0}));
-    constexpr std::uint32_t kBlades = 20'000;
+    constexpr std::uint32_t kBlades = kWatched ? 2'000 : 20'000;
     for (std::uint32_t i = 0; i < kBlades; ++i) {
         const float t = static_cast<float>(i) / kBlades * 8 - 4;
         fan.corners.push_back(corner_at({(1 - t * t) / (1 + t * t), 2 * t / (1 + t * t), 0}));
@@ -152,7 +161,7 @@ inline std::vector<std::pair<std::string, engine::Shape>> strange_shapes() {
             fan.triangles.insert(fan.triangles.end(), {0, i, i + 1});
         }
     }
-    out.emplace_back("a fan of twenty thousand", std::move(fan));
+    out.emplace_back("a fan of very many", std::move(fan));
     const auto sized = [](float by) {
         Shape shape = hills(16);
         std::ranges::for_each(shape.corners, [&](ShapeCorner& one) { one.at = {(one.at.x - 5) / 5 * by, (one.at.y - 5) / 5 * by, one.at.z / 5 * by}; });

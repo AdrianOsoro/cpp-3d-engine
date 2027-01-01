@@ -95,7 +95,8 @@ double misses_for_each(std::span<const std::uint32_t> triangles, std::size_t kee
             came[corner] = ++misses;
         }
     }
-    return static_cast<double>(misses) / static_cast<double>(triangles.size() / 3);
+    const std::size_t count = triangles.size() / 3;
+    return static_cast<double>(misses) / static_cast<double>(count);
 }
 
 }  // namespace engine
