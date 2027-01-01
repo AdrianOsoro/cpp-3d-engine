@@ -83,6 +83,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom, `systems` what a game does to them in each step, side by side where that is safe, `events` what has happened, `description` what a struct consists of, `prefab` things made as a text says. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
 | `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `material` (what a surface is made of), `surface` (how much light a rough, smooth or metal surface throws back), `sun_view` (what the sun sees: where its shadow maps lie and when each is drawn anew), `water` (what a game says of its waters, and their waves), `puff` (smoke, fire and sparks), `blast` (how an explosion looks), `soft_look` (a fine surface over what bends), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games; nine files, and `world_loader_parts.hpp` says what each does), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
+| `render/` | What a picture shows, for games of any kind; of `view/` it uses only headers without cells. `snapshot`: all things, lamps, smoke and water of one moment, copied out of the game, with places in the world as doubles. `order`: in which order they are drawn, whichever way they were added. `from_eye`: from the world to what the card needs. `surface_material`, `view` (one look at a snapshot), `ids`, and `renderer`, the interface that the card will fulfil; nobody does yet. |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. It is `painter` and `window` together with the meshes of cells; who draws without cells includes those two. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. `stick`: what a push of a gamepad's stick means. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
@@ -131,6 +132,7 @@ What a program can link, each with all that it needs:
 |---|---|
 | `engine_core` | `base`, `animation`, `sound`, `minds`, `things`: for a game of any kind. No cells, no window |
 | `engine_rigid` | `rigid`, on `engine_core` alone. A server or a tool that only reckons needs no more than these two (`engine_core_alone_test`) |
+| `engine_render` | `render`, on `engine_core` alone: what a picture shows, without cells |
 | `engine` | all the rest that needs no graphics card: cells, and what is to be drawn |
 | `engine_card`, `engine_app` | the graphics card with the window, and the whole frame round a game |
 
@@ -1005,6 +1007,13 @@ Walking, in the four city regions together (1024 x 1024 m), while other programs
 | A ray from someone's eye, up to 100 m | 2.8 us |
 | A step of one player's hands, alone and with 100 bodies near | 1.7 us and 3.3 us on average; 14 us and 18 us for all but one in a thousand, on a busy machine |
 | A step of 10,000 walkers on 1, 4 and 16 threads | 23.7 ms, 7.1 ms, 2.6 ms on average; 50, 30, 14 ms at worst |
+
+A snapshot (`render/`) on one thread, with 300 meshes and 80 materials in every mixture, which makes 8,000 and 24,000 runs; `build/engine/engine_snapshot_bench` measures it:
+
+| Instances | Filling it | `order()` | The same keys with `std::sort`, without making them | All counted from the eye |
+|---|---|---|---|---|
+| 10,000 | 0.08 ms | 0.17 to 0.25 ms | 0.30 ms | 0.06 ms |
+| 100,000 | 0.9 ms | 2.2 to 3.2 ms | 4.2 ms | 0.8 ms |
 
 Of the city's 6.55 million triangles, 59 % belong to closed rooms, which nobody outside sees except through a window, and
 46 % to small shapes (much of them the furniture in those rooms). Joining faces of different blocks would save only 10 %. In
