@@ -468,6 +468,7 @@ void World::step(float seconds, Jobs* jobs) {
     take_up();
     share_out(jobs, batches_.size(), 1, [&](std::size_t k) { solve_batch(batches_[k], seconds); });
     put_down();
+    wake_struck();
     break_joints(seconds);
     slowed_ = 0;
     for (const std::uint32_t i : moving_) {

@@ -394,6 +394,7 @@ private:
     void fall_asleep(float seconds);
     void wake_group(std::uint32_t slot);
     void wake_stirred();
+    void wake_struck();
     void forget_stirred();
     void is_awake(std::uint32_t slot);
     void is_gone(std::uint32_t slot);

@@ -354,6 +354,30 @@ void test_threads() {
     std::println("threads: 1000 bodies end the same on 1, 4 and 16, to the last bit");
 }
 
+// What sleeps may be pushed by something that was still a hair away when the step began. Then it is awake, and has that speed; once it slept on with it, and started
+// off when something else woke it, long after.
+void test_nobody_sleeps_with_speed() {
+    int struck = 0;
+    for (int run = 0; run < 40; ++run) {
+        World world;
+        world.add(ground({0, -0.5, 0}));
+        const BodyId sleeper = world.add(crate({0, 0.5, 0}));
+        for (int i = 0; i < 60; ++i) {
+            world.step(kStep);
+        }
+        CHECK(world.asleep(sleeper));
+        Setup s = crate({-1.2 - run * 0.0021, 0.5, 0}, {0.1f, 0.1f, 0.1f});
+        s.solid.shape = Shape::ball, s.velocity = {5, 0, 0}, s.bounce = 1;
+        world.add(s);
+        for (int i = 0; i < 20; ++i) {
+            world.step(kStep);
+            CHECK(!world.asleep(sleeper) || (world.velocity(sleeper) == Vec3{} && world.spin(sleeper) == Vec3{}));
+            struck += world.asleep(sleeper) ? 0 : 1;
+        }
+    }
+    CHECK(struck > 40);
+}
+
 // A safe on a cardboard box: however much heavier what lies on top is, and also if it fell on it, the light ones below give no more than under twenty
 // times their weight, 1 cm each. Rollers that are so light still roll: a slab on four of them goes down a slope as the formula says.
 void test_heavy_on_light() {
@@ -533,6 +557,7 @@ int main(int count, char** words) {
     test_waking();
     test_heap();
     test_threads();
+    test_nobody_sleeps_with_speed();
     test_heavy_on_light();
     test_uneven_steps();
     std::println("rigid bodies: all good");
