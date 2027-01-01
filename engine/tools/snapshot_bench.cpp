@@ -26,6 +26,7 @@ void measure(const char* name, std::uint32_t count, Who who) {
     Handles<MeshId, int> meshes;
     std::vector<MaterialId> material;
     std::vector<MeshId> mesh;
+    material.reserve(kMaterials), mesh.reserve(kMeshes);
     for (std::uint32_t i = 0; i < kMaterials; ++i) {
         material.push_back(materials.add({.surface = {.clear = i % 20 == 0 ? 0.9F : 0.0F, .holes = i % 20 == 1 ? 0.5F : 0.0F}}));
     }
@@ -48,6 +49,7 @@ void measure(const char* name, std::uint32_t count, Who who) {
         }
     });
     std::vector<double> times;
+    times.reserve(kRounds);
     for (int i = 0; i < kRounds; ++i) {
         times.push_back(tools::best_ms(1, [&] { order(snapshot, materials, drawn); }));
     }

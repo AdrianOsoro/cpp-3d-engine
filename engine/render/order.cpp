@@ -96,7 +96,7 @@ public:
             bits_ = 0;
         }
         bits_ += width;
-        const std::uint64_t mask = ~std::uint64_t{0} >> (kWordBits - width);
+        const std::uint64_t mask = ~std::uint64_t{0} >> std::countl_zero(differ);
         std::uint64_t* const word = words_[used_ - 1].data();
         for (std::size_t i = 0; i < count_; ++i) {
             word[i] = (width == kWordBits ? 0 : word[i] << width) | (value(i) & mask);
@@ -141,21 +141,21 @@ bool same_order(const Snapshot& s, std::uint32_t a, std::uint32_t b) {
     using Four = std::array<std::uint32_t, 4>;
     using Twelve = std::array<std::uint32_t, 12>;
     std::strong_ordering is = std::bit_cast<Three>(s.places()[a]) <=> std::bit_cast<Three>(s.places()[b]);
-    if (is == 0) {
+    if (std::is_eq(is)) {
         is = std::bit_cast<Four>(s.turns()[a]) <=> std::bit_cast<Four>(s.turns()[b]);
     }
-    if (is == 0) {
+    if (std::is_eq(is)) {
         is = std::bit_cast<ThreeHalves>(s.sizes()[a]) <=> std::bit_cast<ThreeHalves>(s.sizes()[b]);
     }
-    if (is == 0) {
+    if (std::is_eq(is)) {
         is = s.stays()[a] <=> s.stays()[b];
     }
-    if (is == 0) {
+    if (std::is_eq(is)) {
         const auto of_a = s.bones_of(a), of_b = s.bones_of(b);
         is = std::lexicographical_compare_three_way(of_a.begin(), of_a.end(), of_b.begin(), of_b.end(),
                                                     [](const Placement& x, const Placement& y) { return std::bit_cast<Twelve>(x.m) <=> std::bit_cast<Twelve>(y.m); });
     }
-    return is < 0;
+    return std::is_lt(is);
 }
 
 void sort_equal_ones(const Snapshot& snapshot, std::size_t words, DrawOrder& into) {
