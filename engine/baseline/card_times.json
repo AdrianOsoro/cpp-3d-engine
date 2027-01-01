@@ -1,0 +1,76 @@
+{
+ "battery": {
+  "play": {
+   "commit": "5a874cb483b3",
+   "date": "2027-01-01",
+   "scenes": {
+    "game as it starts today": {
+     "median": 8.576,
+     "p99": 9.633,
+     "pictures": 1378,
+     "chip_mhz": 1749.0,
+     "processor_mhz": 1285.289,
+     "others": 0.01,
+     "apart_p99": 17.69,
+     "runs": 5,
+     "medians": [
+      8.32,
+      8.35,
+      8.58,
+      8.62,
+      8.61
+     ]
+    },
+    "game, smoothed over time": {
+     "median": 10.354,
+     "p99": 11.587,
+     "pictures": 1128,
+     "chip_mhz": 1586.0,
+     "processor_mhz": 1267.294,
+     "others": 0.009,
+     "apart_p99": 21.54,
+     "runs": 5,
+     "medians": [
+      10.2,
+      10.27,
+      10.35,
+      10.44,
+      10.47
+     ]
+    },
+    "lab, street after rain": {
+     "median": 14.55,
+     "p99": 16.408,
+     "pictures": 326,
+     "chip_mhz": 1689.0,
+     "processor_mhz": 1259.082,
+     "others": 0.007,
+     "runs": 5,
+     "medians": [
+      14.55,
+      14.55,
+      14.56,
+      14.54,
+      14.51
+     ]
+    },
+    "lab, falling people": {
+     "median": 6.887,
+     "p99": 8.998,
+     "pictures": 321,
+     "chip_mhz": 1479.0,
+     "processor_mhz": 1720.176,
+     "others": 0.001,
+     "runs": 5,
+     "medians": [
+      8.05,
+      6.75,
+      7.78,
+      6.83,
+      6.89
+     ]
+    }
+   }
+  }
+ }
+}
