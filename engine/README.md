@@ -486,6 +486,8 @@ engine::stand(skeleton, acting.stance(), stood);      // where each bone is
   four bones have it, once for each picture, and shadows, depths and the smoothing over time then take the result like any other shape. A test draws rods
   that were bent there beside the same rods bent by the processor: of 39 000 pixels none differs by more than 1 of 255. Twenty people of 9 944 triangles
   each cost 0.08 ms on a Radeon 780M, less than one of the three shadow maps that they are drawn into.
+  What cannot bend, because it has no skin, a bone is missing, or the 67 million corners that fit one picture are used up, stands as it was modelled; the log says so
+  and `CardNumbers::things_stiff` counts it. A shape with a skin and more than 4,194,240 corners is refused.
 
 A character in a game: `ShapeModel` from a file has the skeleton and the clips, a `Role` says what follows what, and then for each step
 `acting.step()`, `stand()`, `feet.stand_on()`, `skin()`, and for each picture `ShownModel::show(places, groups, who, bones)`. `tools/lab/people.cpp` is all of it.
@@ -713,10 +715,13 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **Light first, screen colours last.** The card adds up light without an upper end and only then makes a picture of it, so glass
   tints as it should, and the light of lamps is simply added.
 - **Things that stand close together shade each other softly.** `CardPainter::draw_occlusion` looks along a few lines through each pixel how
-  high its neighbours stand before the sky (`shaders/occlusion.frag`, GTAO). Only light from around gets less, never the sun's: each surface
-  notes how much of its light that was. Beside a ball on a floor it comes within 0.04 of the exact share (`engine_card_occlusion_test`). It takes
+  high its neighbours stand before the sky (`shaders/occlusion.frag`, GTAO). Only light from around gets less, never that of the sun, a lamp, a thing that
+  glows or the air before it: each surface notes how much of its light came from around, and by how much more of the red than of the blue. So beside
+  sunlight the shade takes the blue of the sky (`shaders/around.glsl`). Beside a ball on a floor it comes within 0.04 of the exact share (`engine_card_occlusion_test`). It takes
   0.95 ms at 1920 x 1080 where near things fill the picture, for it is worked out for each second pixel and far looks take smaller depth
   pictures; the budget is 1.5. It needs edges that are smoothed over time (`AppRules::smooth_over_time`), as the lab has them.
+  Water and glass are drawn after it, into the light that it has left, so what they mirror stays as bright as without it; without water or glass in
+  view that second pass is left out.
 - **What is neither smooth nor dull mirrors a blurred sky.** `soften()` in `view/daylight.cpp` works out the sky with land under it as surfaces
   of six roughnesses show it, each direction as the mean of 96 looks, spread as GGX says. The sky is the same on both sides of the sun, so 16 x 24
   directions are enough, and all lies in the sky's own small picture on the card. It takes 5 ms for each new place of the sun.
@@ -1051,8 +1056,11 @@ with the 67 % it chose.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
-- Occlusion knows only what the picture shows and what is within 2.5 m. So water over a dark
-  corner of its bed gets a little darker with it.
+- Occlusion knows only what the picture shows and what is within 2.5 m. It is told of each surface's light from around in a single number of 16 bits:
+  exact where that differs from the rest in red or blue, less so beside green lamps. And it does not know the colour of what hides, so it takes grey:
+  a white corner gets a little too dark and a black one not dark enough. Both would need the light from around in a picture of its own.
+- Air is lit as if it were under the open sky, also in a closed room. In a dark one most of what the eye sees is that air, and there the soft
+  shade hardly shows.
 - The light of cells reaches 4 sections from the eye; beyond that, and where land is loaded only coarsely, rooms are as bright as if they had
   no roof. All cells that glow give light of one colour. The light of a change waits while the box moves on, up to 0.15 s in the city. Water in a dark room mirrors the sky
   wherever its look finds nothing in the picture.

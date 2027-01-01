@@ -11,7 +11,9 @@
 #include "engine/card/card_painter.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/view/lamps.hpp"
 #include "engine/view/tone.hpp"
+#include "engine/view/water.hpp"
 
 using namespace engine;
 
@@ -55,7 +57,7 @@ struct Scene {
     }
     Picture look(const Camera& camera, bool with_ball, bool occluded, int pictures = 100) {
         painter.draw_occlusion(occluded);
-        const Surface grey{.red = kGrey, .green = kGrey, .blue = kGrey};
+        const Surface grey{.red = kGrey, .green = kGrey, .blue = kGrey, .shines = {shines.x, shines.y, shines.z}};
         floor_thing = {{{.at = placement(Transform{{}, {}}, camera.eye), .surface = grey}}};
         ball_thing = {{{.at = sized(placement(Transform{{0, static_cast<double>(kRadius), 0}, {}}, camera.eye), {kRadius, kRadius, kRadius}), .surface = grey}}};
         groups = {{{.shape = flat, .things = floor_thing}, {.shape = round, .things = ball_thing}}};
@@ -70,6 +72,7 @@ struct Scene {
     }
     CardPainter painter;
     ShapeHandle flat, round;
+    Vec3 shines;  // light of their own
     std::array<ShapeThing, 1> floor_thing, ball_thing;
     std::array<ShapeGroup, 2> groups;
 };
@@ -82,17 +85,18 @@ int most_apart(const Picture& a, const Picture& b) {
     return most;
 }
 
-double lit(const Picture& picture, const Camera& camera, Vec3 at) {  // the mean of nine pixels
+Vec3 colour_at(const Picture& picture, const Camera& camera, Vec3 at, float exposure) {  // the mean of nine pixels. Without film the exposure is below 0
     const float ahead = dot(at, camera.forward);
     const int x = static_cast<int>((dot(at, camera.right) / (ahead * camera.half_width) + 1) / 2 * kWidth), y = static_cast<int>((1 - dot(at, camera.up) / (ahead * camera.half_height)) / 2 * kHeight);
-    double sum = 0;
+    Vec3 sum;
     for (int k = 0; k < 9; ++k) {
         const std::size_t pixel = 3 * static_cast<std::size_t>((y + k / 3 - 1) * kWidth + x + k % 3 - 1);
         const auto shown = [&](std::size_t part) { return static_cast<float>(picture.at(pixel + part)) / 255; };
-        sum += static_cast<double>(to_light({shown(0), shown(1), shown(2)}, 1).y);
+        sum = sum + to_light({shown(0), shown(1), shown(2)}, exposure);
     }
-    return sum / 9;
+    return sum * (1.0F / 9);
 }
+double lit(const Picture& picture, const Camera& camera, Vec3 at, float exposure = 1) { return static_cast<double>(colour_at(picture, camera, at, exposure).y); }
 // As with_light_thrown_back() in thrown_back.glsl, for grey.
 double thrown_back(double open) {
     const double a = 2.0404 * 0.4 - 0.3324, b = -4.7951 * 0.4 + 0.6417, c = 2.7552 * 0.4 + 0.6903;
@@ -159,6 +163,99 @@ void test_sun_and_rest(Card& card) {
     CHECK(scene.look(camera, true, true, 1) == scene.look(camera, true, false, 1));
 }
 
+// The shade takes from the light that comes from around, and from nothing else. Here that light is blue and all other is red: so the red stays as it is.
+void test_other_light(Card& card) {
+    Scene scene(card);
+    scene.painter.draw_film(false);
+    const Camera camera = Camera::looking({0, 3, 3}, {0, 0.2, 0}, 50, kWidth, kHeight);
+    const Vec3 beside = Vec3{0.3F, 0, 0.5F} - (camera.eye - Place{});
+    enum From { sun, lamp, own, air };
+    bool fine = true;
+    for (const auto& [from, name] : {std::pair{sun, "the sun"}, {lamp, "a lamp"}, {own, "the floor itself"}, {air, "the air before it"}}) {
+        Daylight day = light(true, false);
+        day.sky_light.fill({0, 0, 0.5F});
+        std::ranges::fill(day.sky, std::array<float, 4>{from == air ? 1.0F : 0.0F, 0, 0, 0});
+        day.sun_light = {from == sun ? 0.8F : 0.0F, 0, 0};
+        day.haze_metres = from == air ? 10 : 1e9F;
+        day.glowing = 1;
+        scene.painter.use_daylight(day);
+        scene.shines = {from == own ? 0.3F : 0.0F, 0, 0};
+        const std::array<Lamp, 1> lamps{{{.at = {0, 2, 1}, .light = {2, 0, 0}, .reach = 8}}};
+        scene.painter.place_lamps(from == lamp ? std::span<const Lamp>(lamps) : std::span<const Lamp>());
+        const Vec3 without = colour_at(scene.look(camera, true, false), camera, beside, -1), with = colour_at(scene.look(camera, true, true), camera, beside, -1);
+        std::println("red light from {}: of {:.3f} the shade leaves {:.3f}, and of the blue light from around {:.3f}", name, without.x, with.x / without.x, with.z / without.z);
+        fine = fine && without.x > 0.1F && std::abs(with.x / without.x - 1) < 0.01F && with.z / without.z < 0.85F;
+    }
+    CHECK(fine);
+}
+
+// On a real afternoon: what the shade takes away has the colour of the light from around, and not that of the sun.
+void test_colour_of_shade(Card& card) {
+    Scene scene(card);
+    scene.painter.draw_film(false);
+    const Camera camera = Camera::looking({0, 3, 3}, {0, 0.2, 0}, 50, kWidth, kHeight);
+    Daylight day = afternoon();
+    day.exposure = 1;
+    const auto sum = [&](const Picture& picture) {
+        Vec3 out;
+        for (int k = 0; k < 15; ++k) {
+            const float turn = (static_cast<float>(k) - 7) * 0.2F;
+            out = out + colour_at(picture, camera, Place{static_cast<double>(0.5F * std::sin(turn)), 0, static_cast<double>(0.5F * std::cos(turn))} - camera.eye, -1);
+        }
+        return out;
+    };
+    scene.painter.use_daylight(day);
+    const Vec3 all = sum(scene.look(camera, true, false)), taken = all - sum(scene.look(camera, true, true));
+    day.sun_light = {};
+    scene.painter.use_daylight(day);
+    const Vec3 around = sum(scene.look(camera, true, false));
+    const float wanted = around.x / around.z, got = taken.x / taken.z;
+    std::println("red for each blue: {:.3f} in all light, {:.3f} in that from around, and {:.3f} in what the shade takes", all.x / all.z, wanted, got);
+    CHECK(taken.z > 0.02F * all.z && std::abs(got / wanted - 1) < 0.06F);
+}
+
+// What lies before the shade is none of its business: a pane, or water, in front of a dark corner mirrors as brightly as without the shade.
+void test_clear_things(Card& card) {
+    CardPainter painter(card, kWidth, kHeight, 1);
+    painter.smooth_over_time(true);
+    painter.draw_film(false);  // light is measured, not what film makes of it
+    Daylight day = light(true, false);
+    day.exposure = 8;  // a pane mirrors only a 25th of the light
+    painter.use_daylight(day);
+    const ShapeHandle box = painter.keep_shape(rounded_box({1, 1, 1}, 0.001F, 8));
+    const std::array<Water, 1> ink{{{.red = 0, .green = 0, .blue = 0, .sees = 0.01F, .rough = 0}}};
+    const Camera camera = Camera::looking({2, 2.2, 2}, {0, 0.6, 0}, 50, kWidth, kHeight);
+    const auto at = [&](Place middle, Vec3 half) { return sized(placement({middle, {}}, camera.eye), half); };
+    const Surface grey{.red = kGrey, .green = kGrey, .blue = kGrey};
+    const std::array<ShapeThing, 3> corner{{{at({2, -0.1, 2}, {2.2F, 0.1F, 2.2F}), grey}, {at({-0.1, 2, 2}, {0.1F, 2, 2.2F}), grey}, {at({2, 2, -0.1}, {2.2F, 2, 0.1F}), grey}}};
+    const std::array<ShapeThing, 1> pane{{{at({0.5, 0.7, 0.5}, {0.5F, 0.7F, 0.01F}), {.red = 0, .green = 0, .blue = 0, .rough = 0.05F, .clear = 0.001F}}}};  // so dark that only what it mirrors is seen
+    const std::array<WaterSurface, 1> pool{{{.corner = {0, 0.3, 0}, .along = {0, 0, 2}, .across = {2, 0, 0}}}};
+    enum What { nothing, glass, water };
+    const auto take = [&](What what, bool occluded) {
+        painter.draw_occlusion(occluded);
+        const std::array<ShapeGroup, 2> groups{{{.shape = box, .things = corner}, {.shape = box, .things = pane}}};
+        painter.place_shapes(std::span(groups).first(what == glass ? 2 : 1));
+        painter.use_waters(what == water ? std::span<const Water>(ink) : std::span<const Water>());
+        painter.lay_waters(what == water ? std::span<const WaterSurface>(pool) : std::span<const WaterSurface>(), 0);
+        painter.forget_pictures();
+        for (int i = 0; i < 100; ++i) {
+            painter.draw(camera, {});
+        }
+        return painter.rgb();
+    };
+    const auto left = [&](What what, Place where) {
+        return lit(take(what, true), camera, where - camera.eye, -1) / lit(take(what, false), camera, where - camera.eye, -1);
+    };
+    day.exposure = 1;
+    painter.use_daylight(day);
+    const double bare = left(nothing, {0.03, 0.7, 0.03});
+    day.exposure = 8;
+    painter.use_daylight(day);
+    const double of_pane = left(glass, {0.51, 0.7, 0.51}), of_water = left(water, {0.1, 0.3, 0.1});
+    std::println("of its light the shade leaves a corner {:.3f}, a pane before it {:.3f}, and water in it {:.3f}", bare, of_pane, of_water);
+    CHECK(bare < 0.8 && std::abs(of_pane - 1) < 0.01 && std::abs(of_water - 1) < 0.01);
+}
+
 }  // namespace
 
 int main() {
@@ -172,4 +269,7 @@ int main() {
     test_floor_alone(*card);
     test_ball(*card);
     test_sun_and_rest(*card);
+    test_clear_things(*card);
+    test_other_light(*card);
+    test_colour_of_shade(*card);
 }

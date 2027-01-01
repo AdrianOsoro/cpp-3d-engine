@@ -8,6 +8,7 @@
 #include <functional>
 #include <utility>
 
+#include "engine/base/log.hpp"
 #include "engine/base/must.hpp"
 
 namespace engine {
@@ -159,15 +160,25 @@ std::uint64_t Shapes::content() const {
 }
 
 // Every bone of every thing is said; or none, and it stands as it was modelled.
-bool Shapes::bends(const Kept& shape, const ShapeGroup& group) const {
-    return shape.skin.corners && !group.bones.empty() && ENGINE_SHOULD(group.bones.size() % group.things.size() == 0 && group.bones.size() / group.things.size() >= shape.skin.around.size());
+bool Shapes::bends(const Kept& shape, const ShapeGroup& group) {
+    if (group.bones.empty()) {
+        return false;
+    }
+    if (!shape.skin.corners) {
+        if (!told_) {
+            log_warning("card", "a shape has bones but no skin: it stands as it was modelled");
+            told_ = true;
+        }
+        return false;
+    }
+    return ENGINE_SHOULD(group.bones.size() % group.things.size() == 0 && group.bones.size() / group.things.size() >= shape.skin.around.size());
 }
 
 void Shapes::list() {
     shown_.clear();
     casters_.clear();
     panes_.clear();
-    triangles_ = calls_ = ahead_ = 0;
+    triangles_ = calls_ = ahead_ = stiff_ = 0;
     staying_ = 0;
     for (const ShapeGroup& group : groups_) {
         const Kept* const shape = kept_.find(group.shape);
@@ -176,13 +187,14 @@ void Shapes::list() {
         }
         const std::uint32_t layer = ENGINE_SHOULD(group.layer < std::max(textures_.layers(group.textures), textures_.layers(group.reliefs))) ? group.layer : 0;
         const bool known = ENGINE_SHOULD(group.who.empty() || group.who.size() == group.things.size()) && !group.who.empty();
+        const bool bent = bends(*shape, group);
         const Shown shown{.shape = shape, .handle = group.shape, .first = static_cast<std::uint32_t>(casters_.size()), .things = static_cast<std::uint32_t>(group.things.size()), .only_shadow = group.only_shadow, .no_shadow = group.no_shadow, .clear = std::ranges::any_of(group.things, [](const ShapeThing& thing) { return thing.surface.clear > 0 && thing.surface.holes == 0; }),
                           .holed = std::ranges::any_of(group.things, [](const ShapeThing& thing) { return thing.surface.holes > 0; }),
-                          .textures = group.textures, .reliefs = group.reliefs, .layer = layer, .moves = programs_.moving && known, .surrounds = group.surrounds, .stays = group.stays != 0 && !bends(*shape, group)};
-        if (bends(*shape, group)) {
-            list_bending(*shape, group, shown);
+                          .textures = group.textures, .reliefs = group.reliefs, .layer = layer, .moves = programs_.moving && known, .surrounds = group.surrounds, .stays = group.stays != 0 && !bent};
+        if (bent && list_bending(*shape, group, shown)) {
             continue;
         }
+        stiff_ += group.bones.empty() ? 0 : group.things.size();
         shown_.push_back(shown);
         if (shown.stays && !shown.no_shadow && !shown.clear) {
             staying_ = mixed(mixed(mixed(staying_, group.stays), static_cast<std::uint32_t>(group.shape)), shape->changes);
@@ -202,12 +214,16 @@ void Shapes::list() {
     std::ranges::stable_sort(panes_, std::greater{}, &Pane::distance);
 }
 
-// Each thing alone: no two of them have the same corners.
-void Shapes::list_bending(const Kept& shape, const ShapeGroup& group, Shown shown) {
+// Each thing alone: no two of them have the same corners. false: there is no room for them.
+bool Shapes::list_bending(const Kept& shape, const ShapeGroup& group, Shown shown) {
     const std::size_t each = group.bones.size() / group.things.size();
     const auto kind = static_cast<std::uint32_t>(group.shape);
     shown.bends = true, shown.things = 1;
-    shown.corners_at = skins_.add(shape.skin, shape.corners.get(), static_cast<std::uint32_t>(shape.many), group.bones, group.things.size(), shown.moves ? group.who : std::span<const std::uint64_t>{}, kind);
+    const auto first = skins_.add(shape.skin, shape.corners.get(), static_cast<std::uint32_t>(shape.many), group.bones, group.things.size(), shown.moves ? group.who : std::span<const std::uint64_t>{}, kind);
+    if (!first) {
+        return false;
+    }
+    shown.corners_at = *first;
     for (std::size_t i = 0; i < group.things.size(); ++i) {
         if (shown.moves) {
             const auto was = skins_.was(group.who[i], kind);
@@ -218,6 +234,7 @@ void Shapes::list_bending(const Kept& shape, const ShapeGroup& group, Shown show
         const Caster around = Skins::around(shape.skin, group.bones.subspan(i * each, each));
         casters_.push_back({group.things[i].at.put(around.middle), around.radius * largest(group.things[i].at)});
     }
+    return true;
 }
 
 void Shapes::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, bool before) {

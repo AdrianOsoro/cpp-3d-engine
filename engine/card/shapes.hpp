@@ -61,6 +61,7 @@ public:
     // Those that surround others, into a picture of the surroundings, whose own pipeline is bound. `shift`: from there to the eye.
     void draw_surrounding(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const;
     bool any_in_view() const;
+    bool any_clear() const { return !panes_.empty(); }  // that draw_clear() would draw
     std::span<const Caster> casters() const { return casters_; }  // of this picture
     std::uint64_t content() const;                                // one number for all that was placed
 
@@ -69,6 +70,7 @@ public:
 
     std::size_t triangles() const { return triangles_; }  // of the last picture
     std::size_t calls() const { return calls_; }
+    std::size_t stiff() const { return stiff_; }  // things that should bend and do not
     std::size_t ahead() const { return ahead_; }  // triangles that draw_ahead() drew
 
 private:
@@ -102,8 +104,8 @@ private:
     };
     void send_changes(SDL_GPUCommandBuffer* buffer);
     void list();  // what is shown, from groups_
-    bool bends(const Kept& shape, const ShapeGroup& group) const;
-    void list_bending(const Kept& shape, const ShapeGroup& group, Shown shown);
+    bool bends(const Kept& shape, const ShapeGroup& group);
+    bool list_bending(const Kept& shape, const ShapeGroup& group, Shown shown);
     // These return how many triangles that were. The first draws `things` of a group's from `from` on, the second those that are `wanted`, a call for each run of them.
     std::size_t draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things) const;
     std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift, const Wanted& wanted) const;
@@ -133,7 +135,8 @@ private:
     OldPlaces old_;
     Skins skins_;
     std::size_t room_ = 0;  // things
-    std::size_t triangles_ = 0, calls_ = 0, ahead_ = 0;
+    std::size_t triangles_ = 0, calls_ = 0, ahead_ = 0, stiff_ = 0;
+    bool told_ = false;  // of a shape without a skin
 };
 
 }  // namespace engine
