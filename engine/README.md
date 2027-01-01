@@ -717,6 +717,8 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   notes how much of its light that was. Beside a ball on a floor it comes within 0.04 of the exact share (`engine_card_occlusion_test`). It takes
   0.95 ms at 1920 x 1080 where near things fill the picture, for it is worked out for each second pixel and far looks take smaller depth
   pictures; the budget is 1.5. It needs edges that are smoothed over time (`AppRules::smooth_over_time`), as the lab has them.
+  Water and glass are drawn after it, into the light that it has left, so what they mirror stays as bright as without it; without water or glass in
+  view that second pass is left out.
 - **What is neither smooth nor dull mirrors a blurred sky.** `soften()` in `view/daylight.cpp` works out the sky with land under it as surfaces
   of six roughnesses show it, each direction as the mean of 96 looks, spread as GGX says. The sky is the same on both sides of the sun, so 16 x 24
   directions are enough, and all lies in the sky's own small picture on the card. It takes 5 ms for each new place of the sun.
@@ -1051,8 +1053,7 @@ with the 67 % it chose.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
-- Occlusion knows only what the picture shows and what is within 2.5 m. So water over a dark
-  corner of its bed gets a little darker with it.
+- Occlusion knows only what the picture shows and what is within 2.5 m.
 - The light of cells reaches 4 sections from the eye; beyond that, and where land is loaded only coarsely, rooms are as bright as if they had
   no roof. All cells that glow give light of one colour. The light of a change waits while the box moves on, up to 0.15 s in the city. Water in a dark room mirrors the sky
   wherever its look finds nothing in the picture.

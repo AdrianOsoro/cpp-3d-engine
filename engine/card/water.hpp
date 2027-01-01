@@ -35,6 +35,7 @@ public:
     std::span<const CardPainter::Parts::Command> commands() const { return commands_; }  // they go to the card with those of the land
     // Before the picture is begun. `first_command`: where commands() begins on the card. The vertex programs know the frame already.
     void draw_beds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, std::uint32_t first_command);
+    bool any_in_view() const { return !water_runs_.empty() || !seen_.empty(); }
     // Within the picture, after everything that hides something. Returns how many calls it took.
     std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, Place eye);
 

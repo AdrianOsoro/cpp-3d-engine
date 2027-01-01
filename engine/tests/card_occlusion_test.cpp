@@ -12,6 +12,7 @@
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/view/tone.hpp"
+#include "engine/view/water.hpp"
 
 using namespace engine;
 
@@ -82,14 +83,14 @@ int most_apart(const Picture& a, const Picture& b) {
     return most;
 }
 
-double lit(const Picture& picture, const Camera& camera, Vec3 at) {  // the mean of nine pixels
+double lit(const Picture& picture, const Camera& camera, Vec3 at, float exposure = 1) {  // the mean of nine pixels. Without film the exposure is below 0
     const float ahead = dot(at, camera.forward);
     const int x = static_cast<int>((dot(at, camera.right) / (ahead * camera.half_width) + 1) / 2 * kWidth), y = static_cast<int>((1 - dot(at, camera.up) / (ahead * camera.half_height)) / 2 * kHeight);
     double sum = 0;
     for (int k = 0; k < 9; ++k) {
         const std::size_t pixel = 3 * static_cast<std::size_t>((y + k / 3 - 1) * kWidth + x + k % 3 - 1);
         const auto shown = [&](std::size_t part) { return static_cast<float>(picture.at(pixel + part)) / 255; };
-        sum += static_cast<double>(to_light({shown(0), shown(1), shown(2)}, 1).y);
+        sum += static_cast<double>(to_light({shown(0), shown(1), shown(2)}, exposure).y);
     }
     return sum / 9;
 }
@@ -159,6 +160,48 @@ void test_sun_and_rest(Card& card) {
     CHECK(scene.look(camera, true, true, 1) == scene.look(camera, true, false, 1));
 }
 
+// What lies before the shade is none of its business: a pane, or water, in front of a dark corner mirrors as brightly as without the shade.
+void test_clear_things(Card& card) {
+    CardPainter painter(card, kWidth, kHeight, 1);
+    painter.smooth_over_time(true);
+    painter.draw_film(false);  // light is measured, not what film makes of it
+    Daylight day = light(true, false);
+    day.exposure = 8;  // a pane mirrors only a 25th of the light
+    painter.use_daylight(day);
+    const ShapeHandle box = painter.keep_shape(rounded_box({1, 1, 1}, 0.001F, 8));
+    const std::array<Water, 1> ink{{{.red = 0, .green = 0, .blue = 0, .sees = 0.01F, .rough = 0}}};
+    const Camera camera = Camera::looking({2, 2.2, 2}, {0, 0.6, 0}, 50, kWidth, kHeight);
+    const auto at = [&](Place middle, Vec3 half) { return sized(placement({middle, {}}, camera.eye), half); };
+    const Surface grey{.red = kGrey, .green = kGrey, .blue = kGrey};
+    const std::array<ShapeThing, 3> corner{{{at({2, -0.1, 2}, {2.2F, 0.1F, 2.2F}), grey}, {at({-0.1, 2, 2}, {0.1F, 2, 2.2F}), grey}, {at({2, 2, -0.1}, {2.2F, 2, 0.1F}), grey}}};
+    const std::array<ShapeThing, 1> pane{{{at({0.5, 0.7, 0.5}, {0.5F, 0.7F, 0.01F}), {.red = 0, .green = 0, .blue = 0, .rough = 0.05F, .clear = 0.001F}}}};  // so dark that only what it mirrors is seen
+    const std::array<WaterSurface, 1> pool{{{.corner = {0, 0.3, 0}, .along = {0, 0, 2}, .across = {2, 0, 0}}}};
+    enum What { nothing, glass, water };
+    const auto take = [&](What what, bool occluded) {
+        painter.draw_occlusion(occluded);
+        const std::array<ShapeGroup, 2> groups{{{.shape = box, .things = corner}, {.shape = box, .things = pane}}};
+        painter.place_shapes(std::span(groups).first(what == glass ? 2 : 1));
+        painter.use_waters(what == water ? std::span<const Water>(ink) : std::span<const Water>());
+        painter.lay_waters(what == water ? std::span<const WaterSurface>(pool) : std::span<const WaterSurface>(), 0);
+        painter.forget_pictures();
+        for (int i = 0; i < 100; ++i) {
+            painter.draw(camera, {});
+        }
+        return painter.rgb();
+    };
+    const auto left = [&](What what, Place where) {
+        return lit(take(what, true), camera, where - camera.eye, -1) / lit(take(what, false), camera, where - camera.eye, -1);
+    };
+    day.exposure = 1;
+    painter.use_daylight(day);
+    const double bare = left(nothing, {0.03, 0.7, 0.03});
+    day.exposure = 8;
+    painter.use_daylight(day);
+    const double of_pane = left(glass, {0.51, 0.7, 0.51}), of_water = left(water, {0.1, 0.3, 0.1});
+    std::println("of its light the shade leaves a corner {:.3f}, a pane before it {:.3f}, and water in it {:.3f}", bare, of_pane, of_water);
+    CHECK(bare < 0.8 && std::abs(of_pane - 1) < 0.01 && std::abs(of_water - 1) < 0.01);
+}
+
 }  // namespace
 
 int main() {
@@ -172,4 +215,5 @@ int main() {
     test_floor_alone(*card);
     test_ball(*card);
     test_sun_and_rest(*card);
+    test_clear_things(*card);
 }

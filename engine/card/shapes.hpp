@@ -61,6 +61,7 @@ public:
     // Those that surround others, into a picture of the surroundings, whose own pipeline is bound. `shift`: from there to the eye.
     void draw_surrounding(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const;
     bool any_in_view() const;
+    bool any_clear() const { return !panes_.empty(); }  // that draw_clear() would draw
     std::span<const Caster> casters() const { return casters_; }  // of this picture
     std::uint64_t content() const;                                // one number for all that was placed
 

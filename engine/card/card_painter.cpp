@@ -86,8 +86,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         p.changes += p.numbers.shadow_maps + p.numbers.lamp_shadow_maps;  // of the land, that are drawn anew for this picture
         p.smoother->begin(camera, p.content_of(camera));
     }
-    p.draw_world(buffer, camera);
-    p.finish_picture(buffer, camera);
+    p.finish_picture(buffer, camera, p.draw_world(buffer, camera));
     const Timed submitting("submit");
     p.shadows->handing_in();
     SDL_GPUFence* const fence = work.hand_in_with_fence("the graphics card did not take the picture");
@@ -95,6 +94,9 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     p.eye->handed_in();
     if (p.smoother) {
         p.smoother->handed_in();
+        if (p.occlusion) {
+            p.occlusion->handed_in();
+        }
         p.models->handed_in();
         p.shapes->handed_in();
         std::swap(p.seen_before, p.seen_now);

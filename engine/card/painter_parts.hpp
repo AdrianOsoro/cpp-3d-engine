@@ -181,12 +181,14 @@ struct CardPainter::Parts {
     // draw_world.cpp
     struct Frames;
     struct WorldPass;
-    void draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera);
+    SDL_GPUTexture* draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera);  // returns its light
     FrameUniform frame_of(const Camera& camera) const;  // without what the picture before has to do with it
     Frames frames_of(const Camera& camera);
     void take_surroundings(SDL_GPUCommandBuffer* buffer, const Camera& camera);
-    std::array<SDL_GPUColorTargetInfo, 2> world_targets() const;
-    SDL_GPUDepthStencilTargetInfo world_depth() const;
+    // `onto`: nothing, and the picture begins; or the light it has so far, and it goes on.
+    std::array<SDL_GPUColorTargetInfo, 2> world_targets(SDL_GPUTexture* onto) const;
+    SDL_GPUDepthStencilTargetInfo world_depth(SDL_GPUTexture* onto) const;
+    void bind_world(SDL_GPURenderPass* pass) const;  // all that the land reads
     void bind_corners(SDL_GPURenderPass* pass) const;
     void bind_light(SDL_GPURenderPass* pass) const;
     bool can_mirror() const;     // there is a picture before this one, with its depths
@@ -199,6 +201,8 @@ struct CardPainter::Parts {
     void draw_things(WorldPass& to);
     void draw_sky(const WorldPass& to, const Frames& frames) const;
     void draw_glass(WorldPass& to, Frames& frames);
+    bool any_after_solid() const;
+    void draw_after_solid(WorldPass& to, Frames& frames, const Camera& camera);  // water, lines and glass
 
     // debug_lines.cpp
     void draw_outline(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Camera& camera);
@@ -207,7 +211,7 @@ struct CardPainter::Parts {
     void draw_debug(SDL_GPURenderPass* pass);          // and onto the picture
 
     // finish_picture.cpp
-    void finish_picture(SDL_GPUCommandBuffer* buffer, const Camera& camera);
+    void finish_picture(SDL_GPUCommandBuffer* buffer, const Camera& camera, SDL_GPUTexture* lit);
     void send_flat(SDL_GPUCommandBuffer* buffer);
     void draw_flat(SDL_GPUCommandBuffer* buffer, const SDL_GPUColorTargetInfo& target);
 
