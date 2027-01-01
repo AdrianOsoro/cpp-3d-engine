@@ -1,5 +1,17 @@
 // The light on a face. It only puts together what the other files work out; software_painter.cpp does the same sums, and card_test
 // compares the two.
+//
+// Where its pictures lie, the same for the land, models and shapes: 0 the sky, 1 and 2 shadows, 3 levels of the cells, 4 to 7 what mirrors. 8 and 9 are for
+// what lies on the surface itself. Then come these, and after all pictures the buffers, of which the lamps are the first two. kPicturesOfLit in
+// painter_parts.hpp is how many there are.
+#ifdef TAKES_SURROUNDINGS  // the picture of the surroundings is being taken, so nobody can look into it
+#define PROBES_AT 10
+#define LAMPS_AT 11
+#else
+#define SURROUNDINGS_AT 10
+#define PROBES_AT 11
+#define LAMPS_AT 12
+#endif
 #include "cubes.glsl"
 #include "sky.glsl"
 #include "clouds.glsl"
@@ -60,11 +72,9 @@ vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, f
     found = shared_by_four(found, look.x * look.x * smoothstep(0.15, 0.45, across));  // at the rim of a ball the four lie partly beside it
     const vec3 not_found = mirrored * (1.0 - found.a);
     vec3 seen = mirrored_here(from_eye, bounced, look.x);
-#ifdef PROBES_AT
     if (frame.probes_low.w != 0.0 && look.x > kStillClear) {  // what is rough mirrors nearly half of all that is round it, and that is what the probes know
         seen = mix(seen, light_around_on(from_eye, side, bounced), smoothstep(kStillClear, 0.75, look.x));
     }
-#endif
     const vec3 around = (light_around_on(from_eye, side, normal) * inside + seen * not_found) * arrives.x + frame.cells_glow.rgb * arrives.y * (inside + not_found);
     const vec3 of_around = around * with_light_thrown_back(corners, colour);
     vec3 all = frame.sun_light.rgb * sun + of_around + light_of_lamps(colour, look, normal, from_eye) + shines + found.rgb * mirrored;

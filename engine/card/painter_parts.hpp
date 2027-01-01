@@ -63,6 +63,7 @@ inline std::array<float, 4> four(Vec3 v, float w) { return {v.x, v.y, v.z, w}; }
 struct ShaderReads {
     std::uint32_t samplers = 0, buffers = 0, uniforms = 0;
 };
+constexpr std::uint32_t kPicturesOfLit = 12;  // whatever includes light.glsl, which says what they are, reads so many. SDL allows 16
 CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const ShaderReads& reads);
 enum class Cover : std::uint8_t {
     whole,  // hides what lies behind it

@@ -30,7 +30,7 @@ CardTexture make_cube(SDL_GPUDevice* device, int wide) {
 
 CardPipeline make_program(SDL_GPUDevice* device) {
     const CardShader corners = make_shader(device, "surroundings", kShapeVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 2});
-    const CardShader colours = make_shader(device, "surroundings", kAroundFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 11, .buffers = 2, .uniforms = 2});
+    const CardShader colours = make_shader(device, "surroundings", kAroundFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = kPicturesOfLit - 1, .buffers = 2, .uniforms = 2});
     SDL_GPUColorTargetDescription target{};
     target.format = kLightFormat;
     SDL_GPUGraphicsPipelineCreateInfo info{};

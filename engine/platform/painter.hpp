@@ -112,7 +112,7 @@ public:
     // what is one metre to a cell. The painter keeps what it needs of the news.
     virtual void light_cells(const LitCellsNews&) {}
     // The light that surfaces throw on each other, from now on: BouncedLight::under() works it out for the light of a day, so it is told anew when that
-    // changes. The painter keeps its own copy. Without it, or outside its box, all that is dull gets the light of the open sky. Only shapes take it yet.
+    // changes. The painter keeps its own copy. Without it, or outside its box, all that is dull gets the light of the open sky. All that is lit takes it; cells do not throw it.
     virtual void throw_light(const LightProbes&) {}
     // From now on the picture gets darker before what is bright and brighter in the dark, as when an eye gets used to it. Nothing: it stays as it is.
     virtual void adapt_eye(const std::optional<EyeRules>&) {}

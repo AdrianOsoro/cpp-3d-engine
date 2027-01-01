@@ -754,6 +754,10 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   it was taken elsewhere, each look is followed to the wall of the box and that place is looked up (Lagarde and Zanuttini, "Local image-based lighting with
   parallax-corrected cubemaps", 2012). `engine_card_surroundings_test` hangs a lamp on the wall behind the eye and compares its image with geometry: at most
   1 pixel off in twelve cases. A street of 20 houses costs 0.33 ms for each picture (Radeon 780M).
+- **Cells, boxes and shapes stand in the same light.** All that is solid, cut out or clear reads the light that surfaces throw on each other
+  (`Painter::throw_light`) and the picture of the surroundings, whatever it is made of: `shaders/light.glsl` says for all of them where these lie.
+  `engine_card_parity_test` draws one cube in all three ways under each light: at most 2 of 255 steps apart. A game that gives neither pays for two
+  questions in each pixel. But only shapes throw such light and are in the picture of the surroundings: a game with walls of cells adds shapes for them.
   It takes about 1.2 ms where water fills all of 1920 x 1080 points, and 0.3 ms for a few shiny balls. A second drawing of the whole
   world, seen from under the water, would be exact, but would cost as much again as the world does, for each height of water.
 - **A room without a window is dark.** `CellLight` (voxel/cell_light.hpp) lets the light of the sky, and of cells whose `Look::light` is not 0,
