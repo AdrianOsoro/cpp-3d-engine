@@ -71,9 +71,11 @@ vec4 colour_of_mapped() {
     return vec4(light, note_beside(light, from_eye));
 }
 
+#ifdef PANE
 // What light passes through, see colour_of_glass(), and what is only in part there. Of that nothing stays as bright as it was: where there is none of it, there
 // is also nothing that mirrors.
 vec4 colour_of_mapped_glass() {
+    both_surfaces = over.x > 0.0;  // what only fades is no pane
     const Point here = point_here();
     const float there = is(kFades) ? here.there : 1.0;
     if (is_lamp()) {
@@ -81,14 +83,14 @@ vec4 colour_of_mapped_glass() {
     }
     const vec3 side = side_to_eye();
     const bool varnish = over.y > 0.0 && over.x == 0.0;
-    vec3 mirrored, inside;
-    back_from_around(vec3(1.0), vec2(here.look.x, 0.0), max(dot(here.upright, -normalize(from_eye)), 1e-4), mirrored, inside);
-    const float a = max(1.0 - over.x * inside.x, 1.0 / 64.0);
+    const float hidden = hidden_by_pane(over.x, here.look, here.upright, from_eye);
     under_varnish = varnish;
     vec3 light = light_from(here.colour * (1.0 - over.x), here.look, here.upright, side, from_eye, here.corners, true, vec3(0.0)) + glow_here();
     if (varnish) {
-        arrived *= here.corners, mirrors_so = kAsGlass;
+        arrived *= here.corners, mirrors_so = kAsGlass, both_surfaces = false;
         light = varnished(light, upright_side(), side);
     }
-    return vec4(hazy(light / a, from_eye), a * there);
+    const vec4 seen = through_pane(light, hidden, from_eye);
+    return vec4(seen.rgb, seen.a * there);
 }
+#endif

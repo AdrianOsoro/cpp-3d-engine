@@ -44,6 +44,14 @@ float goes_in(float rough) {
 float by_varnish(vec2 at_once) { return 0.04 * (at_once.x - at_once.y) + at_once.y; }
 #endif
 
+#ifdef PANE
+// A pane has two surfaces. The second sends back a part of what the first let in, and that leaves through the first or goes round again: of R that one surface
+// mirrors, a pane mirrors R + (1 - R)^2 R / (1 - R^2) = 2 R / (1 + R), and (1 - R) / (1 + R) goes through. What lies on it as varnish has only one.
+bool both_surfaces = true;
+vec3 by_pane(vec3 once) { return both_surfaces ? 2.0 / (1.0 + once) : vec3(1.0); }  // so many times as much as one surface
+float into_pane(float once) { return both_surfaces ? 1.0 / (1.0 + once) : 1.0; }
+#endif
+
 // The part of the sun's light that goes on to the eye, for each colour. `sun_light` is what a white, dull face straight before the sun shows.
 vec3 back_from_sun(vec3 colour, vec2 look, vec3 normal, vec3 to_eye, vec3 to_sun) {
     const float along = dot(normal, to_sun), across = max(dot(normal, to_eye), 1e-4);
@@ -56,8 +64,12 @@ vec3 back_from_sun(vec3 colour, vec2 look, vec3 normal, vec3 to_eye, vec3 to_sun
     const float hidden = 0.5 / (along * sqrt(across * across * (1.0 - a * a) + a * a) + across * sqrt(along * along * (1.0 - a * a) + a * a));
     const vec2 to_eye_at_once = mirrored_at_once(even, across);
     const vec3 straight = mix(STRAIGHT_ON, colour, look.y), again = 1.0 + straight * (1.0 / to_eye_at_once.x - 1.0);
-    const vec3 mirrored = (straight + (ALONG_IT(look.y) - straight) * flatter(max(dot(half_way, to_sun), 0.0))) * again * (spread * spread * hidden);
-    const float passes = (1.0 - by_varnish(to_eye_at_once)) * (1.0 - by_varnish(mirrored_at_once(even, along))) / GOES_IN(even);
+    vec3 mirrored = (straight + (ALONG_IT(look.y) - straight) * flatter(max(dot(half_way, to_sun), 0.0))) * again * (spread * spread * hidden);
+    float passes = (1.0 - by_varnish(to_eye_at_once)) * (1.0 - by_varnish(mirrored_at_once(even, along))) / GOES_IN(even);
+#ifdef PANE
+    mirrored *= by_pane((straight * (to_eye_at_once.x - to_eye_at_once.y) + OF_FLAT(to_eye_at_once.y, look.y)) * again);
+    passes *= into_pane(by_varnish(to_eye_at_once));
+#endif
     return along * ((1.0 - look.y) * passes * colour + mirrored);
 }
 
@@ -67,6 +79,10 @@ void back_from_around(vec3 colour, vec2 look, float across, out vec3 mirrored, o
     const vec3 straight = mix(STRAIGHT_ON, colour, look.y);
     mirrored = (straight * (at_once.x - at_once.y) + OF_FLAT(at_once.y, look.y)) * (1.0 + straight * (1.0 / at_once.x - 1.0));
     inside = colour * ((1.0 - look.y) * (1.0 - by_varnish(at_once)));
+#ifdef PANE
+    mirrored *= by_pane(mirrored);
+    inside *= into_pane(by_varnish(at_once));
+#endif
 }
 
 // The sky's light on a face that looks anywhere: the light on the three sides nearest to it, by how far it turns to each. The squares

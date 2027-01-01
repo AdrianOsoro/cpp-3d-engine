@@ -230,15 +230,14 @@ void SoftwarePainter::paint_strip(int strip) {
     }
     std::ranges::stable_sort(clear, std::ranges::greater{}, &Face::distance);
     for (const Face* face : clear) {
-        const float a = material_of(face->look).opacity;
         each_row(*face, top, bottom, [&](int from, int to, int y) {
             for (int x = from; x < to; ++x) {
                 const std::size_t at = row_start(y) + static_cast<std::size_t>(x);
                 const float inverse = depth_at(*face, x, y);
                 if (inverse > points_[at].inverse_depth) {
-                    const Vec3 over = colour_of(*face, ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F) * (1 / inverse));
                     Vec3& under = colours_[at];
-                    under = under * (1 - a) + over * a;
+                    const Pane over = pane_of(*face, ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F) * (1 / inverse));
+                    under = under * (1 - over.hides) + over.colour * over.hides;
                 }
             }
         });
@@ -268,14 +267,29 @@ const Material& SoftwarePainter::material_of(std::uint32_t look) const {
 Vec3 SoftwarePainter::colour_of(const Face& face, Vec3 from_eye) const {
     const std::uint32_t side = face.look >> 16 & 7;
     if (side == kModelSide) {
-        return lit(material_of(face.look), unpack_direction(face.look >> 19), from_eye, false, 1);
+        return through_haze(day_, lit(material_of(face.look), unpack_direction(face.look >> 19), from_eye, false, 1), from_eye);
     }
     const auto way = static_cast<Side>(side);
     const float corners = face.layer == Layer::see_through || face.cells == nullptr ? 1 : open_to_sky(*face.cells, way, (from_eye - face.corner) * (1 / face.cell));
-    return lit(material_of(face.look), normal_of(way), from_eye, true, corners);
+    return through_haze(day_, lit(material_of(face.look), normal_of(way), from_eye, true, corners), from_eye);
 }
 
-// The sums of shaders/light.glsl.
+// As shaders/glass.glsl. A pane mirrors 2 / (1 + R) times what one surface mirrors, and 1 / (1 + R) times as much as there gets in; and black glass shows what is mirrored alone.
+SoftwarePainter::Pane SoftwarePainter::pane_of(const Face& face, Vec3 from_eye) const {
+    Material painted = material_of(face.look), black = painted;
+    if (painted.glows) {
+        return {colour_of(face, from_eye), painted.opacity};
+    }
+    const std::uint32_t side = face.look >> 16 & 7;
+    const Vec3 normal = side == kModelSide ? unpack_direction(face.look >> 19) : normal_of(static_cast<Side>(side));
+    painted.red *= painted.opacity, painted.green *= painted.opacity, painted.blue *= painted.opacity;
+    black.red = black.green = black.blue = 0;
+    black.metal = 0;
+    const float once = back_from_around(black, std::max(-dot(normal, unit(from_eye)), 1e-4F)).mirrored.x, hides = std::max(1 - (1 - painted.opacity) * (1 - once) / (1 + once), 1.0F / 64);
+    return {through_haze(day_, (lit(painted, normal, from_eye, false, 1) + lit(black, normal, from_eye, false, 1)) * (1 / ((1 + once) * hides)), from_eye), hides};
+}
+
+// The sums of shaders/light.glsl, without the air before it.
 Vec3 SoftwarePainter::lit(const Material& material, Vec3 normal, Vec3 from_eye, bool in_cells, float corners) const {
     Vec3 colour{material.red, material.green, material.blue};
     if (material.glows) {
@@ -293,7 +307,7 @@ Vec3 SoftwarePainter::lit(const Material& material, Vec3 normal, Vec3 from_eye, 
             colour = colour * (1 + (static_cast<float>(chance) / 255 - 0.5F) * 0.16F * (1 - distance / 200));
         }
     }
-    return through_haze(day_, colour, from_eye);
+    return colour;
 }
 
 }  // namespace engine

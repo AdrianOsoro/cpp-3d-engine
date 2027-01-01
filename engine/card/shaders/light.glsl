@@ -99,7 +99,7 @@ vec3 outward_of(uint side) {
     outward[side >> 1] = (side & 1u) == 0u ? 1.0 : -1.0;
     return outward;
 }
-vec3 lit(vec3 colour, vec2 look, vec3 normal, uint side, vec3 from_eye, float corners, bool apart) {
+vec3 lit_face(vec3 colour, vec2 look, vec3 normal, uint side, vec3 from_eye, float corners, bool apart) {  // without the air before it
     const vec3 outward = outward_of(side);
     vec3 light = light_from(colour, look, normal, outward, from_eye, corners, false, vec3(0.0));
     const float far = length(from_eye);
@@ -109,6 +109,7 @@ vec3 lit(vec3 colour, vec2 look, vec3 normal, uint side, vec3 from_eye, float co
         const float apart_by = 1.0 + (chance - 0.5) * 0.16 * (1.0 - far / 200.0);
         light *= apart_by, from_around *= apart_by;
     }
-    return hazy(light, from_eye);
+    return light;
 }
+vec3 lit(vec3 colour, vec2 look, vec3 normal, uint side, vec3 from_eye, float corners, bool apart) { return hazy(lit_face(colour, look, normal, side, from_eye, corners, apart), from_eye); }
 vec3 lit(vec3 colour, vec2 look, uint side, vec3 from_eye, float corners) { return lit(colour, look, outward_of(side), side, from_eye, corners, true); }
