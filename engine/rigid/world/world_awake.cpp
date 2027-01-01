@@ -64,6 +64,18 @@ void World::wake_stirred() {
     }
 }
 
+// What was still a little away when the step began is not woken by the search for contacts, but it may have been pushed since. It is awake from now on, or it would
+// keep that speed in its sleep and start with it when something else wakes it, long after.
+void World::wake_struck() {
+    for (const Contact& c : contacts_) {
+        for (const std::uint32_t slot : {c.a, c.b}) {
+            if (const Body& b = bodies_[slot]; b.asleep && (b.velocity != Vec3{} || b.spin != Vec3{})) {
+                wake_group(slot);
+            }
+        }
+    }
+}
+
 // Who sleeps on does not keep the force for a later step. Not before it is known who is hit: whoever that wakes needs it in this one.
 void World::forget_stirred() {
     for (const std::uint32_t slot : stirred_) {

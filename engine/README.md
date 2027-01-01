@@ -899,8 +899,9 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   damped spring. Joints that do not give at all were tried: a chain of thirty links, struck once, flew to pieces. The price: with twice a link's
   weight at its end such a chain gets 2 % longer when it swings, with twenty times 7 %. A rope joint beside it, from the first link to the weight, brings
   that below 0.1 %. Three welded boxes hang 1.5 cm lower at their end, six 22 cm: what should be stiff is better one body. A pendulum
-  swings as the formula says, to 0.0001 s, and after a minute as wide as at first (`engine_joint_test`). A joint breaks when more newtons pull at it than
-  `breaks`, or when it passes on more newton metres than `breaks_turning`; `World::pull()` and `World::turning()` say how much that was in the last step.
+  swings as the formula says, to 0.0001 s, and after a minute as wide as at first (`engine_joint_test`). A joint breaks when it has to pass on more newtons than
+  `breaks`, or more newton metres than `breaks_turning`; `World::pull()` and `World::turning()` say how much that was in the last step. A blow counts as if it
+  lasted a sixtieth of a second. Before, the eighth of a step in which it fell decided: the same blow was 30 N or 1811, and is now 414 in each of them.
 - **A person who falls is sixteen bones, and no joint of theirs bends further than ours.** `person()` (`rigid/people/doll.hpp`) makes the plan from the
   tables that engineers of movement use, for any height and weight, and `add()` puts it into the world. A shoulder, a hip or a neck is a ball joint
   with a cone in which the bone may lean and a limit to how far it twists about itself; elbows and knees are hinges that do not go back. Each joint
@@ -970,14 +971,29 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   middle of a body that it presses on never goes more than half of the way that is left to the wall. With up to 1000 N on 1 g, a step cut into 1 to 16
   parts, at boxes and at ground of triangles none gets through (`engine_rigid_forces_test`). What it does not promise: contacts are springs, and from about
   200 times its weight on such a cube sinks in visibly before it stops.
+- **Scenes that nobody would think of are played too.** `engine_rigid_scenes_test` throws together bodies from a grain to a house, joined, struck, woken and taken
+  away in the middle, and looks only at what holds of every scene: finite numbers, no energy from nowhere, nobody through the floor or deep in another, the same
+  end on 1 and 16 threads. It found that two boxes on a hinge or a slider drove themselves through empty space (252 times the energy of the beginning in ten seconds), that a
+  ball joint with limits did so when its bone leaned backwards (1055 times, `engine_joint_test`), that a sleeper struck from a hair away slept on with that
+  speed (`engine_rigid_test`), and that what bounced on several corners at once rose higher each time. All four are mended. Not mended: what spins by more
+  than about half a round within a step and strikes something may gain energy without end, one in twenty scenes with up to 300 m/s. To reckon anew in each
+  part how hard such a body is to push mends most of them, but then two of 432 fast pairs go through each other.
+- **A safe may stand on a cardboard box.** A contact is a spring that fits the lighter of its two bodies, and the load gets through a light one in steps as small
+  as that is. So a crate sank 12 to 15 cm into one that weighed a 200th of it, and crushed it flat from a thousandfold on. What lies between the ground and its load hardly
+  moves, so nobody can tell how hard it would be to move: it is made as sluggish as a twentieth of what rests on it, which weighs nothing. Now each gives by 8 mm under 20
+  times its weight and under 100,000 times, also if the load fell on it from a metre (`engine_rigid_test`), and it costs nothing. The price: what rolls on very light
+  rollers speeds up by as much as 5 % less (measured: 1.3). More rounds were tried first, only where something sank in: each time that a step was cut finer the springs
+  got stiffer under their load and threw it up. It does not help what is pressed on by `World::carry` or a joint's motor, or lies on something without gravity.
 - **A body may spin as fast as it likes, up to a limit that the world tells.** More than an eighth of a round at once cannot be turned rightly, so until now
   everything was slowed to 188 radians a second, in secret. What is faster is now turned in up to 16 goes, which is enough for 3016; `World::slowed()` counts whom
   the last step had to slow even so. Two faults came to light that the limit had hidden. A tumbling plank with 100 radians a second took energy from nowhere:
-  now it keeps it to 0.2 % in ten seconds, up to 2900. And fast balls whirled each other ever faster from 2 m away (`engine_rigid_forces_test`).
+  now it keeps it to 0.2 % in ten seconds, up to 2900. What has joints is slowed from 754 on, with eight parts a step: joints are solved once in a part, and what
+  turns farther meanwhile drove them (`engine_rigid_scenes_test`, scene 13). And fast balls whirled each other ever faster from 2 m away (`engine_rigid_forces_test`).
 - **A force wakes what sleeps, but not for ever.** `World::carry` on a sleeping body used to do nothing, and said so only in a comment. Now it wakes the body, and
   one that its friction holds falls asleep again after half a second. From then on the same force in every step, to 0.1 m/s2, lets it sleep: what changes less would
   not keep it awake either. Pools, cars and nets leave sleepers alone, so they push with `World::carry_awake`, which is not compared: else a crate afloat in a
-  breeze would miss its lift as soon as it slept, and wake for ever. Whoever stops adding a force under which a body fell asleep has to call `wake()` (`engine_rigid_forces_test`).
+  breeze would miss its lift as soon as it slept, and wake for ever. What they push a sleeper with is kept until the end of the step: if something else wakes it
+  meanwhile, it has its lift at once, where it used to fall for one step (`engine_pool_test`). Whoever stops adding a force under which a body fell asleep has to call `wake()` (`engine_rigid_forces_test`).
 - **An explosion pushes what it can see.** `explode` (`rigid/effects/explosion.hpp`) cuts each body near it into patches of up to 25 cm (a large box
   into at most 8 by 8 on a side), and pushes in each that faces the blast with nothing between. So a wall shelters, what is hit low tips over, and
   light things fly farther, without a rule for any of it. The push on a square metre falls as 1 / distance, as in open air. What it does not do:

@@ -113,6 +113,25 @@ void test_parked_in_wind() {
     CHECK(awake(0.2f, {4000, 0, 0}) == 12);
 }
 
+// While it sleeps its wheels are not reckoned, but they still hold it up: what strikes it does not find it falling.
+void test_struck_while_parked() {
+    Drive d;
+    d.go({.hand_brake = true}, 5);
+    CHECK(d.world.asleep(d.body));
+    Setup s;
+    s.solid = {.shape = Shape::ball, .half = {0.1f, 0, 0}}, s.where = {{-1.5, kHigh, 0}, {}}, s.density = 1000, s.velocity = {8, 0, 0}, s.friction = 0;
+    d.world.add(s);
+    float falls = 0;
+    int steps = 0;
+    for (int i = 0; i < 30 && steps < 3; ++i) {
+        d.go({.hand_brake = true}, kStep);
+        steps += d.world.asleep(d.body) ? 0 : 1;
+        falls = std::max(falls, std::abs(d.world.velocity(d.body).y));
+    }
+    std::println("a parked car that a ball strikes: {:.4f} m/s up or down in its first steps; without its wheels one step makes 0.1635", falls);
+    CHECK(steps == 3 && falls < 0.02f);
+}
+
 // A lower half with a cabin behind its middle, looking east: such a whole has axes of its own, askew in the car. It stands and drives like any other.
 void test_whole() {
     World world;
@@ -357,6 +376,7 @@ int main() {
     test_tyre();
     test_stands();
     test_parked_in_wind();
+    test_struck_while_parked();
     test_whole();
     test_starts_and_stops();
     test_turns();
