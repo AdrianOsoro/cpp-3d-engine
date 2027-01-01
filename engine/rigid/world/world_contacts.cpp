@@ -28,7 +28,7 @@ void World::remember(Contact& c, const Contact& was) {
     std::array<bool, 4> found{}, given{};
     const auto take = [&](std::size_t i, std::size_t m) {
         const Contact::Point& q = was.point[m];
-        c.point[i].push = q.push;
+        c.point[i].push = q.push, c.point[i].per_push = q.per_push;
         c.point[i].rub = q.rub - c.away * dot(q.rub, c.away);
         found[i] = given[m] = true;
     };

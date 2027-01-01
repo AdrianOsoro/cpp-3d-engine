@@ -938,6 +938,12 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   middle of a body that it presses on never goes more than half of the way that is left to the wall. With up to 1000 N on 1 g, a step cut into 1 to 16
   parts, at boxes and at ground of triangles none gets through (`engine_rigid_forces_test`). What it does not promise: contacts are springs, and from about
   200 times its weight on such a cube sinks in visibly before it stops.
+- **A safe may stand on a cardboard box.** A contact is a spring that fits the lighter of its two bodies, and the load gets through a light one in steps as small
+  as that is. So a crate sank 12 to 15 cm into one that weighed a 200th of it, and crushed it flat from a thousandfold on. What lies between the ground and its load hardly
+  moves, so nobody can tell how hard it would be to move: it is made as sluggish as a twentieth of what rests on it, which weighs nothing. Now each gives by 8 mm under 20
+  times its weight and under 100,000 times, also if the load fell on it from a metre (`engine_rigid_test`), and it costs nothing. The price: what rolls on very light
+  rollers speeds up by as much as 5 % less (measured: 1.3). More rounds were tried first, only where something sank in: each time that a step was cut finer the springs
+  got stiffer under their load and threw it up. It does not help what is pressed on by `World::carry` or a joint's motor, or lies on something without gravity.
 - **A body may spin as fast as it likes, up to a limit that the world tells.** More than an eighth of a round at once cannot be turned rightly, so until now
   everything was slowed to 188 radians a second, in secret. What is faster is now turned in up to 16 goes, which is enough for 3016; `World::slowed()` counts whom
   the last step had to slow even so. Two faults came to light that the limit had hidden. A tumbling plank with 100 radians a second took energy from nowhere:

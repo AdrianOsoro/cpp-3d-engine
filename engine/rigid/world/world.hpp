@@ -242,6 +242,7 @@ private:
         Local lies;                  // of a limb: how it lies in the whole
         std::vector<std::uint32_t> limbs;    // of a whole, which has no solid itself
         bool alive = false, asleep = false;
+        float bears = 0;             // kilos that rest on it in this step, see find_loads()
         bool pressed = false;        // carry() did something to it in this step
         bool slowed = false;         // it turned too fast in this step
     };
@@ -387,6 +388,7 @@ private:
     void turn_on(Body& b, float part);
     void keep_off(std::uint32_t slot, const Body& wall, float least);
     void stop_at_walls();
+    void find_loads();           // how many kilos rest on each, as far as it matters
     void take_up();              // what they carry in this step
     void put_down();
     void fall_asleep(float seconds);
@@ -425,6 +427,15 @@ private:
     std::vector<Batch> batches_;
     std::vector<std::array<BodyId, 2>> leaning_;  // for the next step
     std::vector<Hit> hits_, new_hits_;
+    struct Resting {
+        std::uint32_t above, below;  // below: UINT32_MAX for what never moves
+    };
+    struct Crowd {  // what the bodies of an island weigh
+        float all = 0, least = 0;
+    };
+    std::vector<Crowd> crowds_;
+    std::vector<Resting> resting_;
+    std::vector<float> next_bears_, shares_;       // by body
     std::vector<Alone> alone_;                     // of those of moving_ that carry something
     std::vector<Joint> joints_;
     std::vector<std::uint32_t> free_joints_, joint_order_;

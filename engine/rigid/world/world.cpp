@@ -17,6 +17,7 @@ constexpr float kSink = 0.0025f;       // metres that bodies may lie in each oth
 constexpr float kPushOut = 3.0f;       // metres a second, at most, with which bodies leave each other
 constexpr float kBounceFrom = 1.0f;    // slower than that nothing bounces, or it would never lie still
 constexpr int kMostGoes = 16;          // in which a fast body turns in one part of a step: with four parts, 3016 radians a second
+constexpr float kLighter = 1.0f / 8;   // by more than that the turning of a body does not change how hard it is to push at a point
 constexpr std::uint32_t kEnough = 64;  // bodies and contacts that are worth asking a thread for
 
 }  // namespace
@@ -147,7 +148,11 @@ void World::begin(Contact& c, float part) {
     const Vec3 side = unit(std::abs(c.away.x) < 0.6f ? cross(c.away, {1, 0, 0}) : cross(c.away, {0, 1, 0})), other = cross(c.away, side);
     for (int i = 0; i < c.count; ++i) {
         Contact::Point& p = c.point[static_cast<std::size_t>(i)];
+        const float was = p.per_push;
         p.per_push = 1 / gives(p, c.away);
+        if (p.per_push < was * kLighter) {  // what lay on one of them has gone, see find_loads(): with the push that held that up it would be shot away
+            p.push *= p.per_push / was, p.rub = p.rub * (p.per_push / was);
+        }
         p.per_rub = 1 / std::max(gives(p, side), gives(p, other));  // the heavier way for both: a little slower, never too much
         p.rest = p.gap - dot(p.on_b - p.on_a, c.away);
         p.coming = dot(b.velocity + cross(b.spin, p.on_b) - a.velocity - cross(a.spin, p.on_a), c.away);
@@ -459,6 +464,7 @@ void World::step(float seconds, Jobs* jobs) {
         }
     }
     find_islands();
+    find_loads();
     take_up();
     share_out(jobs, batches_.size(), 1, [&](std::size_t k) { solve_batch(batches_[k], seconds); });
     put_down();

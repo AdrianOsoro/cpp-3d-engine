@@ -1,10 +1,17 @@
 // What others do to bodies: pushes at once, forces that act through a whole step with what a body drags along meanwhile, and taking back what was done.
 #include <algorithm>
 #include <numeric>
+#include <utility>
 
 #include "engine/rigid/world/world_parts.hpp"
 
 namespace engine::rigid {
+
+namespace {
+constexpr float kBorne = 20;    // times what it weighs may lie on a body before it is made more sluggish: it sinks in by 8 mm then
+constexpr float kUnder = 0.3f;  // the sine of how steep a side may be for something to lie on it
+constexpr int kLayers = 64;     // that lie on each other, at most
+}  // namespace
 
 void World::push(BodyId id, Vec3 push, Vec3 from_middle) {
     wake(id);
@@ -68,6 +75,62 @@ void World::lean(BodyId one_of, BodyId two_of) {
     }
 }
 
+// The solver asks one contact after another, and each hears of the others only through the speeds of its two bodies. So what a light body has to carry gets
+// through it in steps as small as the light one is, and each contact is a spring that fits the lighter of its two: it gives by 0.28 mm for each times
+// its own weight that lies on it. Under one 200 times as heavy a crate sank in by 12 to 15 cm, under a heavier one until nothing was left to see.
+// What lies between the ground and its load hardly moves, so nobody can tell how hard it would be to move. So it is made as sluggish as a kBorne-th of
+// its load. All that rests on N bodies leans on each with an Nth, so what stands on many light rollers gets slower by 1 / kBorne at most.
+void World::find_loads() {
+    const float pull = length(rules_.gravity);
+    crowds_.assign(names_.size(), {});
+    for (const std::uint32_t i : moving_) {
+        Crowd& c = crowds_[rank_[island(i)]];
+        const float mass = 1 / bodies_[i].per_kilo;
+        c.least = c.all == 0 ? mass : std::min(c.least, mass);
+        c.all += mass;
+        bodies_[i].bears = 0;
+    }
+    const auto matters = [](const Crowd& c) { return c.all > (1 + kBorne) * c.least; };
+    if (pull == 0 || std::ranges::none_of(crowds_, matters)) {
+        return;
+    }
+    const Vec3 up = rules_.gravity * (-1 / pull);
+    resting_.clear();
+    shares_.resize(bodies_.size()), next_bears_.resize(bodies_.size());
+    for (const std::uint32_t i : moving_) {
+        shares_[i] = next_bears_[i] = 0;
+    }
+    for (const std::uint32_t k : order_) {
+        const Contact& c = contacts_[k];
+        const float rises = dot(c.away, up);
+        const std::uint32_t above = rises > 0 ? c.b : c.a, below = rises > 0 ? c.a : c.b;
+        if (std::abs(rises) > kUnder && bodies_[above].per_kilo > 0 && matters(crowds_[rank_[island(above)]])) {
+            resting_.push_back({above, bodies_[below].per_kilo > 0 ? below : UINT32_MAX});
+            shares_[above] += 1;
+        }
+    }
+    // Each passes on what it weighs and what it bears, from one to the next, until nothing changes. Where each of a ring lies on the next that has no end.
+    bool changes = true;
+    for (int round = 0; round < kLayers && changes; ++round) {
+        for (const Resting& r : resting_) {
+            if (r.below != UINT32_MAX) {
+                next_bears_[r.below] += (1 / bodies_[r.above].per_kilo + bodies_[r.above].bears) / shares_[r.above];
+            }
+        }
+        changes = false;
+        for (const Resting& r : resting_) {
+            if (r.below != UINT32_MAX && next_bears_[r.below] != 0) {
+                Body& b = bodies_[r.below];
+                changes = changes || next_bears_[r.below] != b.bears;
+                b.bears = std::exchange(next_bears_[r.below], 0.0f);
+            }
+        }
+    }
+    for (const std::uint32_t i : moving_) {  // what falls together with its load does not carry it
+        bodies_[i].bears = shares_[i] > 0 ? std::min(bodies_[i].bears, crowds_[rank_[island(i)]].all) : 0;
+    }
+}
+
 // What is dragged along makes the body heavier against every push, also that of a contact. But it does not weigh more, so that much of gravity is
 // taken back; and whoever lies on the bottom of a lake presses on it with their own weight less the lift, and not with more.
 void World::take_up() {
@@ -76,15 +139,16 @@ void World::take_up() {
         Body& b = bodies_[i];
         b.pressed = carries(b);
         b.bore = b.asked, b.asked = {};
-        if (!b.pressed) {
+        const float along = b.along + std::max(0.0f, b.bears / kBorne - 1 / b.per_kilo - b.along);
+        if (!b.pressed && along == 0) {
             continue;
         }
         alone_.push_back({i, b.per_kilo, b.heavy});
-        const float more = 1 + b.along * b.per_kilo;
+        const float more = 1 + along * b.per_kilo;
         b.per_kilo /= more;
         b.heavy = b.heavy * more;
         set_loose(b);
-        b.lift = (b.force - rules_.gravity * b.along) * b.per_kilo;
+        b.lift = (b.force - rules_.gravity * along) * b.per_kilo;
         b.twist = b.loose * b.turning;
     }
 }
