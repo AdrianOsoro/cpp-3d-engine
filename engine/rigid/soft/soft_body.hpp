@@ -18,6 +18,7 @@
 #include <span>
 #include <vector>
 
+#include "engine/rigid/soft/eights.hpp"
 #include "engine/rigid/world/world.hpp"
 
 namespace engine::rigid {
@@ -77,15 +78,22 @@ public:
     float volume() const;  // of all pieces
 
 private:
-    struct Tie {
-        std::uint32_t one, two;
-        float length, gives;
-        bool pulls;
+    // Each of these is eight that share no point (eights.hpp).
+    struct Ties {
+        std::array<Which, 2> points;
+        Eight length, from, gives;  // from: so long it has to be before it does anything
     };
-    struct Piece {
-        std::array<std::uint32_t, 4> corner;
-        Mat3 back;  // from its edges as they are to how it is bent
-        float volume;
+    struct Bends {
+        std::array<Which, 3> points;  // one, middle, two
+        Eight gives;
+    };
+    struct Pieces {
+        std::array<Which, 4> points;
+        Eight33 back;  // from its edges as they are to how it is bent
+        Eight shape_gives, volume_gives;
+    };
+    struct Faces {  // of the skin
+        std::array<Which, 3> points;
     };
     struct Holder {
         std::uint32_t point;
@@ -112,26 +120,29 @@ private:
     Vec3 middle_of(const Contact& contact, const std::vector<Vec3>& of) const;
     void part(const World& world, Vec3 wind, float seconds, bool forwards);
     void blow(Vec3 wind, float seconds);
-    void lay_brakes();
+    void lay_ties();
+    void lay_pieces();
     void hold_together(float seconds, bool forwards, bool braking);  // braking: not where they are, but how fast
-    void solve(const Tie& tie, float seconds, bool braking);
-    void solve(const Piece& piece, float seconds);
+    void solve(const Ties& ties, float seconds, bool braking);
+    void solve(const Pieces& pieces, float seconds);
     void solve(const World& world, const Contact& contact, float seconds);
     void solve(const World& world, const Holder& holder, float seconds);
-    void solve(const SoftPlan::Bend& bend, float seconds, bool braking);
+    void solve(const Bends& bends, float seconds, bool braking);
     std::uint32_t near_of(const World& world, BodyId body);
     void push_near(const World& world, Near& near, Vec3 arm, Vec3 push, float seconds);
     template <std::size_t kPoints>
-    void settle(const std::array<std::uint32_t, kPoints>& points, const std::array<Vec3, kPoints>& ways, float wrong, float gives, float seconds, bool braking);
+    void settle(const std::array<Which, kPoints>& points, const std::array<Eight3, kPoints>& ways, const Eight& wrong, const Eight& gives, const Eight::Truths& which, float seconds, bool braking);
     void fall_asleep(const World& world, float seconds);
 
     SoftPlan plan_;
     Place origin_;
     std::vector<Vec3> at_, was_, speed_, began_, rests_;  // was_: before this part; began_: before this step; rests_: since it is still
     std::vector<float> per_kilo_;                 // 0: held by no body
-    std::vector<Tie> ties_;
-    std::vector<Piece> pieces_;
-    std::vector<Tie> brakes_;  // along the edges of the pieces: they only brake
+    std::vector<Ties> ties_;
+    std::vector<Bends> bends_;
+    std::vector<Pieces> pieces_;
+    std::vector<Ties> brakes_;  // along the edges of the pieces: they only brake
+    std::vector<Faces> faces_;
     std::vector<Holder> holders_;
     std::vector<Near> near_;
     std::vector<Contact> contacts_;

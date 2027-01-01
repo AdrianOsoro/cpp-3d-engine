@@ -2,11 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <map>
-#include <stdexcept>
 #include <utility>
 
 #include "engine/rigid/shapes/ground.hpp"
+#include "engine/rigid/soft/must.hpp"
 #include "engine/rigid/world/world_parts.hpp"
 
 namespace engine::rigid {
@@ -20,17 +19,11 @@ constexpr float kTrembles = 0.005f, kStillFor = 0.5f;  // metres, seconds: a poi
 constexpr float kFarthest = 1;        // metres from the origin: then that moves along. A part moves a point by a hundredth of a millimetre, and the speed comes
                                       // out of that: farther out the numbers are too coarse for it
 constexpr unsigned kBrakesEvery = 3;  // parts. Odd, or it would always come after the same direction, and what trembles there and back would add up
-constexpr float kPlate = 1.2f;        // how much a flat thing holds up the wind, as a part of the wind's own pressure
 
 }  // namespace
 
 SoftBody::SoftBody(SoftPlan plan, const Transform& where) : plan_(std::move(plan)), origin_(where.at) {
     const std::size_t count = plan_.points.size();
-    const auto must = [](bool fine, const char* why) {
-        if (!fine) {
-            throw std::invalid_argument(why);
-        }
-    };
     must(count > 0 && plan_.weighs.size() == count && plan_.parts > 0 && plan_.thick > 0, "a soft body needs points, a weight for each, a thickness and parts");
     must(std::ranges::all_of(plan_.weighs, [](float w) { return w > 0 && std::isfinite(w); }), "each point of a soft body has to weigh something");
     must(plan_.skin.size() % 3 == 0 && std::ranges::all_of(plan_.skin, [&](std::uint32_t p) { return p < count; }), "the skin of a soft body has a wrong point");
@@ -41,41 +34,12 @@ SoftBody::SoftBody(SoftPlan plan, const Transform& where) : plan_(std::move(plan
     }
     was_ = began_ = rests_ = at_;
     speed_.resize(count);
-    for (const SoftPlan::Tie& t : plan_.ties) {
-        must(t.one < count && t.two < count && t.one != t.two && t.gives >= 0, "a tie of a soft body has a wrong end");
-        ties_.push_back({t.one, t.two, length(plan_.points[t.two] - plan_.points[t.one]), t.gives, t.pulls});
-    }
-    must(std::ranges::all_of(plan_.bends, [&](const SoftPlan::Bend& b) { return b.one < count && b.middle < count && b.two < count && b.gives > 0; }), "a bend of a soft body has a wrong point");
-    for (const std::array<std::uint32_t, 4>& corner : plan_.pieces) {
-        must(std::ranges::all_of(corner, [&](std::uint32_t p) { return p < count; }), "a piece of a soft body has a wrong corner");
-        const auto& p = plan_.points;
-        const Mat3 edges{{p[corner[1]] - p[corner[0]], p[corner[2]] - p[corner[0]], p[corner[3]] - p[corner[0]]}};
-        const float six = determinant(edges);
-        must(six > 0, "a piece of a soft body is flat or inside out");
-        pieces_.push_back({corner, inverse(edges), six / 6});
-    }
     // From Young's modulus and Poisson's ratio. The first number of the usual pair counts the second once more, because what keeps the shape also wants
     // to shrink it, and the volume has to hold against that (Smith et al., "Stable Neo-Hookean Flesh Simulation", 2018).
     shear_ = plan_.stiff / (2 * (1 + plan_.squeezes));
     bulk_ = plan_.stiff * plan_.squeezes / ((1 + plan_.squeezes) * (1 - 2 * plan_.squeezes)) + shear_;
-    lay_brakes();
-}
-
-// The shape and the volume of a piece are two numbers, and both hardly change while it is squashed flat and grows wide. Its six edges notice whatever it
-// does, and so they brake. As stiff as springs along them would be that together make the same material: of all directions a fifth lies along any one.
-void SoftBody::lay_brakes() {
-    std::map<std::pair<std::uint32_t, std::uint32_t>, float> edges;
-    for (const Piece& piece : pieces_) {
-        for (std::size_t i = 0; i < 4; ++i) {
-            for (std::size_t k = i + 1; k < 4; ++k) {
-                edges[std::minmax(piece.corner[i], piece.corner[k])] += plan_.stiff * piece.volume * 5 / 6;
-            }
-        }
-    }
-    for (const auto& [ends, stiff] : edges) {
-        const float far = length(plan_.points[ends.second] - plan_.points[ends.first]);
-        brakes_.push_back({ends.first, ends.second, far, far * far / stiff, false});
-    }
+    lay_ties();
+    lay_pieces();
 }
 
 void SoftBody::hold(std::uint32_t point) {
@@ -113,9 +77,9 @@ void SoftBody::push_all(Vec3 speed) {
 
 float SoftBody::volume() const {
     float all = 0;
-    for (const Piece& p : pieces_) {
-        const Vec3 a = at_[p.corner[0]];
-        all += determinant({{at_[p.corner[1]] - a, at_[p.corner[2]] - a, at_[p.corner[3]] - a}}) / 6;
+    for (const std::array<std::uint32_t, 4>& corner : plan_.pieces) {
+        const Vec3 a = at_[corner[0]];
+        all += determinant(Mat3{{at_[corner[1]] - a, at_[corner[2]] - a, at_[corner[3]] - a}}) / 6;
     }
     return all;
 }
@@ -289,106 +253,6 @@ void SoftBody::part(const World& world, Vec3 wind, float seconds, bool forwards)
     for (std::size_t i = 0; i < at_.size(); ++i) {
         speed_[i] = (at_[i] - was_[i]) * (1 / seconds);
     }
-}
-
-// There and back by turns, or what comes first would always give way most.
-void SoftBody::hold_together(float seconds, bool forwards, bool braking) {
-    const auto each = [&](const auto& all, const auto& action) {
-        for (std::size_t i = 0; i < all.size(); ++i) {
-            action(all[forwards ? i : all.size() - 1 - i]);
-        }
-    };
-    if (braking) {
-        each(brakes_, [&](const Tie& t) { solve(t, seconds, true); });
-    } else {
-        each(pieces_, [&](const Piece& p) { solve(p, seconds); });
-    }
-    each(plan_.bends, [&](const SoftPlan::Bend& b) { solve(b, seconds, braking); });
-    each(ties_, [&](const Tie& t) { solve(t, seconds, braking); });
-}
-
-// Each triangle holds up the wind with the part of it that meets it squarely. Reckoned so that it can stop the air, but never throws it back.
-void SoftBody::blow(Vec3 wind, float seconds) {
-    if (plan_.air <= 0) {
-        return;
-    }
-    for (std::size_t i = 0; i < plan_.skin.size(); i += 3) {
-        const std::array<std::uint32_t, 3> p{plan_.skin[i], plan_.skin[i + 1], plan_.skin[i + 2]};
-        const Vec3 across = cross(at_[p[1]] - at_[p[0]], at_[p[2]] - at_[p[0]]);
-        const float twice = length(across);
-        if (twice <= 0) {
-            continue;
-        }
-        const Vec3 out = across * (1 / twice);
-        const float meets = dot(wind - (speed_[p[0]] + speed_[p[1]] + speed_[p[2]]) * (1.0f / 3), out);
-        const float push = 0.5f * plan_.air * kPlate * std::abs(meets) * twice / 2 * seconds, light = (per_kilo_[p[0]] + per_kilo_[p[1]] + per_kilo_[p[2]]) / 9;
-        for (const std::uint32_t k : p) {
-            speed_[k] = speed_[k] + out * (meets * push / (1 + push * light) / 3 * per_kilo_[k]);
-        }
-    }
-}
-
-// Moves the points along `ways`, by which `wrong` grows, until it is as small as what `gives` leaves of it (XPBD). Braking: the same for their speeds. It
-// is done apart from the rest, because what is braked and pulled at once looks softer than it is.
-template <std::size_t kPoints>
-[[gnu::always_inline]] inline void SoftBody::settle(const std::array<std::uint32_t, kPoints>& points, const std::array<Vec3, kPoints>& ways, float wrong, float gives, float seconds, bool braking) {
-    float light = 0;
-    for (std::size_t i = 0; i < kPoints; ++i) {
-        light += per_kilo_[points[i]] * dot(ways[i], ways[i]);
-    }
-    if (light <= 0) {
-        return;
-    }
-    std::vector<Vec3>& what = braking ? speed_ : at_;
-    float by = 0;
-    if (braking) {
-        for (std::size_t i = 0; i < kPoints; ++i) {
-            by -= dot(ways[i], speed_[points[i]]);
-        }
-        by /= light + gives / (plan_.brakes * seconds);
-    } else {
-        by = -wrong / (light + gives / (seconds * seconds));
-    }
-    for (std::size_t i = 0; i < kPoints; ++i) {
-        what[points[i]] = what[points[i]] + ways[i] * (by * per_kilo_[points[i]]);
-    }
-}
-
-void SoftBody::solve(const Tie& tie, float seconds, bool braking) {
-    const Vec3 way = at_[tie.two] - at_[tie.one];
-    const float now = length(way);
-    if (now > 1e-9f && (!tie.pulls || now > tie.length)) {
-        const Vec3 along = way * (1 / now);
-        settle(std::array{tie.one, tie.two}, std::array{along * -1, along}, now - tie.length, tie.gives, seconds, braking);
-    }
-}
-
-void SoftBody::solve(const SoftPlan::Bend& bend, float seconds, bool braking) {
-    const Vec3 off = at_[bend.one] - at_[bend.middle] * 2 + at_[bend.two];
-    const float now = length(off);
-    if (now > 1e-9f) {
-        const Vec3 way = off * (1 / now);
-        settle(std::array{bend.one, bend.middle, bend.two}, std::array{way, way * -2, way}, now, bend.gives, seconds, braking);
-    }
-}
-
-void SoftBody::solve(const Piece& piece, float seconds) {
-    const auto bent = [&] {
-        const Vec3 a = at_[piece.corner[0]];
-        return piece.back * Mat3{{at_[piece.corner[1]] - a, at_[piece.corner[2]] - a, at_[piece.corner[3]] - a}};  // where the axes have gone
-    };
-    const auto pull = [&](const Mat3& by_axis, float wrong, float gives) {
-        const Mat3 ways = flipped(piece.back) * by_axis;
-        settle(piece.corner, std::array{(ways.row[0] + ways.row[1] + ways.row[2]) * -1, ways.row[0], ways.row[1], ways.row[2]}, wrong, gives, seconds, false);
-    };
-    // First its shape, then its volume.
-    const Mat3 f = bent();
-    const float size = std::sqrt(dot(f.row[0], f.row[0]) + dot(f.row[1], f.row[1]) + dot(f.row[2], f.row[2]));
-    if (size > 1e-9f) {
-        pull({{f.row[0] * (1 / size), f.row[1] * (1 / size), f.row[2] * (1 / size)}}, size, 1 / (shear_ * piece.volume));
-    }
-    const Mat3 g = bent();
-    pull({{cross(g.row[1], g.row[2]), cross(g.row[2], g.row[0]), cross(g.row[0], g.row[1])}}, determinant(g) - 1 - shear_ / bulk_, 1 / (bulk_ * piece.volume));
 }
 
 // It moves at once: if only its speed changed, the next part would put the same error right once more, and that builds up.
