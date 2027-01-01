@@ -54,6 +54,8 @@ public:
     int sky(Int3 cell) const { return level(cell) >> kSky; }
     int glow(Int3 cell) const { return level(cell) & kLevel; }
 
+    // Whether nothing in this section of the box is solid or glows, and the whole light of the sky reaches every cell.
+    bool has_whole_sky(Int3 section) const;
     // For painters: see LitTexels in view/lit_cells.hpp.
     void write(Int3 section, std::array<std::uint8_t, 4 * kSectionCells>& texels) const;
 

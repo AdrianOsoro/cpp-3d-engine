@@ -413,6 +413,15 @@ void CellLight::spread() {
     fresh_.clear();
 }
 
+bool CellLight::has_whole_sky(Int3 s) const {
+    const std::size_t first = section_at(s) * kSectionCells;
+    unsigned others = 0;
+    for (std::size_t i = first; i < first + kSectionCells; ++i) {
+        others |= static_cast<unsigned>(levels_[i] ^ kMost << kSky) | static_cast<unsigned>((ways_[i] & kClosed) == kClosed ? 1 : 0);
+    }
+    return others == 0;
+}
+
 void CellLight::write(Int3 s, std::array<std::uint8_t, 4 * kSectionCells>& texels) const {
     const std::size_t first = index(s * kSectionEdge);
     std::uint8_t* next = texels.data();
