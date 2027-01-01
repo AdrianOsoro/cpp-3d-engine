@@ -139,7 +139,7 @@ target_link_libraries(street_life_test PRIVATE life real)
 target_compile_definitions(street_life_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 add_failing_test(street_life_test COMMAND street_life_test
   SAYS "failed: since\\(start\\) < 900"
-  REASON "by the river the walker is too far from the two regions in the north for them ever to be read, and the test waits for all four")
+  REASON "the test waits for four regions, and who stands by the river at -8,220 never asks for the two that end at z 0, for regions are read within 200 blocks; the branch street-life-fix has a test that waits only for those it needs")
 add_executable(moving_life_test tests/moving_life_test.cpp)
 target_link_libraries(moving_life_test PRIVATE life real)
 target_compile_definitions(moving_life_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
