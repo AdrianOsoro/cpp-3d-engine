@@ -8,6 +8,21 @@ layout(location = 10) in vec4 on_more;    // and of shade, and glow
 layout(location = 11) flat in vec4 more;  // how much the normals lean, how strong the shade is, how much of it is there, 1 if a picture says where it glows
 layout(location = 12) in vec4 tint;       // the colour of the corners
 
+// Where the picture of normals says that the surface looks. Returns how steep those bumps are that are too small to be seen: they spread the light as roughness
+// does. A picture's x points to the right and its y up; z is worked out from them. See with_smaller_ones() in view/number_image.cpp.
+float lean_as_told(inout vec3 upright) {
+    const vec3 found = texture(reliefs, vec3(on_others.xy, 0.0)).xyz;
+    const vec2 flat_part = found.xy * 2.0 - 1.0;
+    vec3 right = along.xyz - upright * dot(upright, along.xyz);
+    if (dot(right, right) < 1e-12) {  // see with_relief()
+        right = cross(upright, abs(upright.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0));
+    }
+    right = normalize(right);
+    const vec3 down = cross(upright, right) * along.w;
+    upright = normalize((right * flat_part.x - down * flat_part.y) * more.x + upright * sqrt(max(1.0 - dot(flat_part, flat_part), 1e-6)));
+    return found.z * more.x;
+}
+
 struct Point {  // of the surface
     vec3 colour, upright;
     vec2 look;  // rough, metal
@@ -17,7 +32,8 @@ Point point_here() {
     here.upright = upright_side();
     here.colour = surface.rgb * texture(pictures, vec3(on_image, 0.0)).rgb;
     const vec4 found = texture(rough_metals, vec3(on_others.zw, 0.0));
-    here.look = vec2(bent(surface.w * found.g, bend(here.upright)), own.w * found.b);
+    const float bends = bend(here.upright), lost = lean_as_told(here.upright);
+    here.look = vec2(bent(surface.w * found.g, bends + lost * lost), own.w * found.b);
     return here;
 }
 vec3 side_to_eye() {  // where the flat triangle itself looks

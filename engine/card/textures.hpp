@@ -48,8 +48,8 @@ public:
     // For the next draw. TextureHandle{} and one that was given back are plain white, and as a relief level.
     void bind(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle textures) const;
     void bind_relief(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle reliefs) const;
-    // All five: colour and normals at 8 and 9, where others have their colour and relief, and the rest from `others_at` on. One that is not there is white, and
-    // the material says what that means.
+    // All five: colour and normals at 8 and 9, where others have their colour and relief, and the rest from `others_at` on. One that is not there is white or
+    // level, and the material says what that means.
     void bind(SDL_GPURenderPass* pass, const MapPictures& worn, std::uint32_t others_at) const;
     static constexpr std::uint8_t edges(PictureEdge across, PictureEdge down) { return static_cast<std::uint8_t>(static_cast<unsigned>(across) * kEdges + static_cast<unsigned>(down)); }
     std::uint32_t layers(TextureHandle textures) const;  // how many it has; 1 for the plain white

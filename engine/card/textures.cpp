@@ -146,7 +146,7 @@ void Textures::bind(SDL_GPURenderPass* pass, const MapPictures& worn, std::uint3
     std::array<SDL_GPUTextureSamplerBinding, 5> read{};
     for (std::size_t i = 0; i < read.size(); ++i) {
         const Kept* const kept = kept_.find(worn.pictures[i]);
-        read[i] = {(kept != nullptr ? kept : &white_)->texture.get(), samplers_[worn.edges[i]].get()};
+        read[i] = {(kept != nullptr ? kept : i == 1 ? &level_ : &white_)->texture.get(), samplers_[worn.edges[i]].get()};
     }
     SDL_BindGPUFragmentSamplers(pass, 8, read.data(), 2);
     SDL_BindGPUFragmentSamplers(pass, others_at, read.data() + 2, 3);

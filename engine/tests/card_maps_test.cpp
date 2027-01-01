@@ -185,6 +185,89 @@ void test_black(Card& card) {
     CHECK(furthest(lamp, same) == 0 && furthest(dark, unlit) <= kSame && furthest(dark, lamp) > 5);
 }
 
+// WHICH WAY IT LOOKS. A sheet whose picture leans its normal against one whose corners say that normal themselves.
+Shape leaning(Vec3 normal, Vec3 right, float turns) {
+    Shape out = sheet();
+    for (ShapeCorner& corner : out.corners) {
+        corner.normal = normal, corner.along = {right.x, right.y, right.z, turns};
+    }
+    return out;
+}
+NumberImage as_normals(Points points) {
+    NumberImage out = of<NumberImage>(points);
+    out.kind = NumberImage::Kind::normals;
+    return out;
+}
+std::uint8_t byte_of(float part) { return static_cast<std::uint8_t>(std::lround((part * 0.5F + 0.5F) * 255)); }
+float part_of(std::uint8_t byte) { return static_cast<float>(byte) / 255 * 2 - 1; }
+
+void test_normals(Card& card) {
+    Game game(card);
+    Maps maps;
+    maps.rough = 0.4F, maps.metal = 0;
+    const Vec3 out{0, 0, 1};
+    const Picture flat = game.picture(sheet(), with(maps));
+    int most = 0, least = 255;
+    for (const Vec3 right : {Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{-0.6F, 0.8F, 0}}) {
+        for (const float turns : {1.0F, -1.0F}) {
+            for (const auto& [x, y] : {std::pair{0.4F, 0.0F}, {0.0F, 0.4F}, {-0.3F, 0.3F}, {0.3F, -0.85F}}) {  // the last leans further than 45 degrees
+                for (const float scale : {1.0F, 0.5F, 2.0F, -1.0F}) {
+                    const Bytes point{byte_of(x), byte_of(y), byte_of(std::sqrt(1 - x * x - y * y)), 255};
+                    const Vec3 told = unit({part_of(point[0]), part_of(point[1]), part_of(point[2])});
+                    // y is up on the picture, and a corner says where down is.
+                    const Vec3 normal = unit(right * (told.x * scale) - cross(out, right) * (turns * told.y * scale) + out * told.z);
+                    const Picture wanted = game.picture(leaning(normal, right, turns), with(maps));
+                    Maps worn = maps;
+                    worn.normal_scale = scale, worn.normals.picture = game.renderer.keep(as_normals(everywhere(point)));
+                    most = std::max(most, furthest(wanted, game.picture(leaning(out, right, turns), with(worn))));
+                    least = std::min(least, furthest(wanted, flat));
+                    game.renderer.forget(worn.normals.picture);
+                }
+            }
+        }
+    }
+    std::println("a picture that leans is off by {} at most from a sheet that leans; from a flat one these differ by {} at least", most, least);
+    CHECK(most <= 2 && least > 3);  // the card keeps x and y as bytes of its own, and a steep normal makes more of what they lose
+    // Varnish stays smooth above it, as above a relief that says the same slopes.
+    const Surface varnished{.red = 0.8F, .green = 0.7F, .blue = 0.6F, .rough = 0.4F, .varnish = 1, .varnish_rough = 0.1F};
+    const TextureId relief = game.renderer.keep(Relief{1, 1, {byte_of_slope(0.5F), byte_of_slope(-0.3F), 0, 255}});
+    const Vec3 same = unit({-0.5F, -0.3F, 1});
+    maps.normals.picture = game.renderer.keep(as_normals(everywhere({byte_of(same.x), byte_of(same.y), byte_of(same.z), 255})));
+    const Picture smooth = game.picture(sheet(), {.surface = varnished, .colour = {}, .relief = relief});
+    const int under = furthest(smooth, game.picture(sheet(), with(maps, varnished)));
+    std::println("under varnish: off by {}", under);
+    CHECK(under <= 2);
+    maps.normals.picture = game.renderer.keep(as_normals(everywhere({128, 128, 255, 255})));
+    CHECK(furthest(flat, game.picture(sheet(), with(maps))) <= kSame);
+    maps.normals.picture = game.renderer.keep(as_normals(everywhere({230, 60, 200, 255}))), maps.normal_scale = 0;
+    CHECK(furthest(flat, game.picture(sheet(), with(maps))) == 0);
+}
+
+// Points that lean to the right and to the left by turns, many of them in each pixel: they look as a level surface that is as much rougher.
+void test_from_afar(Card& card) {
+    Game game(card);
+    for (const float scale : {1.0F, 0.5F}) {
+        constexpr float kLeans = 0.28F;
+        constexpr int kEdge = 256;
+        Points ridges{kEdge, kEdge, {}};
+        for (int i = 0; i < kEdge * kEdge; ++i) {
+            ridges.all.push_back({byte_of(i % 2 == 0 ? kLeans : -kLeans), 128, byte_of(std::sqrt(1 - kLeans * kLeans)), 255});
+        }
+        Maps maps;
+        maps.rough = 0.3F, maps.metal = 1, maps.normal_scale = scale;
+        const Shape fine = laid(sheet(), [](float u, float v) { return std::array{16 * u, 16 * v}; });
+        const Picture smooth = game.picture(fine, with(maps));
+        const float slope = scale * kLeans / std::sqrt(1 - kLeans * kLeans);
+        Maps rougher = maps;
+        rougher.rough = std::pow(std::pow(maps.rough, 4.0F) + slope * slope, 0.25F);
+        const Picture wanted = game.picture(fine, with(rougher));
+        maps.normals.picture = game.renderer.keep(as_normals(ridges));
+        const int off = furthest(wanted, game.picture(fine, with(maps)));
+        std::println("fine ridges on a surface of roughness {} look like {:.2f}: off by {} at most, and from the smooth one by {}", maps.rough, rougher.rough, off, furthest(wanted, smooth));
+        CHECK(off <= 2 && furthest(wanted, smooth) > 30);
+    }
+}
+
 // WHERE EACH PICTURE LIES: the same for all of them.
 struct Slot {
     std::string_view name;
@@ -195,7 +278,9 @@ struct Slot {
 std::vector<Slot> slots() {
     const auto colours = [](CardRenderer& renderer, const Points& points) { return renderer.keep(of<Image>(points)); };
     const auto shares = [](CardRenderer& renderer, const Points& points) { return renderer.keep(of<NumberImage>(points)); };
-    return {{"colour", &Maps::colour, colours, {2, 2, {{{220, 60, 60, 255}, {60, 220, 60, 255}, {60, 60, 220, 255}, {250, 240, 60, 255}}}}},
+    const auto normals = [](CardRenderer& renderer, const Points& points) { return renderer.keep(as_normals(points)); };
+    return {{"normals", &Maps::normals, normals, {2, 2, {{{220, 128, 216, 0}, {50, 128, 228, 0}, {128, 215, 220, 0}, {128, 40, 221, 0}}}}},
+            {"colour", &Maps::colour, colours, {2, 2, {{{220, 60, 60, 255}, {60, 220, 60, 255}, {60, 60, 220, 255}, {250, 240, 60, 255}}}}},
             {"rough_metal", &Maps::rough_metal, shares, {2, 2, {{{0, 40, 0, 0}, {0, 255, 0, 0}, {0, 90, 255, 0}, {0, 200, 128, 0}}}}},
             {"glow", &Maps::glow, colours, {2, 2, {{{220, 60, 60, 255}, {60, 220, 60, 255}, {60, 60, 220, 255}, {250, 240, 60, 255}}}}}};
 }
@@ -278,7 +363,7 @@ void test_edges(Card& card) {
         CHECK(most <= 2 && least > 5);
     }
     // One picture, used twice with different rules in one material and by two materials in one picture of the view.
-    const Slot slot = slots()[0];
+    const Slot slot = slots()[1];
     const TextureId both = slot.keep(game.renderer, slot.points);
     Maps one = base(), other = base();
     one.colour.picture = one.glow.picture = other.colour.picture = both;
@@ -326,7 +411,7 @@ void test_side_by_side(Card& card) {
 void test_other_ways(Card& card) {
     Game game(card);
     Maps maps = base();
-    maps.colour = {.picture = slots()[0].keep(game.renderer, slots()[0].points), .set = 1};
+    maps.colour = {.picture = slots()[1].keep(game.renderer, slots()[1].points), .set = 1};
     Shape shape = laid(sheet(), [](float, float) { return std::array{0.25F, 0.25F}; });
     for (const ShapeCorner& corner : sheet().corners) {
         shape.extra.push_back({.texture = corner.texture});
@@ -338,10 +423,10 @@ void test_other_ways(Card& card) {
     CHECK(furthest(game.picture(bends, with(maps), {.at = {}, .bones = bones}), wanted) <= kSame);
     Game smooth(card);
     smooth.renderer.smooth_over_time(true);  // after the first material with pictures, and before one
-    maps.colour.picture = slots()[0].keep(smooth.renderer, slots()[0].points);
+    maps.colour.picture = slots()[1].keep(smooth.renderer, slots()[1].points);
     const Picture still = smooth.picture(shape, with(maps)), moving = smooth.picture(shape, with(maps), {.at = {}, .id = InstanceId{7}});
     game.renderer.smooth_over_time(true);
-    maps.colour.picture = slots()[0].keep(game.renderer, slots()[0].points);
+    maps.colour.picture = slots()[1].keep(game.renderer, slots()[1].points);
     const Picture later = game.picture(shape, with(maps), {.at = {}, .id = InstanceId{7}});
     for (const float right : {0.25F, 0.75F}) {
         CHECK(apart(still, wanted, right, 0.25F) <= kSame && apart(moving, wanted, right, 0.25F) <= kSame && apart(later, wanted, right, 0.75F) <= kSame);
@@ -399,6 +484,8 @@ int main() {
     test_factors(*card);
     test_meanings(*card);
     test_black(*card);
+    test_normals(*card);
+    test_from_afar(*card);
     test_places(*card);
     test_edges(*card);
     test_side_by_side(*card);
