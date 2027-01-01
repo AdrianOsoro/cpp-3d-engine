@@ -1,0 +1,6 @@
+if(NOT TARGET engine_card_core)
+  return()
+endif()
+include(${CMAKE_CURRENT_LIST_DIR}/view_model/viewer.cmake)
+add_executable(engine_view_model ${CMAKE_CURRENT_LIST_DIR}/view_model.cpp)
+target_link_libraries(engine_view_model PRIVATE engine_viewer engine_scene engine_render engine_card_core engine_gltf)

@@ -24,6 +24,7 @@
 #   engine/app                       base, sound, voxel, platform, view, draw and itself; run.hpp and run.cpp, which open everything, also card
 #   engine/tools/lab                 nothing of the city: the engine's parts and itself
 #   engine/tools/convert             base, animation, view and itself, and cgltf and stb_image, which nobody else may know
+#   engine/tools/view_model          base, animation, things, render, scene, the headers of view/ without cells, card_renderer.hpp, and the reader of glTF. Nothing with cells
 #   engine/adapter, tests, tools     everything
 #   src, tests, plugin               nothing of engine/
 cmake_minimum_required(VERSION 3.28)  # run as a script it has no policies of its own, and older ones do not know IN_LIST
@@ -164,6 +165,21 @@ file(READ ${ROOT}/engine/tools/convert/convert.cmake convert_lists)
 if(NOT convert_lists MATCHES "\n  target_link_libraries\\(engine_gltf PUBLIC engine_core engine_render\\)\n")
   message(FATAL_ERROR "engine_gltf links something else than engine_core and engine_render: who shows a model needs no cells")
 endif()
+# The viewer shows models and scenes to people who have no cells. Its main file also keeps the driver loaded, as the lab's does.
+check("^engine/((base|animation|things|render|scene)/|(${free_of_cells})\\.hpp$|card/card_renderer\\.hpp$|tools/(view_model/|convert/gltf\\.hpp$))" ${ROOT}/engine/tools/view_model)
+find_strangers(${ROOT}/engine/tools/view_model.cpp "^engine/(base/|card/(card_renderer|view_window)\\.hpp$|tools/view_model/|tests/card_leaks\\.hpp$)" found)
+list(APPEND failed ${found})
+foreach(said "view_model.cmake|target_link_libraries(engine_view_model PRIVATE engine_viewer engine_scene engine_render engine_card_core engine_gltf)"
+             "view_model/viewer.cmake|target_link_libraries(engine_viewer PUBLIC engine_scene engine_render engine_gltf)")
+  string(REPLACE "|" ";" said "${said}")
+  list(GET said 0 file)
+  list(GET said 1 wanted)
+  file(STRINGS ${ROOT}/engine/tools/${file} links REGEX "link_|engine_tool")
+  string(STRIP "${links}" links)
+  if(NOT links STREQUAL wanted)
+    message(FATAL_ERROR "engine/tools/${file} links something else than layers.cmake knows: ${links}")
+  endif()
+endforeach()
 check("^([^e]|e[^n]|en[^g])" ${ROOT}/src ${ROOT}/tests)
 
 # Only the panel knows ImGui, and only tools have a panel: never what a finished game is made of.

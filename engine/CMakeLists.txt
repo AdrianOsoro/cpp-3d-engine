@@ -218,6 +218,18 @@ if(TARGET engine_lab)
   set_tests_properties(engine_lab_scenes engine_lab_approves engine_lab_model PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endif()
 
+# The viewer, as one runs it, and that it holds nothing of engine/voxel.
+if(TARGET engine_view_model)
+  add_test(NAME engine_view_model COMMAND ${CMAKE_COMMAND} -DVIEW=$<TARGET_FILE:engine_view_model> -DCONVERT=$<TARGET_FILE:engine_convert> -DCARD=$<TARGET_FILE:engine_card_test>
+    -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/view_model -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/view_model.cmake)
+  set_tests_properties(engine_view_model PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+  add_executable(engine_view_model_cells tools/view_model.cpp tests/view_model_cells.cpp)
+  target_link_libraries(engine_view_model_cells PRIVATE engine_viewer engine_card_core engine)
+  add_dependencies(engine_tests engine_view_model engine_view_model_cells)
+  include(tests/no_cells_check.cmake)
+  engine_no_cells_test(engine_view_model_no_cells engine_view_model engine_view_model_cells "engine::CardRenderer::draw,engine::Scene::fill,engine::Snapshot::add,convert::read_gltf,viewer::Viewed::fill")
+endif()
+
 # A game in a repository of its own, which gets the engine in each of the two ways. It lies in the system's folder for such things,
 # outside of this repository. Both build the engine anew, which takes a minute or two.
 string(SHA1 here ${ENGINE_ROOT})  # so that two copies of this repository do not get in each other's way
