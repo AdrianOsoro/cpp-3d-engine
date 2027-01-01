@@ -10,6 +10,7 @@ namespace {
 
 constexpr double kBrake = 4;           // blocks/s^2, comfortable
 constexpr double kSpeedUp = 2.2;
+constexpr double kStands = 1e-6;       // blocks/s; less is a rest of the sums, and others ask whether it is 0
 constexpr double kGap = 1.6;           // between bumpers when standing
 constexpr double kHeadway = 0.7;       // seconds behind the one in front
 constexpr double kObstacleRoom = 1.4;
@@ -609,7 +610,9 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
         wanted = std::min(wanted, std::max(0.0, v.speed - kBrake * seconds));  // gently, wherever that is
     }
     v.speed = std::min({wanted, v.speed + kSpeedUp * seconds, room / seconds});
-    v.speed = std::max(0.0, v.speed);
+    if (v.speed < kStands) {
+        v.speed = 0;
+    }
     v.patience = v.speed < 0.1 && v.stood <= 0 ? v.patience + seconds : 0;
     v.front += v.speed * seconds;
 

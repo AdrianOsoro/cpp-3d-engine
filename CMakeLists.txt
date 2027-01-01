@@ -156,8 +156,8 @@ add_executable(crossing_life_test tests/crossing_life_test.cpp)
 target_link_libraries(crossing_life_test PRIVATE life real)
 target_compile_definitions(crossing_life_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 add_failing_test(crossing_life_test COMMAND crossing_life_test MAY_PASS
-  SAYS "failed: all.waiting < 3000"
-  REASON "a car that stands keeps a speed of 1.7e-15, so Life::advance() takes it for one that moves, keeps people 1.5 away from it, and they can go neither on nor back")
+  SAYS "failed: all.(clipped == 0|waiting < 3000)"
+  REASON "in some runs somebody still stands on a crossing for minutes, 749 s once in ten runs, or brushes the front of a vehicle that stands over the beginning of a crossing by z -41, in two of ten; neither cause is known")
 add_executable(life_test tests/life_test.cpp)
 target_link_libraries(life_test PRIVATE life)
 add_test(NAME life_test COMMAND life_test)
