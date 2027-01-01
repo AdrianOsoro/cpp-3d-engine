@@ -35,10 +35,10 @@ public:
     void forget(MaterialId material) override;
     TextureId keep(const Image& colours) override;
     TextureId keep(const Relief& relief) override;
-    TextureId keep(const NumberImage& numbers);  // for SurfaceMaps: its directions, roughness and the like
+    TextureId keep(const NumberImage& numbers) override;  // for SurfaceMaps: its directions, roughness and the like
     void change(TextureId texture, const Image& to) override;
     void change(TextureId texture, const Relief& to) override;
-    void change(TextureId texture, const NumberImage& to);
+    void change(TextureId texture, const NumberImage& to) override;
     void forget(TextureId texture) override;
     void use_waters(std::span<const Water>) override {}  // no water is drawn yet, and a picture with some says so
     void use_patterns(const Patterns&) override {}       // nothing here wears them, see Renderer
