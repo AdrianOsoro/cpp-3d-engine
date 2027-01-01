@@ -72,5 +72,160 @@
     }
    }
   }
+ },
+ "mains": {
+  "quiet": {
+   "commit": "8ae629b67d57",
+   "date": "2027-01-02",
+   "scenes": {
+    "city, up the street": {
+     "median": 7.596,
+     "p99": 8.431,
+     "pictures": 1025,
+     "chip_mhz": 1821.0,
+     "processor_mhz": 1267.3,
+     "others": 0.016,
+     "others_draw": 0.002,
+     "apart_p99": 15.67,
+     "runs": 5,
+     "medians": [
+      7.52,
+      7.59,
+      7.6,
+      7.65,
+      7.64
+     ]
+    },
+    "city, up the street, four samples": {
+     "median": 6.322,
+     "p99": 7.114,
+     "pictures": 1255,
+     "chip_mhz": 1929.5,
+     "processor_mhz": 1267.099,
+     "others": 0.015,
+     "others_draw": 0.002,
+     "apart_p99": 12.94,
+     "runs": 5,
+     "medians": [
+      6.33,
+      6.32,
+      6.33,
+      6.31,
+      6.3
+     ]
+    },
+    "city, before much glass": {
+     "median": 8.288,
+     "p99": 8.821,
+     "pictures": 947,
+     "chip_mhz": 1821.5,
+     "processor_mhz": 1248.378,
+     "others": 0.01,
+     "others_draw": 0.001,
+     "apart_p99": 16.67,
+     "runs": 5,
+     "medians": [
+      8.24,
+      8.32,
+      8.29,
+      8.21,
+      8.29
+     ]
+    },
+    "street after rain": {
+     "median": 10.952,
+     "p99": 12.944,
+     "pictures": 326,
+     "chip_mhz": 1996.0,
+     "processor_mhz": 1312.352,
+     "others": 0.004,
+     "others_draw": 0.0,
+     "runs": 5,
+     "medians": [
+      10.95,
+      10.95,
+      10.93,
+      10.98,
+      10.91
+     ]
+    }
+   }
+  },
+  "play": {
+   "commit": "8ae629b67d57",
+   "date": "2027-01-02",
+   "scenes": {
+    "game as it starts today": {
+     "median": 7.89,
+     "p99": 8.925,
+     "pictures": 1496,
+     "chip_mhz": 1961.0,
+     "processor_mhz": 1248.654,
+     "others": 0.004,
+     "others_draw": 0.0,
+     "apart_p99": 16.48,
+     "runs": 5,
+     "medians": [
+      7.88,
+      8.01,
+      7.88,
+      7.92,
+      7.89
+     ]
+    },
+    "game, smoothed over time": {
+     "median": 9.212,
+     "p99": 10.234,
+     "pictures": 1276,
+     "chip_mhz": 1883.0,
+     "processor_mhz": 1245.294,
+     "others": 0.003,
+     "others_draw": 0.0,
+     "apart_p99": 19.14,
+     "runs": 5,
+     "medians": [
+      9.18,
+      9.19,
+      9.25,
+      9.27,
+      9.21
+     ]
+    },
+    "lab, street after rain": {
+     "median": 10.995,
+     "p99": 12.527,
+     "pictures": 326,
+     "chip_mhz": 1976.0,
+     "processor_mhz": 1336.578,
+     "others": 0.005,
+     "others_draw": 0.0,
+     "runs": 5,
+     "medians": [
+      10.93,
+      10.99,
+      10.95,
+      11.0,
+      11.01
+     ]
+    },
+    "lab, falling people": {
+     "median": 5.48,
+     "p99": 7.649,
+     "pictures": 321,
+     "chip_mhz": 1876.0,
+     "processor_mhz": 1710.292,
+     "others": 0.0,
+     "others_draw": 0.0,
+     "runs": 5,
+     "medians": [
+      6.23,
+      5.33,
+      5.52,
+      5.32,
+      5.48
+     ]
+    }
+   }
+  }
  }
 }
