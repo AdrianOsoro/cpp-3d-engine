@@ -12,6 +12,49 @@ A short guide for going through the code. You do not need to read all of it, nor
   `view/world_loader_parts.hpp` says what each file does. In `card/`, `painter_parts.hpp` does the same for the painter and for
   `card_renderer.hpp`, and `view_state.hpp` beside it holds what belongs to a single view of the world.
 
+## Our words, and the usual ones
+
+The code says things in plain words. Whoever knows other engines will look for these:
+
+| Here | Usually called | What it is |
+|---|---|---|
+| card | GPU | The graphics card. The folder `card/` is the rendering backend |
+| painter | renderer, immediate interface | Draws what it is given for one picture: `platform/painter.hpp` is the interface, `card/card_painter.hpp` the one on the card |
+| snapshot | render scene, extracted frame data | All that one moment shows, copied out of the game (`render/snapshot.hpp`); `CardRenderer` draws it |
+| view | view, render view | One look at the world, with a camera, a size and pictures of its own (`render/view.hpp`, `card/view_state.hpp`) |
+| picture | frame, render target, texture | What the player sees, or any image on the card |
+| thing | entity | A number with data of any kinds in tables, as in every ECS (`things/things.hpp`). The kinds of data are the components |
+| prefab, system, event | the same | `things/prefab.hpp`, `things/systems.hpp`, `things/events.hpp` |
+| cell | voxel, block | One cube of a world made of cubes |
+| section | chunk | 32 x 32 x 32 cells, packed and drawn as one (`voxel/section.hpp`) |
+| region | region, streaming tile | 512 x 512 m of sections in one file |
+| level | level of detail, LOD | The same land with cells of 1, 2, 4, 8 or 16 m (`view/levels.hpp`) |
+| shape | triangle mesh | `view/shape.hpp`. A `Mesh` (`voxel/mesh.hpp`) is that of a section |
+| model | box model | Boxes with joints (`view/model.hpp`), not a file from Blender: that becomes a shape |
+| relief | normal map, height map | Which way a surface seems to lean at each point (`view/relief.hpp`) |
+| pattern | detail texture | A fine picture that makes the colour of a material lighter and darker |
+| covering | tiling material | A picture of a surface that repeats (`view/coverings.hpp`) |
+| puffs | particles, soft billboards | Smoke, fire and sparks (`view/puff.hpp`, `card/puffs.hpp`) |
+| probes | irradiance probes, probe grid | Points that know the light from all sides, for light that surfaces throw on each other (`view/bounced_light.hpp`) |
+| surroundings | reflection probe, cube map | What smooth things mirror (`card/surroundings.hpp`) |
+| mirrors | screen-space reflections, SSR | What wet ground and glass mirror of the picture itself |
+| occlusion, soft shade | ambient occlusion, GTAO | Darker where things stand close together (`card/occlusion.hpp`) |
+| casters, `stays` | shadow casters, static casters | What throws shadows, and what stands still, so that its shadow is kept |
+| eye | auto exposure | Gets used to bright and dark (`view/eye.hpp`) |
+| glow | bloom | Light round what is very bright (`card/glow.hpp`) |
+| film | tone mapping | From light to screen colours, here AgX (`view/tone.hpp`) |
+| smoothing over time | TAA | Calm edges with the help of earlier pictures (`card/time_smoother.hpp`) |
+| share | render scale | How many of the pixels each way the scene is drawn with, before it is enlarged |
+| hand in | submit | Giving the card its list of work |
+| step | fixed tick, simulation step | 1/60 s of the world (`base/fixed_steps.hpp`) |
+| job, errand | task, background task | The frame waits for a job (`base/jobs.hpp`), nobody for an errand (`base/errands.hpp`) |
+| doll | ragdoll | A person who falls (`rigid/people/doll.hpp`) |
+| zone | trigger volume | A place that notices who comes and goes (`rigid/effects/zones.hpp`) |
+| knocks | contact events | What struck what and how hard, for sounds (`rigid/effects/knocks.hpp`) |
+| deed | transaction | Changes to the cells that are all done or not at all (`change/changes.hpp`) |
+| hands | block interaction | What a player does to the cell they look at (`hands/hands.hpp`) |
+| lab | sandbox, test bed | Small scenes that each show and check one thing (`tools/lab/`) |
+
 ## Where to start
 
 1. `tests/foreign/main.cpp`: a whole small game. This is what the engine looks like from outside.
