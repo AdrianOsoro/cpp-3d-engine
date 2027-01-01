@@ -2,7 +2,7 @@
 foreach(program core_alone_test core_alone_cells)
   add_executable(engine_${program} tests/core_alone_test.cpp)
   target_link_libraries(engine_${program} PRIVATE engine_rigid engine_core)
-  set_target_properties(engine_${program} PROPERTIES LINK_LIBRARY_OVERRIDE "WHOLE_ARCHIVE,engine_rigid,engine_core")
+  set_target_properties(engine_${program} PROPERTIES LINK_LIBRARY_OVERRIDE "WHOLE_ARCHIVE,engine_rigid,engine_core" ENABLE_EXPORTS ON)  # exported, or the preset "ship" leaves out what nobody calls
   add_dependencies(engine_tests engine_${program})
 endforeach()
 target_compile_definitions(engine_core_alone_cells PRIVATE WITH_CELLS)
