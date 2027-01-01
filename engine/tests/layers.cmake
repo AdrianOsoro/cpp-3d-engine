@@ -6,7 +6,7 @@
 #   engine/sound                     base and itself: what is to be heard, for any kind of game. The loudspeakers are in card, with all of SDL
 #   engine/minds                     base and itself: what creatures think with, for any kind of game
 #   engine/measure                   only itself: any program can be measured with it
-#   engine/voxel                     base and itself
+#   engine/voxel                     base and itself, and view/material.hpp, which says what a surface is made of, for cells and for all else
 #   engine/physics                   base, voxel and itself: it needs no picture and no window
 #   engine/ways                      base, voxel, physics and itself
 #   engine/change                    base, voxel and itself
@@ -14,6 +14,7 @@
 #   engine/things                    base and itself: a store for things of any kind of game
 #   engine/creatures                 base, voxel, physics, things and itself
 #   engine/view, platform, draw      other parts of engine/, but never the adapter
+#                                    Who draws without cells gets no header of engine/voxel, not even by way of another: `with_cells` below names those that may
 #   engine/menu                      base, voxel, platform, view, draw and itself: it decides nothing about blocks
 #   engine/card                      the parts above and SDL, which nobody else may know
 #   engine/panel                     card, platform and itself, SDL, and ImGui, which nobody else may know; only tools may have a panel
@@ -22,6 +23,7 @@
 #   engine/tools/convert             base, animation, view and itself, and cgltf and stb_image, which nobody else may know
 #   engine/adapter, tests, tools     everything
 #   src, tests, plugin               nothing of engine/
+cmake_minimum_required(VERSION 3.28)  # run as a script it has no policies of its own, and older ones do not know IN_LIST
 function(find_strangers files allowed result)
   set(found "")
   foreach(file ${files})
@@ -71,7 +73,7 @@ endif()
 check("^engine/(base|animation)/" ${ROOT}/engine/animation)
 check("^engine/(base|sound)/" ${ROOT}/engine/sound)
 check("^engine/(base|minds)/" ${ROOT}/engine/minds)
-check("^engine/(base|voxel)/" ${ROOT}/engine/voxel)
+check("^engine/((base|voxel)/|view/material\\.hpp$)" ${ROOT}/engine/voxel)
 check("^engine/(base|voxel|physics)/" ${ROOT}/engine/physics)
 check("^engine/(base|voxel|physics|ways)/" ${ROOT}/engine/ways)
 check("^engine/(base|voxel|change)/" ${ROOT}/engine/change)
@@ -101,13 +103,49 @@ foreach(file ${app_files})
   find_strangers("${file}" "${allowed}" found)
   list(APPEND failed ${found})
 endforeach()
+# Every header of ours that comes along with `header`, directly or by way of others.
+function(all_included header result)
+  set(waiting ${header})
+  set(seen "")
+  while(waiting)
+    list(POP_FRONT waiting one)
+    file(STRINGS ${ROOT}/${one} lines REGEX "^[ \t]*#[ \t]*include[ \t]*\"engine/")
+    foreach(line ${lines})
+      string(REGEX REPLACE "^[^\"]*\"([^\"]*)\".*$" "\\1" path "${line}")
+      if(NOT path IN_LIST seen)
+        list(APPEND seen ${path})
+        list(APPEND waiting ${path})
+      endif()
+    endforeach()
+  endwhile()
+  set(${result} "${seen}" PARENT_SCOPE)
+endfunction()
+set(with_cells platform/screen view/figures view/known_land view/land_borders view/land_changes view/land_light view/level_cells view/levels view/lit_cells view/loaded_land
+  view/surface view/world_loader view/world_loader_parts)
+file(GLOB drawing RELATIVE ${ROOT}/engine ${ROOT}/engine/view/*.hpp ${ROOT}/engine/platform/*.hpp)
+list(TRANSFORM drawing REPLACE "\\.hpp$" "")
+list(REMOVE_ITEM drawing ${with_cells})
+if(NOT "platform/painter" IN_LIST drawing OR NOT "view/model" IN_LIST drawing)
+  message(FATAL_ERROR "no painter.hpp or model.hpp: the check would prove nothing")
+endif()
+foreach(header ${drawing})
+  all_included(engine/${header}.hpp along)
+  list(FILTER along INCLUDE REGEX "^engine/voxel/")
+  if(along)
+    list(APPEND failed "engine/${header}.hpp brings along ${along} and is not in with_cells")
+  endif()
+endforeach()
+all_included(engine/platform/screen.hpp along)  # this one may, and the check has to see it also two steps away
+if(NOT "engine/voxel/mesh.hpp" IN_LIST along OR NOT "engine/voxel/section.hpp" IN_LIST along)
+  message(FATAL_ERROR "the check does not notice which headers come along")
+endif()
 # The lab shows the engine alone. Its main file also keeps the driver loaded, as the tests do.
 check("^engine/(base|animation|sound|minds|voxel|physics|rigid|change|hands|things|creatures|view|platform|draw|app|tools/lab)/" ${ROOT}/engine/tools/lab)
 find_strangers(${ROOT}/engine/tools/lab.cpp "^engine/(app/run|panel/panel|tools/lab/lab|tests/card_leaks)\\.hpp$" found)
 list(APPEND failed ${found})
 file(STRINGS ${ROOT}/engine/tools/lab.cmake lab_links REGEX "link_|engine_tool")
 file(STRINGS ${ROOT}/engine/tools/lab/scenes.cmake scenes_link REGEX "link_|engine_tool")
-if(NOT lab_links STREQUAL "target_link_libraries(engine_lab PRIVATE engine_lab_scenes engine_app engine_panel)" OR NOT scenes_link STREQUAL "target_link_libraries(engine_lab_scenes PUBLIC engine_rigid)")
+if(NOT lab_links STREQUAL "target_link_libraries(engine_lab PRIVATE engine_lab_scenes engine_app engine_panel)" OR NOT scenes_link STREQUAL "target_link_libraries(engine_lab_scenes PUBLIC engine engine_rigid)")
   message(FATAL_ERROR "the lab links more than engine_app, engine_rigid and engine_panel")
 endif()
 check("^engine/(base|animation|view|tools/convert)/" ${ROOT}/engine/tools/convert)
@@ -154,10 +192,28 @@ if(NOT noticed MATCHES "core/grid.hpp" OR noticed MATCHES "ints.hpp")
   message(FATAL_ERROR "the check does not notice a wrong include")
 endif()
 
-# The libraries say the same: engine links nothing of the generator. (stdc++exp is GCC's own, for std::stacktrace.)
+# The libraries say the same: none links anything of the generator, and engine_core and engine_rigid nothing of engine. What keeps the same steps
+# the same on every computer has to reach whoever links any of them, so it is PUBLIC on engine_core. (stdc++exp is GCC's own, for std::stacktrace.)
 file(READ ${ROOT}/engine/CMakeLists.txt engine_lists)
-if(NOT engine_lists MATCHES "target_link_libraries\\(engine PUBLIC Threads::Threads stdc\\+\\+exp\\)")
-  message(FATAL_ERROR "the library engine links more than threads and the standard library")
+foreach(said
+    "file(GLOB core_sources CONFIGURE_DEPENDS base/*.cpp animation/*.cpp sound/*.cpp minds/*.cpp things/*.cpp)"  # not measure: its new and delete are for those who ask
+    "add_library(engine_core \${core_sources})"
+    "target_include_directories(engine_core PUBLIC \${ENGINE_ROOT})"
+    "target_compile_features(engine_core PUBLIC cxx_std_23)"
+    "target_compile_options(engine_core PUBLIC -ffp-contract=off)"
+    "target_compile_definitions(engine_core PUBLIC ENGINE_PROFILER=$<BOOL:\${ENGINE_PROFILER}>)"
+    "target_link_libraries(engine_core PUBLIC Threads::Threads stdc++exp)"
+    "target_link_libraries(engine PUBLIC engine_core)"
+    "target_link_libraries(engine_rigid PUBLIC engine_core)")
+  string(FIND "${engine_lists}" "\n${said}" place)
+  if(place EQUAL -1)
+    message(FATAL_ERROR "engine/CMakeLists.txt no longer says: ${said}")
+  endif()
+endforeach()
+string(REGEX MATCHALL "\n *target_link_libraries\\((engine|engine_core|engine_rigid) " links "${engine_lists}")
+list(LENGTH links links)
+if(NOT links EQUAL 3)
+  message(FATAL_ERROR "engine, engine_core or engine_rigid links more than layers.cmake knows")
 endif()
 
 list(REMOVE_ITEM failed "")
