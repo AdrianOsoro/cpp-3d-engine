@@ -1,0 +1,1 @@
+engine_test(still_painter_test LINK engine_still_cells)
