@@ -52,8 +52,8 @@ Each world is saved by itself every few seconds, and when you leave it or quit. 
 never written to. So all worlds begin as the same city.
 
 A gamepad works too: left stick to walk, right stick to look, A to jump, B to crouch, Y to fly, Start for the menu, right trigger to take, left trigger to put down, shoulders to choose, the left stick pressed to run.
-If it is slow on a very fine screen, press F4, or start with `scripts/fly.sh --sharp auto` or `--sharp 0.67`; `--smooth 1`
-leaves edges rough and is quicker too. `--view 1000` sees less far, and `--from X,Y,Z,TO_X,Y,Z` starts elsewhere,
+If it is slow on a very fine screen, press F4, or start with `scripts/fly.sh --sharp auto` or `--sharp 0.67`; `--smooth 4`
+draws without soft shade and mirrors, which is quicker too, and `--smooth 1` also leaves edges rough. `--view 1000` sees less far, and `--from X,Y,Z,TO_X,Y,Z` starts elsewhere,
 and `--through-walls` flies without a body that walls could stop. Where the regions end there is a wall, and a line says so.
 
 ## The parts
@@ -1064,7 +1064,7 @@ with the 67 % it chose.
   small teeth of 8 mm, because things do not lie on the texels as blocks do.
 - Water and models of cells mirror only what the picture shows: not what lies outside it, behind something, or behind the eye. There they show the
   sky, or an even ground. Things with a shape also mirror the shapes that a game says surround them, in one box at a time; lamps and whatever moves are
-  not in that. How thick things are is a guess, 0.7 m, and 0.2 m at their rims. Without `--smooth time` what the picture shows is not mirrored at all.
+  not in that. How thick things are is a guess, 0.7 m, and 0.2 m at their rims. With `--smooth SAMPLES` what the picture shows is not mirrored at all.
 - Waves are only slopes, painted on flat water: the shore has the steps of the cells, there is no foam, and what lies in the water is not
   bent. From a bank the far waves look like long streaks. An eye under water sees no water.
 - When a player digs a new lake, far away it stands as high as its coarse cells, until its region is loaded again.
