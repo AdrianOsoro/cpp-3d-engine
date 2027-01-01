@@ -54,16 +54,17 @@ bool under_varnish = false;  // then the varnish mirrors what the picture shows,
 
 vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, float corners, bool of_model, vec3 shines) {
     const vec3 to_eye = -normalize(from_eye);
+    const float across = max(dot(normal, to_eye), 1e-4);
+    const vec4 at_once = mirrored_at_once(look.x, across);
     vec3 sun = vec3(0.0);
     if (dot(frame.to_sun.xyz, normal) > 0.0) {  // a face turned away from the sun has none of its light to lose
         sunlit = sun_arrives(from_eye, side, normal, of_model);
         if (sunlit > 0.0) {  // in a shadow it is not worked out at all
-            sun = back_from_sun(colour, look, normal, to_eye, frame.to_sun.xyz) * sunlit;
+            sun = back_from_sun(colour, look, at_once, normal, to_eye, frame.to_sun.xyz) * sunlit;
         }
     }
-    const float across = max(dot(normal, to_eye), 1e-4);
     vec3 mirrored, inside;
-    back_from_around(colour, look, across, mirrored, inside);
+    back_from_around(colour, look, at_once, mirrored, inside);
     const vec2 arrives = reaches(from_eye, side, normal);
     arrived = arrives;
     const vec3 bounced = normal * (2.0 * across) - to_eye;
@@ -86,8 +87,8 @@ vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, f
     }
     const vec3 around = (light_around_on(from_eye, side, normal) * inside + seen * not_found) * arrives.x + frame.cells_glow.rgb * arrives.y * (inside + not_found);
     const vec3 of_around = around * with_light_thrown_back(corners, colour);
-    vec3 all = frame.sun_light.rgb * sun + of_around + light_of_lamps(colour, look, normal, from_eye) + shines + found.rgb * mirrored;
-    all += light_of_shadowed_lamps(colour, look, normal, side, from_eye);  // last: see there
+    vec3 all = frame.sun_light.rgb * sun + of_around + light_of_lamps(colour, look, at_once, normal, from_eye) + shines + found.rgb * mirrored;
+    all += light_of_shadowed_lamps(colour, look, at_once, normal, side, from_eye);  // last: see there
     from_around = of_around, in_corners = corners;
     return all;
 }

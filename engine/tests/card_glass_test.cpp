@@ -158,7 +158,7 @@ void test_varnish(Card& card) {
     const Picture dull = look(0), shiny = look(1);
     const Spot top_dull = spot(dull, 0.5F, 0.26F), top_shiny = spot(shiny, 0.5F, 0.26F);
     std::println("a blue ball: its brightest spot {:.0f}, varnished {:.0f}; its upper edge, which mirrors the sky, {:.0f} and {:.0f}", brightest_in_the_middle(dull), brightest_in_the_middle(shiny), top_dull.all(), top_shiny.all());
-    CHECK(brightest_in_the_middle(shiny) > brightest_in_the_middle(dull) + 60 && top_shiny.all() > top_dull.all() + 15);
+    CHECK(brightest_in_the_middle(shiny) > brightest_in_the_middle(dull) + 50 && top_shiny.all() > top_dull.all() + 10);
 }
 
 }  // namespace

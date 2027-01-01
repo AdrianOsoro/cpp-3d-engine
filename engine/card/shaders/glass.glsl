@@ -5,7 +5,7 @@
 // A little always, for what is mirrored is divided by it, see through_pane().
 float hidden_by_pane(float clear, vec2 look, vec3 normal, vec3 from_eye) {
     vec3 mirrored, inside;
-    back_from_around(vec3(1.0), vec2(look.x, 0.0), max(dot(normal, -normalize(from_eye)), 1e-4), mirrored, inside);
+    back_from_around(vec3(1.0), vec2(look.x, 0.0), mirrored_at_once(look.x, max(dot(normal, -normalize(from_eye)), 1e-4)), mirrored, inside);
     return max(1.0 - clear * inside.x, 1.0 / 64.0);
 }
 

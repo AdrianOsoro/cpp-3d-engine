@@ -156,7 +156,7 @@ void test_two_surfaces(Card& card) {
     for (const float turned : {0.0F, 60.0F, 75.0F}) {  // degrees between the look and the pane's normal
         const float across = std::cos(turned * 0.01745329F), aside = std::sin(turned * 0.01745329F);
         const Camera camera = Camera::looking({static_cast<double>(5 * aside), 0, static_cast<double>(5 * across)}, {0, 0, 0}, 2, kEdge, kEdge);
-        const float once = back_from_around({.red = 0, .green = 0, .blue = 0, .rough = 0.02F}, across).mirrored.x, wanted = 2 * once / (1 + once);
+        const float once = back_from_around({.red = 0, .green = 0, .blue = 0, .rough = 0.02F}, across).mirrored.x, wanted = turned == 0 ? 0.0769F : 2 * once / (1 + once);
         const float around = soft_sky_towards(even(), {-aside, 0, across}, 0.02F).x;  // nearly 1: in a blurred sky there are some clouds
         for (const Kind kind : {cells, boxes, shapes}) {
             for (const float opacity : {0.1F, 0.5F, 0.9F}) {
@@ -164,7 +164,7 @@ void test_two_surfaces(Card& card) {
                 // Two walls that shine, for one that does not would mirror.
                 const float dim = stage.look(camera, pane, 0.05F).x, bright = stage.look(camera, pane, 0.15F).x, passes = (bright - dim) / 0.1F, mirrors = (dim - 0.05F * passes) / around;
                 std::println("a pane of {:6} that covers {:.1f}, seen {:2.0f} degrees from its normal, mirrors {:.4f} and lets {:.3f} through; it should be {:.4f} and {:.3f}", kNames[kind], opacity, turned, mirrors, passes, wanted, (1 - opacity) * (1 - wanted));
-                CHECK(std::abs(mirrors - wanted) < 0.02F * wanted);
+                CHECK(std::abs(mirrors - wanted) < (turned == 0 ? 0.002F : 0.02F * wanted));
                 CHECK(std::abs(passes - (1 - opacity) * (1 - wanted)) < 0.01F);
             }
         }

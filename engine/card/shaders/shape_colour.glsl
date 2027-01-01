@@ -51,12 +51,12 @@ vec3 varnished(vec3 below, vec3 upright, vec3 side) {
     const vec3 to_eye = -normalize(from_eye);
     const float across = max(dot(upright, to_eye), 1e-4), bends = bend(upright), rough = bent(over.z, bends);
     vec3 mirrored, inside;
-    back_from_around(vec3(0.0), vec2(over.z, 0.0), sqrt(min(across * across + bends, 1.0)), mirrored, inside);  // the bend turns a part of the pixel towards the eye
+    back_from_around(vec3(0.0), vec2(over.z, 0.0), mirrored_at_once(over.z, sqrt(min(across * across + bends, 1.0))), mirrored, inside);  // the bend turns a part of the pixel towards the eye
     const vec3 bounced = upright * (2.0 * across) - to_eye;
     vec4 found = mirrored_in_picture(from_eye, side, bounced, rough * rough);
     found = shared_by_four(vec4(without_glitter(found.rgb) * found.a, found.a), rough * rough * smoothstep(0.15, 0.45, across));
     const vec3 seen = mix(mirrored_here(from_eye, bounced, rough) * arrived.x + frame.cells_glow.rgb * arrived.y, vec3(0.0), found.a) + found.rgb;
-    const vec3 sun = frame.sun_light.rgb * back_from_sun(vec3(0.0), vec2(rough, 0.0), upright, to_eye, frame.to_sun.xyz) * sunlit;
+    const vec3 sun = frame.sun_light.rgb * back_from_sun(vec3(0.0), vec2(rough, 0.0), mirrored_at_once(rough, across), upright, to_eye, frame.to_sun.xyz) * sunlit;
     const vec3 left = below * (1.0 - over.y * mirrored);
     from_around *= 1.0 - over.y * mirrored;
     return left + over.y * (seen * mirrored + sun);
