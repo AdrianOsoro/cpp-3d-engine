@@ -30,6 +30,7 @@ MIT asks that its text goes along with every copy, so a game made with the engin
 ## The tools that build it
 
 GitHub builds with exactly these: the compiler's image by its SHA-256, clang-tidy too, and the rest from Debian's archive as it was on 30 December 2026 (`.github/workflows/engine.yml`, `scripts/get-build-tools.sh`).
+The job `renderer` is the exception. The pinned glslc needs Fedora's C library, so it builds in Fedora 45's image, also named by its SHA-256, with the compiler (GCC 16.2.1), CMake (4.3.0) and Ninja (1.13.2) of Fedora's release, which stay as they are (`scripts/get-renderer-tools.sh`).
 On your own computer newer ones do as well.
 
 | What | On GitHub | Licence |
