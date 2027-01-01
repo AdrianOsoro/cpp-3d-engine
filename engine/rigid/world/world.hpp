@@ -135,7 +135,9 @@ public:
     // The same for the weight of what rests on it: that lets it fall asleep, and on what sleeps it does nothing.
     void bear(BodyId id, Vec3 push, Vec3 from_middle);
     // A force and a turning (newtons, newton metres) that act evenly through the next step, as gravity does, and then no more; several add up.
-    // `along`: kilos that the body has to drag with it and that weigh nothing, such as the water round a ball. What sleeps is not asked.
+    // `along`: kilos that the body has to drag with it and that weigh nothing, such as the water round a ball. What sleeps
+    // wakes, unless it fell asleep under the same force, to 0.1 m/s2: so who adds the same one in every step lets it sleep, and need not ask. When such a
+    // force ends it sleeps on, wherever that is: then wake() it.
     void carry(BodyId id, Vec3 force, Vec3 turning, float along = 0);
     void wake(BodyId id);
     struct Undo {
@@ -214,6 +216,7 @@ private:
         Vec3 force, turning;         // see carry(): for this step,
         float along = 0;
         Vec3 lift, twist;            // and what they do to its speed and spin each second
+        Vec3 bore, bore_twist;       // the same in the last step that it was awake
         std::uint32_t round = 0, group = 0;  // group: who fell asleep together
         std::uint32_t family = UINT32_MAX;   // who hang together by joints, directly or through others: the lowest slot of them. None: UINT32_MAX
         std::uint32_t lead = 0;      // the slot that has its weight and its speed: its own, or of a limb that of the whole
@@ -338,6 +341,7 @@ private:
     void put_down();
     void fall_asleep(float seconds);
     void wake_group(std::uint32_t slot);
+    void wake_stirred();
     void is_awake(std::uint32_t slot);
     void is_gone(std::uint32_t slot);
     void begin_step(Body& b);
@@ -355,6 +359,7 @@ private:
     };
     std::vector<std::uint32_t> awake_;  // slots of all that can move and do not sleep, in order; of a whole only its own
     std::vector<Sleeping> sleeping_;    // and of those that do
+    std::vector<std::uint32_t> stirred_;  // those that slept when carry() was asked of them
     std::vector<std::uint32_t> free_, root_, moving_;
     std::vector<std::uint32_t> names_, rank_;  // of the islands that are awake: their lowest slots in order, and for such a slot which it is
     std::vector<Contact> contacts_, before_;

@@ -46,6 +46,25 @@ void World::wake_group(std::uint32_t slot) {
     std::ranges::sort(awake_);
 }
 
+// Forces wake a sleeper, or a push on it would be lost without a word. But many a caller adds the same force in every step, as gravity does, and what
+// fell asleep under it would never sleep again. So it wakes if it is pushed otherwise than in the step in which it fell asleep, and by so much
+// that it would not be taken for still: what changes less would let it fall asleep anyhow. Under a force that does not move it, it then sleeps once more.
+void World::wake_stirred() {
+    for (const std::uint32_t slot : stirred_) {
+        Body& b = bodies_[slot];
+        if (!b.asleep) {
+            continue;  // somebody else has woken it, and so what it carries counts
+        }
+        const Vec3 twist = b.loose * b.turning * (1 / (1 + b.along * b.per_kilo));
+        if (carries(b) && length(pulled(b) - b.bore) + length(twist - b.bore_twist) * b.reach > kStill / kStillFor) {
+            wake_group(slot);
+        } else {
+            b.force = b.turning = {}, b.along = 0;
+        }
+    }
+    stirred_.clear();
+}
+
 Box World::place_of(std::uint32_t slot, During time) const {
     const Body& b = bodies_[slot];
     const Bound now = just_round(slot);

@@ -144,6 +144,45 @@ void test_fast_spin_touches() {
     }
 }
 
+// A force on what sleeps is not lost: it wakes it. But one that is the same in every step and does not move it lets it fall asleep again, and then for good.
+void test_forces_on_sleepers() {
+    World world;
+    world.add(box({0, -0.5, 0}, {50, 0.5f, 50}, 0));
+    const BodyId crate = world.add(box({0, 0.5, 0}, {0.5f, 0.5f, 0.5f}, 500)), far = world.add(box({10, 0.5, 0}, {0.5f, 0.5f, 0.5f}, 500));
+    const auto steps_awake = [&](int steps, Vec3 force, Vec3 turning) {
+        int awake = 0;
+        for (int i = 0; i < steps; ++i) {
+            world.carry(crate, force, turning);
+            world.step(kStep);
+            awake += world.asleep(crate) ? 0 : 1;
+            CHECK(world.asleep(far) || world.awake() == 2);
+        }
+        return awake;
+    };
+    steps_awake(120, {}, {});
+    CHECK(world.awake() == 0);
+    const auto x = [&] { return world.where(crate).at.x; };
+    const double began = x();
+    // Its friction holds 0.6 x 500 kg x 9.81 m/s2 = 2943 N.
+    const int first = steps_awake(300, {1500, 0, 0}, {});
+    CHECK(first > 0 && first < 60 && world.asleep(crate) && world.asleep(far) && std::abs(x() - began) < 0.001);
+    CHECK(steps_awake(60, {1501, 0, 0}, {}) == 0);   // hardly another one
+    CHECK(steps_awake(1, {}, {}) == 0);              // none for a moment, and the same again
+    CHECK(steps_awake(60, {1500, 0, 0}, {}) == 0);
+    CHECK(steps_awake(60, {4500, 0, 0}, {}) == 60);  // too much for its friction: 500 kg with 1557 N
+    std::println("a sleeping crate that is pushed with 1500 N is awake for {} of 300 steps; with 4500 N it has gone {:.2f} m after a second, the formula says 1.56", first, x() - began);
+    CHECK(std::abs(x() - began - 1557.0 / 500 / 2) < 0.1);
+    steps_awake(300, {}, {});
+    CHECK(world.awake() == 0);
+    CHECK(steps_awake(1, {}, {0, 3000, 0}) == 1 && world.spin(crate).y > 0);  // a turning alone as well
+    steps_awake(300, {}, {});
+    // Two halves that come one after another count as one, and two that cancel each other as none.
+    world.carry(crate, {-4500, 0, 0}, {});
+    CHECK(steps_awake(1, {4500, 0, 0}, {}) == 0);
+    world.carry(crate, {2250, 0, 0}, {});
+    CHECK(steps_awake(1, {2250, 0, 0}, {}) == 1 && world.velocity(crate).x > 0.04f);
+}
+
 // Forces change nothing about this: on any number of threads all ends the same, to the last bit.
 void test_threads() {
     std::vector<Transform> first;
@@ -202,6 +241,7 @@ int main() {
     test_pushed_past_edge();
     test_fast_spin();
     test_fast_spin_touches();
+    test_forces_on_sleepers();
     test_threads();
     std::println("steady forces: all good");
 }
