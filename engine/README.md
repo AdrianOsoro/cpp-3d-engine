@@ -938,6 +938,13 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   middle of a body that it presses on never goes more than half of the way that is left to the wall. With up to 1000 N on 1 g, a step cut into 1 to 16
   parts, at boxes and at ground of triangles none gets through (`engine_rigid_forces_test`). What it does not promise: contacts are springs, and from about
   200 times its weight on such a cube sinks in visibly before it stops.
+- **Scenes that nobody would think of are played too.** `engine_rigid_scenes_test` throws together bodies from a grain to a house, joined, struck, woken and taken
+  away in the middle, and looks only at what holds of every scene: finite numbers, no energy from nowhere, nobody through the floor or deep in another, the same
+  end on 1 and 16 threads. It found that two boxes on a hinge or a slider drove themselves through empty space (252 times the energy of the beginning in ten seconds), that a
+  ball joint with limits did so when its bone leaned backwards (1055 times, `engine_joint_test`), that a sleeper struck from a hair away slept on with that
+  speed (`engine_rigid_test`), and that what bounced on several corners at once rose higher each time. All four are mended. Not mended: what spins by more
+  than about half a round within a step and strikes something may gain energy without end, one in twenty scenes with up to 300 m/s. To reckon anew in each
+  part how hard such a body is to push mends most of them, but then two of 432 fast pairs go through each other.
 - **A safe may stand on a cardboard box.** A contact is a spring that fits the lighter of its two bodies, and the load gets through a light one in steps as small
   as that is. So a crate sank 12 to 15 cm into one that weighed a 200th of it, and crushed it flat from a thousandfold on. What lies between the ground and its load hardly
   moves, so nobody can tell how hard it would be to move: it is made as sluggish as a twentieth of what rests on it, which weighs nothing. Now each gives by 8 mm under 20
@@ -947,7 +954,8 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **A body may spin as fast as it likes, up to a limit that the world tells.** More than an eighth of a round at once cannot be turned rightly, so until now
   everything was slowed to 188 radians a second, in secret. What is faster is now turned in up to 16 goes, which is enough for 3016; `World::slowed()` counts whom
   the last step had to slow even so. Two faults came to light that the limit had hidden. A tumbling plank with 100 radians a second took energy from nowhere:
-  now it keeps it to 0.2 % in ten seconds, up to 2900. And fast balls whirled each other ever faster from 2 m away (`engine_rigid_forces_test`).
+  now it keeps it to 0.2 % in ten seconds, up to 2900. What has joints is slowed from 754 on, with eight parts a step: joints are solved once in a part, and what
+  turns farther meanwhile drove them (`engine_rigid_scenes_test`, scene 13). And fast balls whirled each other ever faster from 2 m away (`engine_rigid_forces_test`).
 - **A force wakes what sleeps, but not for ever.** `World::carry` on a sleeping body used to do nothing, and said so only in a comment. Now it wakes the body, and
   one that its friction holds falls asleep again after half a second. From then on the same force in every step, to 0.1 m/s2, lets it sleep: what changes less would
   not keep it awake either. Pools, cars and nets leave sleepers alone, so they push with `World::carry_awake`, which is not compared: else a crate afloat in a
