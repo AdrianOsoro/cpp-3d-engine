@@ -11,6 +11,7 @@
 #include "engine/animation/clip_file.hpp"
 #include "engine/base/files.hpp"
 #include "engine/base/log.hpp"
+#include "engine/view/shape_file_card.hpp"
 
 namespace engine {
 
@@ -22,6 +23,7 @@ constexpr std::uint32_t kVersion = 7;
 // The sections. Each list begins with its u32 count; what a model has not got has no section, but for the first two, which are always there.
 constexpr std::string_view kMaterials = "MATE", kParts = "PART";  // the numbers of ShapeMaterial that stand for all of it; material, corners and triangles
 constexpr std::string_view kPictures = "PICT", kReliefs = "RELI", kNumbers = "NUMB";
+constexpr std::string_view kPackedPictures = "PACK";  // see shape_file_card.cpp
 constexpr std::string_view kMaps = "MAPS", kOriginals = "ORIG";  // of those materials that have them, each with the number of its material
 constexpr std::string_view kExtras = "EXTR";                     // second places on pictures and colours, of those parts that have them, each with the number of its part
 constexpr std::string_view kBefore = "BEFO";                     // ShapePart::before, in the same way
@@ -118,17 +120,26 @@ void take_fields(ByteReader& from, auto& of) {
 void put(ByteWriter& to, const PictureUse<ShapePicture>& use) { put_fields(to, use); }
 void take(ByteReader& from, PictureUse<ShapePicture>& use) { take_fields(from, use); }
 
-// A picture: how its points are written, how many sizes of it are there, and each size from the largest down: width, height, a u64 of bytes, and these. Today there is
-// one form, and one size is written: whoever keeps it makes the smaller ones. Others that are there are skipped.
+// A picture: how its points are written, how many sizes of it are there, and each size from the largest down: width, height, a u64 of bytes, and these. Today one size
+// is written: whoever keeps it makes the smaller ones. Others that are there are skipped.
 constexpr std::uint32_t kFourBytes = 1;  // red, green, blue and the fourth, or what these stand for, row by row from the upper left
-constexpr std::size_t kLeastPicture = 2 * sizeof(std::uint32_t) + 2 * sizeof(std::uint32_t) + sizeof(std::uint64_t) + 4;
+constexpr std::uint32_t kPackedElsewhere = 2;  // it has no sizes here, for it stands in the section of packed pictures
+constexpr std::size_t kLeastPicture = 2 * sizeof(std::uint32_t);
 void put_picture(ByteWriter& to, int width, int height, ByteView points) {
+    if (points.empty()) {
+        to.number(kPackedElsewhere), to.number(0U);
+        return;
+    }
     to.number(kFourBytes), to.number(1U);
     to.number(static_cast<std::uint32_t>(width)), to.number(static_cast<std::uint32_t>(height)), to.number(static_cast<std::uint64_t>(points.size()));
     to.bytes(points);
 }
 void take_picture(ByteReader& from, int& width, int& height, std::vector<std::uint8_t>& points) {
-    if (const auto form = from.number<std::uint32_t>(); form != kFourBytes) {
+    const auto form = from.number<std::uint32_t>();
+    if (form == kPackedElsewhere && from.number<std::uint32_t>() == 0) {
+        return;  // must_fit() sees whether it is there
+    }
+    if (form != kFourBytes) {
         throw std::runtime_error("a picture is written in the form " + std::to_string(form) + ", which this program does not know");
     }
     const auto sizes = from.number<std::uint32_t>();
@@ -187,6 +198,7 @@ Bytes packed(const ShapeModel& model) {
     pictures(kPictures, model.pictures, [](ByteWriter& to, const Image& one) { put_picture(to, one.width, one.height, one.rgba); });
     pictures(kReliefs, model.reliefs, [](ByteWriter& to, const Relief& one) { put_picture(to, one.width, one.height, one.points); });
     pictures(kNumbers, model.numbers, [](ByteWriter& to, const NumberImage& one) { put(to, one.kind), put_picture(to, one.width, one.height, one.rgba); });
+    section(kPackedPictures, has_packed_pictures(model), [&](ByteWriter& to) { put_packed_pictures(to, model); });
     section(kMaterials, true, [&](ByteWriter& to) {
         many(to, model.materials.size());
         std::ranges::for_each(model.materials, [&](const ShapeMaterial& one) { put_fields(to, one); });
@@ -353,6 +365,7 @@ ShapeModel model_of(Sections& sections) {
     pictures(kPictures, model.pictures, kLeastPicture, [](ByteReader& from, Image& one) { take_picture(from, one.width, one.height, one.rgba); });
     pictures(kReliefs, model.reliefs, kLeastPicture, [](ByteReader& from, Relief& one) { take_picture(from, one.width, one.height, one.points); });
     pictures(kNumbers, model.numbers, kLeastPicture + 1, [](ByteReader& from, NumberImage& one) { take(from, one.kind), take_picture(from, one.width, one.height, one.rgba); });
+    sections.take(kPackedPictures, [&](ByteReader& from) { take_packed_pictures(from, model); });
     sections.must_take(kMaterials, [&](ByteReader& from) {
         constexpr std::size_t kLeast = 2 + 12 * sizeof(float) + 2 * sizeof(std::uint32_t);
         model.materials.resize(count(from, kLeast));

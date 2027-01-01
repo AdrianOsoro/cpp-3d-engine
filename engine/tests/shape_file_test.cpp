@@ -112,7 +112,34 @@ std::string why_not(ByteView file) {
     return "it was read";
 }
 
+// Of whole(), larger: so that it pays to pack all of its pictures.
+ShapeModel with_packed_pictures() {
+    ShapeModel out = whole();
+    Dice dice{5};
+    const auto points = [&](int width, int height) {
+        std::vector<std::uint8_t> all(static_cast<std::size_t>(4 * width * height));
+        std::ranges::generate(all, [&] { return static_cast<std::uint8_t>(dice.next(256)); });
+        return all;
+    };
+    out.pictures[0] = {16, 8, points(16, 8)}, out.reliefs[0] = {13, 9, points(13, 9)};
+    out.numbers[0] = {8, 8, points(8, 8), NumberImage::Kind::shares}, out.numbers[1] = {32, 4, points(32, 4), NumberImage::Kind::normals};
+    out.numbers.push_back({8, 16, points(8, 16), NumberImage::Kind::shares});
+    out.materials[2].maps->shade.picture = {2};
+    Jobs one(1);
+    pack_pictures(out, one);
+    return out;
+}
+
 void check_same(const ShapeModel& a, const ShapeModel& b) {
+    for (const auto& [x, y] : {std::pair{&a.packed_pictures, &b.packed_pictures}, {&a.packed_reliefs, &b.packed_reliefs}, {&a.packed_numbers, &b.packed_numbers}}) {
+        for (std::size_t i = 0; i < std::max(x->size(), y->size()); ++i) {
+            const PackedTexture none, &of_a = i < x->size() ? (*x)[i] : none, &of_b = i < y->size() ? (*y)[i] : none;
+            CHECK(of_a.kind == of_b.kind && of_a.layers.size() == of_b.layers.size() && of_a.bytes() == of_b.bytes());
+            for (std::size_t layer = 0; layer < of_a.layers.size(); ++layer) {
+                CHECK(of_a.layers[layer].packing == of_b.layers[layer].packing && std::ranges::equal(of_a.layers[layer].sizes, of_b.layers[layer].sizes, [](const PackedSize& p, const PackedSize& q) { return p.width == q.width && p.height == q.height && p.blocks == q.blocks; }));
+            }
+        }
+    }
     CHECK(a.nodes == b.nodes && a.meshes == b.meshes);
     CHECK(a.materials == b.materials && a.pictures.size() == b.pictures.size() && a.reliefs.size() == b.reliefs.size() && a.numbers.size() == b.numbers.size());
     for (std::size_t i = 0; i < a.numbers.size(); ++i) {
@@ -208,6 +235,36 @@ void test_pictures() {
         CHECK(why_not(with_pictures([&](ByteWriter& out) { picture(out, 1, sizes); })) != "it was read");
     }
     CHECK(why_not(with_pictures([&](ByteWriter& out) { picture(out, 1, {{4, 3}}, 4); })) != "it was read");
+}
+
+void test_packed_pictures() {
+    const ShapeModel model = with_packed_pictures();
+    CHECK(model.pictures[0].rgba.empty() && model.packed_pictures[0].kind == PictureKind::colours && !model.pictures[1].rgba.empty() && model.packed_pictures[1].empty());  // the second is a single point
+    CHECK(model.packed_numbers[0].layers[0].packing == Packing::colours && model.packed_numbers[1].layers.size() == 2 && model.packed_numbers[2].layers[0].packing == Packing::one_number);  // the last is shade alone
+    const Bytes file = packed(model);
+    check_same(unpacked(file), model);
+    CHECK(packed(unpacked(file)) == file);
+
+    // The section stands for pictures that are there, each once, and says all of it or is refused.
+    Sections all = sections_of(file);
+    const auto pack = std::ranges::find(all, "PACK", &Sections::value_type::first);
+    CHECK(pack != all.end());
+    const Bytes good = pack->second;
+    const auto with = [&](std::size_t at, std::uint8_t byte) {
+        pack->second = good, pack->second.at(at) = byte;
+        return why_not(file_of(all));
+    };
+    constexpr std::size_t kCount = 4, kWhich = kCount, kAt = kCount + 1, kKind = kCount + 5, kLayers = kCount + 6, kPacking = kCount + 7, kWidth = kCount + 8;
+    for (const auto& [at, byte] : {std::pair<std::size_t, std::uint8_t>{0, 9}, {0, 1}, {kWhich, 3}, {kWhich, 1}, {kAt, 7}, {kKind, 2}, {kKind, 9}, {kLayers, 0}, {kLayers, 2}, {kPacking, 1}, {kPacking, 8}, {kWidth, 0}, {kWidth, 17}, {kWidth + 3, 255}}) {
+        CHECK(with(at, byte) != "it was read");
+    }
+    std::erase_if(all, [](const auto& one) { return one.first == "PACK"; });
+    CHECK(why_not(file_of(all)) != "it was read");  // pictures that are said to stand there and do not
+    ShapeModel twice = model;
+    twice.pictures[0] = {1, 1, {1, 2, 3, 4}};
+    CHECK(throws<std::invalid_argument>([&] { packed(twice); }));
+    twice = model, twice.packed_numbers.pop_back();
+    CHECK(throws<std::invalid_argument>([&] { packed(twice); }));
 }
 
 void test_from_before() {
@@ -324,6 +381,9 @@ void test_damage() {
         part.shape.corners.resize(3), part.shape.triangles = {0, 1, 2}, part.shape.skin.resize(3), part.before.resize(part.before.empty() ? 0 : 1), part.shape.extra.resize(part.shape.extra.empty() ? 0 : 3);
     }
     small.meshes[0].pieces[0].corners = small.meshes[0].pieces[0].triangles = 3;
+    small.pictures[0] = {16, 8, std::vector<std::uint8_t>(512, 99)}, small.numbers[1] = {8, 8, std::vector<std::uint8_t>(256, 128), NumberImage::Kind::normals};
+    Jobs one(1);
+    pack_pictures(small, one);
     const Bytes ours = packed(small);
     Dice dice;
     int well = 0, refused = 0;
@@ -350,6 +410,7 @@ int main() {
     test_all_comes_back();
     test_sections();
     test_pictures();
+    test_packed_pictures();
     test_from_before();
     test_what_does_not_fit();
     test_before();

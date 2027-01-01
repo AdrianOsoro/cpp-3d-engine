@@ -19,6 +19,7 @@
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 #include "engine/view/daylight.hpp"
+#include "engine/view/packed_texture.hpp"
 
 using namespace engine;
 
@@ -215,9 +216,11 @@ public:
     TextureId keep(const Image& colours) override { must_fit(colours); return textures_.add(1); }
     TextureId keep(const Relief& relief) override { must_fit(relief); return textures_.add(2); }
     TextureId keep(const NumberImage& numbers) override { must_fit(numbers); return textures_.add(3); }
+    TextureId keep(const PackedTexture& packed) override { must_fit(packed); return textures_.add(4); }
     void change(TextureId, const Image&) override {}
     void change(TextureId, const Relief&) override {}
     void change(TextureId, const NumberImage&) override {}
+    void change(TextureId, const PackedTexture&) override {}
     void forget(TextureId texture) override { textures_.remove(texture); }
     void use_waters(std::span<const Water> waters) override { sorts = waters.size(); }
     void use_patterns(const Patterns& patterns) override { sorts += patterns.images.size(); }

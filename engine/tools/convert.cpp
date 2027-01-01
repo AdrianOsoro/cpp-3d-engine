@@ -3,6 +3,7 @@
 #include <exception>
 #include <print>
 
+#include "engine/base/jobs.hpp"
 #include "engine/tools/convert/gltf.hpp"
 
 int main(int argc, char** argv) {
@@ -11,7 +12,9 @@ int main(int argc, char** argv) {
         return 2;
     }
     try {
-        const convert::Read read = convert::read_gltf(argv[1]);
+        convert::Read read = convert::read_gltf(argv[1]);
+        engine::Jobs jobs;
+        engine::pack_pictures(read.model, jobs);
         engine::save_shape_model(argv[2], read.model);
         std::size_t triangles = 0;
         for (const engine::ShapePart& part : read.model.parts) {

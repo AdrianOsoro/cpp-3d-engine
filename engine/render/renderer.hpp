@@ -15,6 +15,8 @@
 
 namespace engine {
 
+struct PackedTexture;  // view/packed_texture.hpp
+
 // keep() and change() copy what they are given. They throw std::invalid_argument if it does not fit (must_fit() of each says when), and keep() throws
 // NoRoom (platform/painter.hpp) if there is no memory left for it; then all that was kept before is still good. To change or forget what is not there, or no longer, is a mistake
 // that the log tells, and nothing happens. What is forgotten may still be in a snapshot: then a mesh is not drawn, a material is plain and white, and a
@@ -35,9 +37,11 @@ public:
     virtual TextureId keep(const Image& colours) = 0;
     virtual TextureId keep(const Relief& relief) = 0;
     virtual TextureId keep(const NumberImage& numbers) = 0;
+    virtual TextureId keep(const PackedTexture& packed) = 0;  // any of the three as the converter has packed it: the same to look at, and a quarter of the memory where the card can read it
     virtual void change(TextureId texture, const Image& to) = 0;  // of any size, but what it is stays: colours, a relief, shares or normals. One image that is used as two of these is kept twice
     virtual void change(TextureId texture, const Relief& to) = 0;
     virtual void change(TextureId texture, const NumberImage& to) = 0;
+    virtual void change(TextureId texture, const PackedTexture& to) = 0;
     virtual void forget(TextureId texture) = 0;
 
     // What WaterSurface::water means, from now on: 1 is the first of these, and there are at most kMostWaters, or it throws std::invalid_argument. Until it is

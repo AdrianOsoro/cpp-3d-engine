@@ -20,6 +20,8 @@
 
 namespace engine {
 
+struct PackedTexture;  // view/packed_texture.hpp
+
 struct Mesh;  // of cells, voxel/mesh.hpp: only who keeps one has to know it
 struct Daylight;
 struct Lamp;
@@ -100,6 +102,8 @@ public:
     virtual void forget_textures(TextureHandle) {}
     // The same for reliefs, see view/relief.hpp. They are given back with forget_textures() too.
     virtual TextureHandle keep_reliefs(std::span<const Relief>) { return {}; }
+    // A picture or a relief as the converter has packed it, in place of a single one of those.
+    virtual TextureHandle keep_packed(const PackedTexture&) { return {}; }
     // Lamps that light what is near them, in all pictures from now on until told otherwise. The span stays the caller's, as with models.
     virtual void place_lamps(std::span<const Lamp>) {}
     // Smoke, fire and sparks, in the same way. The software painter leaves them out.

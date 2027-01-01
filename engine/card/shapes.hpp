@@ -71,7 +71,9 @@ public:
         std::vector<ShapeCorner> next;  // that the card does not have yet
         std::size_t many = 0;           // corners
         std::uint64_t changes = 0;
+        std::size_t bytes = 0;  // on the card: what it was kept with
     };
+    std::size_t bytes() const { return bytes_; }  // of all that are kept
     const Kept* find(ShapeHandle shape) const { return kept_.find(shape); }
     // For each picture: first begin(), then for each shape in it the corners from change(), if the card does not have them yet.
     void begin() { sent_.clear(); }
@@ -93,6 +95,7 @@ private:
     Handles<ShapeHandle, Kept> kept_;
     std::vector<ShapeHandle> sent_;  // changes that go along with this picture
     bool told_ = false;
+    std::size_t bytes_ = 0;
 };
 
 struct PlacedShape {  // ShapeThing in shape.glsl

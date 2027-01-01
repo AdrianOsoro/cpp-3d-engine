@@ -58,9 +58,11 @@ public:
     TextureId keep(const Image& colours) override;
     TextureId keep(const Relief& relief) override;
     TextureId keep(const NumberImage& numbers) override;
+    TextureId keep(const PackedTexture& packed) override;
     void change(TextureId texture, const Image& to) override;
     void change(TextureId texture, const Relief& to) override;
     void change(TextureId texture, const NumberImage& to) override;
+    void change(TextureId texture, const PackedTexture& to) override;
     void forget(TextureId texture) override;
     void use_waters(std::span<const Water> waters) override;
     void use_patterns(const Patterns& patterns) override;
@@ -74,6 +76,7 @@ public:
 
     void look(ViewId view, const CardLook& look);  // from its next picture on, also of one that was never drawn. std::invalid_argument for a wrong share
     void smooth_over_time(bool wanted);            // for all views, see CardPainter
+    void take_packed(bool wanted);                 // see Textures: for whoever wants to compare
     void draw_clouds(bool wanted, Clouds when = Clouds::at_once);
     bool sky_ready() const;
 

@@ -17,6 +17,7 @@
 #include "engine/base/bytes.hpp"
 #include "engine/base/maths.hpp"
 #include "engine/base/rotation.hpp"
+#include "engine/view/packed_texture.hpp"
 #include "engine/view/relief.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/surface_maps.hpp"
@@ -123,7 +124,11 @@ struct ShapeModel {  // in metres, +y up, its front looks to -z
     std::vector<ShapeLamp> lamps{};
     std::vector<ShapeNode> nodes{};  // or none, if nobody knows them
     std::vector<ShapeMesh> meshes{};
+    // The same pictures as the graphics card reads them: each list is empty, or as long as the one it belongs to. What is packed here has no points there, and of `numbers` only its kind.
+    std::vector<PackedTexture> packed_pictures{}, packed_reliefs{}, packed_numbers{};
 };
+// Packs all pictures that are larger than a few points, which takes some seconds for a large model, and lets go of their points.
+void pack_pictures(ShapeModel& model, Jobs& jobs);
 // As Placement, but exact: a long chain of floats would be some hundredths of a millimetre off.
 using ExactPlacement = std::array<double, 12>;
 inline constexpr ExactPlacement kAtTheMiddle{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
@@ -140,6 +145,7 @@ Shape piece_of(const ShapeModel& model, const ShapeMesh& mesh, const ShapePiece&
 // number is not finite or out of its bounds.
 void must_fit(const ShapeModel& model);
 void must_fit_nodes(const ShapeModel& model);  // the part of it that is about nodes and meshes
+void must_fit_pictures(const ShapeModel& model);  // and about pictures, packed or not
 
 Bytes packed(const ShapeModel& model);
 // `unknown` gets one line for each section that this program does not know, in words for the user. Without it the log tells.

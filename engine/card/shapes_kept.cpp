@@ -45,12 +45,20 @@ ShapeHandle Shapes::keep(const Shape& shape) {
         kept.count = static_cast<std::uint32_t>(shape.triangles.size());
         kept.many = shape.corners.size();
         kept.around = ball_round(shape.corners);
+        kept.bytes = std::span(shape.corners).size_bytes() + std::span(shape.triangles).size_bytes() + std::span(shape.skin).size_bytes() + std::span(shape.extra).size_bytes();
     }
-    return kept_.add(std::move(kept));
+    const std::size_t bytes = kept.bytes;
+    const ShapeHandle out = kept_.add(std::move(kept));
+    bytes_ += bytes;
+    return out;
 }
 
 // The card may still be drawing with it: SDL keeps its memory until the last picture that uses it is finished.
-void Shapes::forget(ShapeHandle shape) { ENGINE_SHOULD(kept_.remove(shape)); }
+void Shapes::forget(ShapeHandle shape) {
+    const Kept* const kept = kept_.find(shape);
+    bytes_ -= kept != nullptr ? kept->bytes : 0;
+    ENGINE_SHOULD(kept_.remove(shape));
+}
 
 void Shapes::change(ShapeHandle shape, std::span<const ShapeCorner> corners) {
     Kept* const kept = kept_.find(shape);

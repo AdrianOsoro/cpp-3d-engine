@@ -4,18 +4,13 @@
 #include <stdexcept>
 #include <string_view>
 #include <utility>
-
 #include "engine/view/shape_file.hpp"
-
 namespace engine {
-
 namespace {
-
 // Throws if something in it does not fit. `what`: whose they are, for the user.
 class Fits {
 public:
     Fits(const ShapeModel& model, std::string what) : model_(model), what_(std::move(what)) {}
-
     void number(bool good) const {
         if (!good) {
             throw std::invalid_argument(what_ + " has a number out of its bounds");
@@ -30,7 +25,6 @@ public:
     }
     void finite(float value) const { number(std::isfinite(value)); }
     void finite(Vec3 value) const { finite(value.x), finite(value.y), finite(value.z); }
-
     void picture(std::uint32_t which, std::size_t many, std::string_view kind = "picture") const {
         if (which != kNoPicture && which >= many) {
             throw std::invalid_argument(what_ + " wants a " + std::string(kind) + " that is not there");
@@ -47,7 +41,6 @@ public:
             throw std::invalid_argument(what_ + " wants a picture of numbers that are of another kind");
         }
     }
-
 private:
     void place(const PictureUse<ShapePicture>& use) const {
         for (const float one : use.moved) {
@@ -58,7 +51,6 @@ private:
     const ShapeModel& model_;
     std::string what_;
 };
-
 void must_fit(const SurfaceMaps<ShapePicture>& maps, const Fits& fits) {
     using Kind = NumberImage::Kind;
     fits.on_screen(maps.colour), fits.on_screen(maps.glow);
@@ -78,22 +70,9 @@ void must_fit(const ShapeOriginal& original, const Fits& fits) {
     }
     fits.of_kind(original.varnish_normals, Kind::normals), fits.on_screen(original.specular_colour);
 }
-
 }  // namespace
-
 void must_fit(const ShapeModel& model) {
-    for (const Image& picture : model.pictures) {
-        must_fit(picture);
-    }
-    for (const Relief& relief : model.reliefs) {
-        must_fit(relief);
-    }
-    for (const NumberImage& numbers : model.numbers) {
-        must_fit(numbers.width, numbers.height, numbers.rgba.size());
-        if (numbers.kind > NumberImage::Kind::normals) {
-            throw std::invalid_argument("a picture has numbers of a kind that there is not");
-        }
-    }
+    must_fit_pictures(model);
     for (const ShapeMaterial& m : model.materials) {
         const Fits fits(model, "the material '" + m.name + "'");
         fits.light(m.colour), fits.light(m.glows);
@@ -144,24 +123,20 @@ void must_fit(const ShapeModel& model) {
         }
     }
 }
-
 Surface surface_of(const ShapeMaterial& m) {
     return {.red = m.colour[0], .green = m.colour[1], .blue = m.colour[2], .rough = m.rough, .shines = m.glows, .metal = m.metal, .clear = m.clear, .varnish = m.varnish, .varnish_rough = m.varnish_rough, .holes = m.holes};
 }
-
 Shape without_maps(const ShapePart& part) {
     Shape out = part.shape;
     std::ranges::for_each(part.before, [&](const ShapePart::Before& one) { out.corners[one.corner].along = one.along; });
     return out;
 }
-
 void let_through(Surface& s, float through) {
     s.clear = std::clamp(through * ((s.red + s.green + s.blue) / 3), 0.0F, 1.0F);  // for each colour the same. What is no number stays so, and must_fit() refuses it
     for (float* const one : {&s.red, &s.green, &s.blue}) {  // the painter throws colour * (1 - clear) back, and only what did not go through may come back: see glTF's rule
         *one = s.clear < 1 ? *one * (1 - through) / (1 - s.clear) : 0;
     }
 }
-
 Surface surface_beside_maps(const ShapeMaterial& m) {
     Surface out = surface_of(m);
     if (m.original) {
@@ -170,5 +145,4 @@ Surface surface_beside_maps(const ShapeMaterial& m) {
     }
     return out;
 }
-
 }  // namespace engine
