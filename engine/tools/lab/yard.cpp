@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
+#include "engine/view/cells_in_light.hpp"
 #include "engine/voxel/mesh.hpp"
 
 namespace lab {
@@ -89,8 +91,8 @@ void Yard::make_mesh(std::size_t i) {
     if (piece.mesh != MeshHandle{}) {
         painter_.forget(piece.mesh);
     }
-    const Mesh mesh = mesher_->build(looks_, sections_[i], neighbours);
-    piece = {{at.x * double{kSectionEdge}, at.y * double{kSectionEdge}, at.z * double{kSectionEdge}}, mesh.empty() ? MeshHandle{} : painter_.keep(mesh)};
+    Mesh mesh = mesher_->build(looks_, sections_[i], neighbours);
+    piece = {{at.x * double{kSectionEdge}, at.y * double{kSectionEdge}, at.z * double{kSectionEdge}}, mesh.empty() ? MeshHandle{} : painter_.keep(mesh), std::move(mesh)};
 }
 
 void Yard::finish() {
@@ -145,6 +147,38 @@ void Yard::light_cells(Vec3 lamps) {
     }
     light_->spread();
     painter_.light_cells(news_of(*light_, lamps_, texels_, lit_));
+}
+
+Yard::Kind Yard::at(Int3 cell) const {
+    const Int3 section = floor_div(cell, kSectionEdge), in = cell - section * kSectionEdge;
+    return box_.contains(section) ? static_cast<Kind>(sections_[box_.index(section)][cell_index(in.x, in.y, in.z)]) : air;
+}
+
+void Yard::light_as_in_nature(Vec3 lamps, BouncedLight& light) {
+    if (!light_ || !(lamps_ == Vec3{})) {
+        light_cells({});
+    }
+    const std::vector<Material> made_of = materials();
+    for (const Piece& piece : pieces_) {
+        add_cells(light, piece.faces, piece.corner, 1, made_of, {});
+    }
+    true_lamps_.clear();
+    for (std::size_t i = 0; i < sections_.size(); ++i) {
+        for (std::size_t k = 0; k < kSectionCells; ++k) {
+            if (sections_[i][k] != lamp) {
+                continue;
+            }
+            const int in = static_cast<int>(k), edge = kSectionEdge;
+            const Int3 cell = box_.place(i) * edge + Int3{in % edge, in / (edge * edge), in / edge % edge};
+            int free = 0;
+            for (const Int3 to : {Int3{1, 0, 0}, Int3{-1, 0, 0}, Int3{0, 1, 0}, Int3{0, -1, 0}, Int3{0, 0, 1}, Int3{0, 0, -1}}) {
+                const Kind beside = at(cell + to);
+                free += beside != stone && beside != dark && beside != red && beside != yellow && beside != blue && beside != lamp ? 1 : 0;
+            }
+            true_lamps_.push_back(lamp_of_cell(cell, lamps, free));
+        }
+    }
+    light.use_lamps(true_lamps_);
 }
 
 void Yard::draw(Picture& picture) const {

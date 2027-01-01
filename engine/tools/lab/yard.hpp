@@ -13,6 +13,8 @@
 #include "engine/app/game.hpp"
 #include "engine/base/ints.hpp"
 #include "engine/physics/solids.hpp"
+#include "engine/view/bounced_light.hpp"
+#include "engine/view/lamps.hpp"
 #include "engine/view/lit_cells.hpp"
 #include "engine/voxel/cell_light.hpp"
 #include "engine/voxel/cell_map.hpp"
@@ -36,6 +38,10 @@ public:
     void change(engine::Int3 cell, Kind kind);  // at any time
     // After finish(): the sky lights only what its light can get to, and lamps light what is round them. `lamps`: how brightly, right beside one.
     void light_cells(engine::Vec3 lamps);
+    // The other way, as in nature and not as in a world of blocks (view/cells_in_light.hpp): tells the thrown light all that stands here, and that each lamp is a
+    // Lamp, which goes into lamps() as well. The cells still say where the sky gets to, for what lies beyond the probes. Call it again after each change().
+    void light_as_in_nature(engine::Vec3 lamps, engine::BouncedLight& light);
+    const std::vector<engine::Lamp>& lamps() const { return true_lamps_; }  // for the picture
 
     void draw(engine::Picture& picture) const;
     const engine::CellMap& cells() const { return map_; }
@@ -46,7 +52,9 @@ private:
     struct Piece {
         engine::Place corner;
         engine::MeshHandle mesh{};  // none: nothing to see
+        engine::Mesh faces;
     };
+    Kind at(engine::Int3 cell) const;
     void pack(std::size_t section);
     void make_mesh(std::size_t section);
     engine::Painter& painter_;
@@ -61,6 +69,7 @@ private:
     std::unique_ptr<engine::Mesher> mesher_;
     std::unique_ptr<engine::CellLight> light_;
     engine::Vec3 lamps_{};
+    std::vector<engine::Lamp> true_lamps_;
     std::vector<engine::LitTexels> texels_;
     std::vector<engine::LitSection> lit_;
 };

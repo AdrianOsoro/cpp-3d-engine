@@ -819,7 +819,10 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **Cells, boxes and shapes stand in the same light.** All that is solid, cut out or clear reads the light that surfaces throw on each other
   (`Painter::throw_light`) and the picture of the surroundings, whatever it is made of: `shaders/light.glsl` says for all of them where these lie.
   `engine_card_parity_test` draws one cube in all three ways under each light: at most 2 of 255 steps apart. A game that gives neither pays for two
-  questions in each pixel. But only shapes throw such light and are in the picture of the surroundings: a game with walls of cells adds shapes for them.
+  questions in each pixel. What stands in the same tree as the shapes throws such light too: models of boxes (`BouncedLight::add`) and land of cells
+  (`add_cells`, view/cells_in_light.hpp); `engine_cells_in_light_test` builds one room of each, and the light in it is the same. Only shapes are in the picture of
+  the surroundings. Round the grid of probes lies one four times as coarse, so the light changes by less than 2 % a metre more than it should where the grid
+  ends. What changes is worked out beside the pictures (`LightBeside`), and none waits for it.
   It takes about 1.2 ms where water fills all of 1920 x 1080 points, and 0.3 ms for a few shiny balls. A second drawing of the whole
   world, seen from under the water, would be exact, but would cost as much again as the world does, for each height of water.
 - **A room without a window is dark.** `CellLight` (voxel/cell_light.hpp) lets the light of the sky, and of cells whose `Look::light` is not 0,
@@ -827,7 +830,9 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   there is taken away first, then what is left flows back in: `engine_cell_light_test` compares that with sums that try every cell again and
   again. A change costs 0.04 ms, a box of 256 x 128 x 256 cells 0.3 s from nothing. `Painter::light_cells` takes the levels; on the card they
   are a stack of pictures, so blocks, models and shapes all find their light by where they are, for two or four looks each. The lab's "Dark
-  house" shows it.
+  house" shows it with the knob "light as in nature" off. This is the look of a world of blocks and not that of nature: a level falls by one a cell, whatever
+  the distance does to real light, so a lamp of one cell in a room sends about 30 times what its faces shine, and no ball throws a shadow. A scene that wants
+  nature gives its cells `glow` 0, each lamp as `lamp_of_cell` and its land to the thrown light, as that house does.
 - **The same for the land that comes and goes.** `LandLight` (view/land_light.hpp) keeps a box of 8 x 8 sections, as high as the land, round the
   eye. Errands work it out, 1.0 to 1.7 s from nothing in the city, later a few columns at a time and changes first, and the painter gets 8 sections a picture, so no picture waits for it.
   `engine_land_light_test` walks on while all that is under way and compares what is near with the light of all the land worked out at once.
