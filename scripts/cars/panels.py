@@ -331,6 +331,21 @@ def box(name, stuff, low, high, round_by=0.01, mirror=False, turn=None, segments
     soup.free()
 
 
+def block(name, stuff, corners, round_by=0.004, mirror=False):
+    """The body with flat faces that just holds all `corners`, its edges a little round. Faces that lean less than ten degrees apart count as one."""
+    soup = bmesh.new()
+    for corner in corners:
+        soup.verts.new(corner)
+    made = bmesh.ops.convex_hull(soup, input=soup.verts)
+    bmesh.ops.delete(soup, geom=list({e for e in made["geom_interior"] + made["geom_unused"] if isinstance(e, bmesh.types.BMVert)}), context="VERTS")
+    bmesh.ops.dissolve_limit(soup, angle_limit=np.radians(10), verts=soup.verts, edges=soup.edges)
+    bmesh.ops.recalc_face_normals(soup, faces=soup.faces)
+    bmesh.ops.bevel(soup, geom=soup.edges[:], offset=round_by, segments=3, profile=0.5, affect="EDGES", clamp_overlap=True)
+    soup.verts.index_update()
+    keep(name, stuff, [tuple(v.co) for v in soup.verts], [tuple(v.index for v in f.verts) for f in soup.faces], None, mirror)
+    soup.free()
+
+
 def wedge(name, stuff, front, back, round_by=0.003, mirror=False):
     """A block between two four-cornered ends, each given as its corners in order round it."""
     soup = bmesh.new()

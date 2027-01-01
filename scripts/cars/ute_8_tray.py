@@ -4,9 +4,9 @@ import numpy as np
 from cab import LEFT, wheel_house
 from panels import box, grown, panel, ring, rounded, smooth, sweep
 from pressing import Pressed
-from tub import bent, inner_tub
+from tub import Rolled, bent, inner_tub
 from ute_8_back import bumper
-from ute_8_skin import AXLES, GAP, SKIN, side, tail, u_behind
+from ute_8_skin import AXLES, GAP, SKIN, side, u_behind
 from ute_8_tail import ROUND as LAMP_ROUND, WEDGE, lamps
 
 HIND = (0, 1, 0)
@@ -16,32 +16,8 @@ ARCH = [(2.585, 0.500), (2.605, 0.600), (2.665, 0.735), (2.790, 0.862), (2.965, 
 ROUND = smooth(ARCH)
 
 
-def rolled(at, out, lean, v):
-    """Metal that goes on beyond its edge at `at` in a round bend, and then lies flat, inwards. `out`: outwards there; `lean`: at which angle it arrives, from
-    upright; `v`: how far on, as a share of all of it."""
-    bend = (EDGE - at[:, 2]) / (1 - np.sin(lean))  # its radius
-    turn = lean + np.minimum(v / 0.65, 1) * (np.pi / 2 - lean)
-    inwards = bend * (np.cos(lean) - np.cos(turn)) + 0.040 * np.maximum(v - 0.65, 0) / 0.35
-    return at + np.column_stack([-out * inwards[:, None], bend * (np.sin(turn) - np.sin(lean))])
-
-
-def tub_side(uv):
-    low = side(np.column_stack([uv[:, 0], np.minimum(uv[:, 1], BENDS)]))
-    edge, before = side(np.column_stack([uv[:, 0], np.full(len(uv), BENDS)])), side(np.column_stack([uv[:, 0], np.full(len(uv), BENDS - 0.012)]))
-    lean = np.arctan(np.linalg.norm((edge - before)[:, :2], axis=1) / 0.012)
-    out = np.column_stack(SKIN.round_at(uv[:, 0])[2:])
-    beyond = uv[:, 1] > BENDS
-    low[beyond] = rolled(edge, out, lean, (uv[:, 1] - BENDS) / OVER)[beyond]
-    return low
-
-
-def gate_skin(uv):
-    low = tail()(np.column_stack([uv[:, 0], np.minimum(uv[:, 1], BENDS + 0.016)]))
-    beyond = uv[:, 1] > BENDS + 0.016
-    if beyond.any():
-        edge = tail()(np.column_stack([uv[:, 0], np.full(len(uv), BENDS + 0.016)]))
-        low[beyond] = rolled(edge, np.tile((0.0, 1.0), (len(uv), 1)), np.full(len(uv), 0.12), (uv[:, 1] - BENDS - 0.016) / OVER)[beyond]
-    return low
+TUB = Rolled(SKIN, BENDS, EDGE, OVER)
+tub_side, gate_skin = TUB.side, TUB.gate
 
 
 def sides():

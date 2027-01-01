@@ -17,7 +17,7 @@ from studio import build  # noqa: E402
 from ute_8_body import body  # noqa: E402
 from ute_9_nose import front  # noqa: E402
 from ute_8_skin import AXLES, TYRE, WIDE  # noqa: E402
-from ute_8_tray import tray  # noqa: E402
+from ute_9_tray import tray  # noqa: E402
 from ute_9_wheel import twin_spokes  # noqa: E402
 
 TRACKS = (1.535, 1.550)
