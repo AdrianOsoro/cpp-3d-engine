@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "engine/base/files.hpp"
+#include "engine/voxel/looks.hpp"
 
 namespace engine {
 

@@ -12,7 +12,7 @@
 #include "engine/base/maths.hpp"
 #include "engine/view/lit_cells.hpp"
 #include "engine/view/daylight.hpp"
-#include "engine/voxel/looks.hpp"
+#include "engine/view/material.hpp"
 
 namespace engine {
 

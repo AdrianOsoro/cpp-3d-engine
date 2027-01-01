@@ -6,7 +6,7 @@
 #   engine/sound                     base and itself: what is to be heard, for any kind of game. The loudspeakers are in card, with all of SDL
 #   engine/minds                     base and itself: what creatures think with, for any kind of game
 #   engine/measure                   only itself: any program can be measured with it
-#   engine/voxel                     base and itself
+#   engine/voxel                     base and itself, and view/material.hpp, which says what a surface is made of, for cells and for all else
 #   engine/physics                   base, voxel and itself: it needs no picture and no window
 #   engine/ways                      base, voxel, physics and itself
 #   engine/change                    base, voxel and itself
@@ -71,7 +71,7 @@ endif()
 check("^engine/(base|animation)/" ${ROOT}/engine/animation)
 check("^engine/(base|sound)/" ${ROOT}/engine/sound)
 check("^engine/(base|minds)/" ${ROOT}/engine/minds)
-check("^engine/(base|voxel)/" ${ROOT}/engine/voxel)
+check("^engine/((base|voxel)/|view/material\\.hpp$)" ${ROOT}/engine/voxel)
 check("^engine/(base|voxel|physics)/" ${ROOT}/engine/physics)
 check("^engine/(base|voxel|physics|ways)/" ${ROOT}/engine/ways)
 check("^engine/(base|voxel|change)/" ${ROOT}/engine/change)
