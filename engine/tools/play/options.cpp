@@ -48,7 +48,7 @@ Options read_options(int argc, char** argv) {
         } else if (word == "--smooth") {
             const std::string how = next();
             out.smooth_over_time = how == "time";
-            out.smooth = out.smooth_over_time ? out.smooth : static_cast<int>(numbers(how).at(0));
+            out.smooth = out.smooth_over_time ? std::nullopt : std::optional(static_cast<int>(numbers(how).at(0)));  // the last word counts
         } else if (word == "--through-walls") {
             out.through_walls = true;
         } else if (word == "--traces") {

@@ -13,7 +13,7 @@
 
 #include "engine/base/maths.hpp"
 #include "engine/view/camera.hpp"
-#include "engine/voxel/looks.hpp"
+#include "engine/view/material.hpp"
 
 namespace engine {
 

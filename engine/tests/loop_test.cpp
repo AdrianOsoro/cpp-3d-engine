@@ -2,13 +2,19 @@
 // a short press, when nothing is drawn, and in which order all ends, also after an exception.
 #include "engine/app/loop.hpp"
 
+#include <unistd.h>
+
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <print>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "engine/base/log.hpp"
 #include "engine/measure/heap_count.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/fake_stage.hpp"
@@ -171,6 +177,37 @@ void test_pace() {
         }
         game.host.leave(0, Leave::now);
     });
+}
+
+// A world that cannot keep up with its own time loses some of it, and the log says so at the end: once, and only then.
+void test_lost_time() {
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("engine_loop_test_" + std::to_string(getpid()));
+    for (const auto& [pace, lost] : {std::pair{1.0, false}, {8.0, true}}) {  // eight times 0.05 s in each frame are 24 steps, and no more than eight are made
+        std::filesystem::remove_all(folder);
+        {
+            const LogFile log(folder, "loop");
+            Machine machine;
+            machine.clock.frame = 0.05;
+            play(machine, [pace](Played& game) {
+                game.host.go_at(pace);
+                game.on_frame = [](Played& self, Actions&, const Frame&) {
+                    if (self.frames == 11) {  // the first takes no time
+                        self.host.leave();
+                    }
+                };
+            });
+        }
+        int warnings = 0;
+        for (const auto& entry : std::filesystem::directory_iterator(folder)) {
+            std::ifstream file(entry.path());
+            for (std::string line; std::getline(file, line);) {
+                warnings += line.contains(" WARNING ") ? 1 : 0;
+                CHECK(!line.contains(" WARNING ") || line.contains("2.7 s"));
+            }
+        }
+        CHECK(warnings == (lost ? 1 : 0));
+    }
+    std::filesystem::remove_all(folder);
 }
 
 // In a test every picture is one step, however long it took to make.
@@ -491,6 +528,7 @@ int main() {
     test_steps();
     test_age_of_the_world();
     test_pace();
+    test_lost_time();
     test_step_each_picture();
     test_standing_still();
     test_hidden();

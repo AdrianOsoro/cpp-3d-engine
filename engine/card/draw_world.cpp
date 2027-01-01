@@ -71,8 +71,6 @@ SDL_GPUTexture* CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, con
                 const RenderPass world(buffer, "water and glass", targets, &deep);
                 WorldPass to{buffer, world.get(), next};
                 bind_world(to.pass);
-                surroundings->bind(to.pass, 10);
-                probes->bind(to.pass, 11);
                 draw_after_solid(to, frames, camera);
             }
             if (waters->any_in_view()) {
@@ -91,6 +89,8 @@ void CardPainter::Parts::bind_world(SDL_GPURenderPass* pass) const {
     bind_light(pass);
     lamps->bind(pass);
     bind_patterns(pass);
+    surroundings->bind(pass, 10);
+    probes->bind(pass, 11);
 }
 
 bool CardPainter::Parts::any_after_solid() const { return waters->any_in_view() || framed || !line_ends.empty() || !glass_runs.empty() || models->any_clear() || shapes->any_clear(); }
@@ -277,8 +277,6 @@ void CardPainter::Parts::draw_land(WorldPass& to) {
 }
 
 void CardPainter::Parts::draw_models_and_shapes(WorldPass& to, const Camera& camera) {
-    surroundings->bind(to.pass, 10);
-    probes->bind(to.pass, 11);
     // What stands still comes before the things that say where they were: whatever is drawn over one of those would else be taken for it.
     shapes->draw_ahead(to.buffer, to.pass);
     models->draw_solid(to.buffer, to.pass);

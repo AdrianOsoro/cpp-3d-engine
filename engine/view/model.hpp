@@ -35,7 +35,7 @@
 #include "engine/base/maths.hpp"
 #include "engine/base/rotation.hpp"
 #include "engine/things/motion.hpp"
-#include "engine/voxel/looks.hpp"
+#include "engine/view/material.hpp"
 
 namespace engine {
 

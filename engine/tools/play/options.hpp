@@ -21,8 +21,8 @@ struct Options {
     double memory = 1000;
     engine::Enlarge enlarge = engine::Enlarge::fsr1;
     std::optional<std::string> shadows;  // as view and sharp; a word as in Settings::shadows
-    int smooth = 4;
-    bool smooth_over_time = false;
+    std::optional<int> smooth;  // samples; none: as AppRules has it
+    bool smooth_over_time = true;  // the soft shade and the mirrors need it. --smooth SAMPLES turns all three off
     bool through_walls = false, borders = false;
     std::optional<std::size_t> creatures;
     std::vector<double> test;  // seconds, width, height

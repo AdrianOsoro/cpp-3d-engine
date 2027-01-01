@@ -7,6 +7,7 @@
 #include <span>
 #include <vector>
 
+#include "engine/view/material.hpp"
 #include "engine/voxel/section.hpp"
 
 namespace engine {
@@ -37,17 +38,6 @@ inline constexpr int kFine = 16;
 struct Box {
     std::array<std::uint8_t, 3> low{0, 0, 0}, high{kFine, kFine, kFine};
     friend bool operator==(const Box&, const Box&) = default;
-};
-
-struct Material {
-    float red = 1, green = 0, blue = 1;  // of linear light, so that light can be added up
-    float opacity = 1;
-    bool glows = false;
-    float rough = 1;  // 0: a mirror, 1: dull. See view/surface.hpp
-    float metal = 0;  // 1: metal
-    std::uint8_t pattern = 0;  // which of the painter's patterns, counted from 1, and 0 for none. Only on what is solid
-    std::uint8_t water = 0;  // for Layer::water: which of the painter's waters, counted from 1
-    friend bool operator==(const Material&, const Material&) = default;
 };
 
 struct Look {
