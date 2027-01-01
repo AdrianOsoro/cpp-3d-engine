@@ -106,8 +106,13 @@ void World::find_loads() {
         const std::uint32_t above = rises > 0 ? c.b : c.a, below = rises > 0 ? c.a : c.b;
         if (std::abs(rises) > kUnder && bodies_[above].per_kilo > 0 && matters(crowds_[rank_[island(above)]])) {
             resting_.push_back({above, bodies_[below].per_kilo > 0 ? below : UINT32_MAX});
-            shares_[above] += 1;
         }
+    }
+    // Two wholes may touch with many limbs, and they still are two.
+    std::ranges::sort(resting_, {}, [](const Resting& r) { return static_cast<std::uint64_t>(r.above) << 32 | r.below; });
+    resting_.erase(std::ranges::unique(resting_, {}, [](const Resting& r) { return static_cast<std::uint64_t>(r.above) << 32 | r.below; }).begin(), resting_.end());
+    for (const Resting& r : resting_) {
+        shares_[r.above] += 1;
     }
     // Each passes on what it weighs and what it bears, from one to the next, until nothing changes. Where each of a ring lies on the next that has no end.
     bool changes = true;
