@@ -212,13 +212,17 @@ public:
     void change(TextureId, const Image&) override {}
     void change(TextureId, const Relief&) override {}
     void forget(TextureId texture) override { textures_.remove(texture); }
+    void use_waters(std::span<const Water> waters) override { sorts = waters.size(); }
+    void use_patterns(const Patterns& patterns) override { sorts += patterns.images.size(); }
     void draw(const Snapshot& snapshot, std::span<const View> views) override {
+        seconds = snapshot.seconds;
         for (const MeshId mesh : snapshot.meshes()) {
             drawn += meshes_.find(mesh) == nullptr ? 0 : views.size();
         }
     }
     void forget_view(ViewId) override {}
-    std::size_t drawn = 0;
+    std::size_t drawn = 0, sorts = 0;
+    double seconds = 0;
 
 private:
     Handles<MeshId, std::size_t> meshes_;
@@ -238,9 +242,15 @@ void test_renderer() {
     snapshot.add({.at = {}, .mesh = round, .material = oak});
     snapshot.add({.at = {}, .mesh = gone, .material = oak});
     const std::array<View, 2> views{View{.id = ViewId{1}}, View{.id = ViewId{2}}};
+    renderer.use_waters(std::array{Water{}, Water{}});
+    renderer.use_patterns({.images = {Image{.width = 1, .height = 1, .rgba = {1, 2, 3, 255}}}, .reliefs = {}});
+    snapshot.seconds = 1e6 + 0.25;
     renderer.draw(snapshot, views);
     renderer.forget_view(ViewId{2});
     CHECK(counter.drawn == 2);  // the mesh that is there, in both
+    CHECK(counter.sorts == 3 && counter.seconds == 1e6 + 0.25);
+    snapshot.clear();
+    CHECK(snapshot.seconds == 0);
 }
 
 }  // namespace
