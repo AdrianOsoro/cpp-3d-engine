@@ -1075,6 +1075,16 @@ A snapshot (`render/`) on one thread, with 300 meshes and 80 materials in every 
 | 10,000 | 0.08 ms | 0.17 to 0.25 ms | 0.30 ms | 0.06 ms |
 | 100,000 | 0.9 ms | 2.2 to 3.2 ms | 4.2 ms | 0.8 ms |
 
+What the processor does for one picture of 10,000 things that all move, with 300 meshes, 80 materials and 8 pictures, which are 3,012 calls to the card either way;
+`build/engine/engine_renderer_bench` measures it. Middle of 120 pictures, six runs in turns, the card waited for in between:
+
+| | Telling what there is | `draw()` | `draw()` with the sun's shadows |
+|---|---|---|---|
+| `CardPainter`, lists kept by the game | 0.1 to 0.4 ms | 4.3 to 4.8 ms | 5.4 to 5.6 ms |
+| `CardRenderer`, a snapshot | 0.1 to 0.25 ms | 5.1 to 5.4 ms | 6.3 to 6.5 ms |
+
+The difference is sorting, and gathering what lies in the order of the snapshot. Most of the rest is SDL's and the driver's work for each call.
+
 Of the city's 6.55 million triangles, 59 % belong to closed rooms, which nobody outside sees except through a window, and
 46 % to small shapes (much of them the furniture in those rooms). Joining faces of different blocks would save only 10 %. In
 the suburb 41 % is grass. So the next savings are: rooms in a part of their own, drawn only when near; grass as two crossed

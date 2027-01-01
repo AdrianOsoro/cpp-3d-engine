@@ -63,11 +63,11 @@ struct CardRenderer::Inside {
     };
     struct Piece {  // a run of order() with what decides whether it can share a call with others
         std::uint32_t needs;  // the how manieth, in the order of the runs
+        ShapeHandle mesh;  // before the pictures: it costs the most to bind another one
         TextureHandle colour, relief;
-        ShapeHandle mesh;
         std::uint32_t run;
         friend auto operator<=>(const Piece&, const Piece&) = default;
-        bool shares_call(const Piece& other) const { return std::tie(needs, colour, relief, mesh) == std::tie(other.needs, other.colour, other.relief, other.mesh); }
+        bool shares_call(const Piece& other) const { return std::tie(needs, mesh, colour, relief) == std::tie(other.needs, other.mesh, other.colour, other.relief); }
     };
 
     Inside(Card& card, int samples) : parts(card, samples, afternoon()) {}
@@ -287,7 +287,7 @@ void CardRenderer::Inside::list(const Snapshot& snapshot) {
         const DrawRun& run = order.runs[i];
         needs += i > 0 && run.needs != order.runs[i - 1].needs ? 1 : 0;
         const SurfaceMaterial& material = material_of(run.material);
-        pieces.push_back({needs, texture_of(material.colour, false), texture_of(material.relief, true), handle_of(run.mesh), i});
+        pieces.push_back({needs, handle_of(run.mesh), texture_of(material.colour, false), texture_of(material.relief, true), i});
     }
     std::ranges::sort(pieces);
 
