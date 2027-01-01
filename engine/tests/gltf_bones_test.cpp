@@ -235,7 +235,8 @@ void test_damage() {
             bad[8 + k] = static_cast<std::uint8_t>(sum >> (8 * k));
         }
         try {
-            use(unpacked(bad));
+            std::vector<std::string> unknown;  // or the log is full of names
+            use(unpacked(bad, &unknown));
         } catch (const std::runtime_error&) {
             ++refused;
         }

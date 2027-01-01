@@ -28,7 +28,7 @@ class Viewed {
 public:
     // Reads the file and all that it needs, and looks how large it is. Throws std::runtime_error, one sentence with the name of the file, if it cannot be viewed. A model that a
     // scene names and that is missing is told, and the rest is shown; so are data of a game's own in a scene, which nobody here can know. `bare`: without the ground.
-    Viewed(engine::Renderer& renderer, const std::filesystem::path& file, bool bare, const Tell& tell);
+    Viewed(engine::Renderer& renderer, const std::filesystem::path& file, bool bare, const Tell& tell, Materials materials = Materials::point_by_point);
     ~Viewed();
     Viewed(const Viewed&) = delete;
     Viewed& operator=(const Viewed&) = delete;

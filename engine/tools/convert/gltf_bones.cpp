@@ -159,8 +159,11 @@ void Bones::add(const cgltf_node& node, std::uint32_t parent) {
 }
 
 std::uint8_t Bones::of(const cgltf_node& node, std::uint8_t otherwise) const {
+    return own(node).value_or(otherwise);
+}
+std::optional<std::uint8_t> Bones::own(const cgltf_node& node) const {
     const auto found = bone_of_.find(&node);
-    return found == bone_of_.end() ? otherwise : static_cast<std::uint8_t>(found->second);
+    return found == bone_of_.end() ? std::nullopt : std::optional(static_cast<std::uint8_t>(found->second));
 }
 
 // A bone has one way back from the model. Should a second mesh want another one, it gets a bone of its own, which hangs from the first and never moves.
