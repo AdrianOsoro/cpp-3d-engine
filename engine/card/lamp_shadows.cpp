@@ -7,6 +7,7 @@
 #include <tuple>
 
 #include "engine/card/view_state.hpp"
+#include "engine/render/from_eye.hpp"
 #include "engine/voxel/section.hpp"  // only how large cells and sections are
 
 namespace engine {
@@ -202,7 +203,7 @@ std::size_t Shadows::draw_lamp(SDL_GPUCommandBuffer* buffer, const CardParts& pa
         const FrameUniform frame{four(axes.right, wide),
                           four(axes.up, wide),
                           four(axes.forward, -std::max(sheet.body, 0.01F)),  // see onto_map.glsl
-                          {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), 0},
+                          whole_metres(metres, 0),
                           four(sheet.at - metres, kLampGrow),
                           {0, 0, 0, sheet.reach}, {}, {}, {}, {}, {}, {}, {}, {}};
         SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));

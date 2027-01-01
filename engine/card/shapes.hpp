@@ -57,7 +57,10 @@ public:
         std::uint64_t changes = 0;
     };
     const Kept* find(ShapeHandle shape) const { return kept_.find(shape); }
-    void send_changes(SDL_GPUCommandBuffer* buffer, ShapeHandle shape);  // the corners from change(), if the card does not have them yet
+    // For each picture: first begin(), then for each shape in it the corners from change(), if the card does not have them yet.
+    void begin() { sent_.clear(); }
+    void send_changes(SDL_GPUCommandBuffer* buffer, ShapeHandle shape);
+    void handed_in();
     const Programs& programs() const { return programs_; }
     const SkinProgram& skin_program() const { return skin_program_; }
     bool tell_once() { return !std::exchange(told_, true); }  // of a shape without a skin
@@ -68,6 +71,7 @@ private:
     Textures textures_;
     SkinProgram skin_program_;
     Handles<ShapeHandle, Kept> kept_;
+    std::vector<ShapeHandle> sent_;  // changes that go along with this picture
     bool told_ = false;
 };
 

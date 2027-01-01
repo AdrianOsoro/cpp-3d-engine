@@ -35,8 +35,14 @@ class CountingRenderer final : public Renderer {
 public:
     std::set<std::uint32_t> meshes, materials, textures;
     int given = 0;
+    std::size_t most_corners = 1'000'000;  // of a mesh with bones
 
-    MeshId keep(const Shape&) override { return static_cast<MeshId>(new_in(meshes)); }
+    MeshId keep(const Shape& mesh) override {
+        if (!mesh.skin.empty() && mesh.corners.size() > most_corners) {
+            throw std::invalid_argument("more corners than the card can move");  // as CardRenderer does, see card/skins.cpp
+        }
+        return static_cast<MeshId>(new_in(meshes));
+    }
     void change(MeshId, std::span<const ShapeCorner>) override {}
     void forget(MeshId one) override { CHECK(meshes.erase(static_cast<std::uint32_t>(one)) == 1); }
     MaterialId keep(const SurfaceMaterial&) override { return static_cast<MaterialId>(new_in(materials)); }
@@ -205,6 +211,55 @@ void test_scene() {
     }
 }
 
+// Of a game's own data nothing is left, and for some things that is all they had. Others hang on them or tell of them.
+void test_strange_data() {
+    CountingRenderer renderer;
+    Told told;
+    const auto shown = [&](std::string_view text) {
+        Viewed viewed(renderer, written("strange.scene", text), true, told.tell());
+        Snapshot snapshot;
+        viewed.fill(snapshot);
+        return snapshot.size();
+    };
+    const std::size_t alone = shown("scene 1\nthing 2 model=\"lamp.gltf\"\n  pose\nend\n");
+    CHECK(alone > 0);
+    CHECK(shown("scene 1\nthing 1 name=\"rules\"\n  weather rain=0.5\n  score\nthing 2 model=\"lamp.gltf\"\n  pose\n  without mood\nthing 3 model=\"lamp.gltf\"\n  score by=@1\nend\n") == alone);
+    CHECK(told.lines.size() == 3 && told.naming("'weather'") == 1 && told.naming("'score'") == 1 && told.naming("'mood'") == 1);
+    // Every line keeps its number, and what had no data from the beginning is a mistake as before.
+    Descriptions kinds;
+    kinds.add_engine_kinds();
+    std::vector<std::string> dropped;
+    CHECK(viewer::known_lines("scene 1\nthing 1\n  score\n  mood\nthing 2\n  score\n  pose\nthing 3\nend\n", kinds, dropped) == "scene 1\nthing 1\n\nbefore\nthing 2\n\n  pose\nthing 3\nend\n");
+}
+
+// A small thing so far out that floats lie eight metres apart: one looks at its middle, and as close as anywhere else.
+void test_far_away() {
+    CountingRenderer renderer;
+    Told told;
+    const auto view = [&](const std::string& at) { return Viewed(renderer, written("far.scene", "scene 1\nthing 1 model=\"lamp.gltf\"\n  pose at=" + at + "\nend\n"), false, told.tell()).camera({.yaw = 30, .pitch = 10}, 300, 200).eye; };
+    const Place near = view("0,0,0"), far = view("100000003,0,-100000001");
+    const Vec3 apart = (far - Place{100000003, 0, -100000001}) - (near - Place{});
+    CHECK(length(apart) < 1e-3F);
+    Viewed viewed(renderer, kFolder / "far.scene", false, told.tell());
+    Snapshot snapshot;
+    viewed.fill(snapshot);
+    const Place ground = snapshot.places().back();
+    CHECK(std::abs(ground.x - 100000003) < 2 && std::abs(ground.z + 100000001) < 2 && ground.y < 0 && told.lines.empty());
+}
+
+// The renderer does not take one of the models: that is told, and the others are there.
+void test_too_large() {
+    CountingRenderer renderer;
+    renderer.most_corners = 10;
+    std::filesystem::copy_file(kModels / "person.glb", kFolder / "person.glb", std::filesystem::copy_options::overwrite_existing);
+    {
+        Told told;
+        Viewed viewed(renderer, written("large.scene", "scene 1\nthing 1 model=\"person.glb\"\n  pose\nthing 2 model=\"lamp.gltf\"\n  pose\nend\n"), true, told.tell());
+        CHECK(told.lines.size() == 1 && told.naming("person.glb: more corners") == 1 && viewed.models().kept() == 1);
+    }
+    CHECK(renderer.is_empty() && throws<std::runtime_error>([&] { const Viewed alone(renderer, kFolder / "person.glb", true, [](const std::string&) {}); }));
+}
+
 // Exactly one line, which names the file and says `why`.
 void refused(const std::filesystem::path& file, std::string_view why) {
     CountingRenderer renderer;
@@ -297,6 +352,9 @@ int main() {
     std::filesystem::create_directories(kFolder);
     test_models();
     test_scene();
+    test_strange_data();
+    test_far_away();
+    test_too_large();
     test_wrong_files();
     test_options();
     test_png();

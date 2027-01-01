@@ -125,7 +125,7 @@ void Shapes::change(ShapeHandle shape, std::span<const ShapeCorner> corners) {
 // view, or several that are drawn in turns, two places are enough.
 void Shapes::send_changes(SDL_GPUCommandBuffer* buffer, ShapeHandle shape) {
     Kept* const kept = kept_.find(shape);
-    if (kept == nullptr || kept->next.empty()) {
+    if (kept == nullptr || kept->next.empty() || std::ranges::contains(sent_, shape)) {
         return;
     }
     const auto bytes = std::as_bytes(std::span(kept->next));
@@ -145,7 +145,16 @@ void Shapes::send_changes(SDL_GPUCommandBuffer* buffer, ShapeHandle shape) {
     const SDL_GPUTransferBufferLocation from{kept->way.get(), 0};
     const SDL_GPUBufferRegion to{kept->corners->get(), 0, size};
     SDL_UploadToGPUBuffer(pass.get(), &from, &to, true);
-    kept->next.clear();
+    sent_.push_back(shape);
+}
+
+void Shapes::handed_in() {
+    for (const ShapeHandle shape : sent_) {
+        if (Kept* const kept = kept_.find(shape)) {
+            kept->next.clear();
+        }
+    }
+    sent_.clear();
 }
 
 void ShapesInView::place(std::span<const ShapeGroup> groups) {
@@ -267,6 +276,7 @@ void ShapesInView::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, bool
     if (!before) {
         seen_before_.clear();
     }
+    all_.begin();
     for (const ShapeRun& group : groups_) {
         all_.send_changes(buffer, group.shape);
     }

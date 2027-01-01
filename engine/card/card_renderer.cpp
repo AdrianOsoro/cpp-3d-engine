@@ -52,6 +52,10 @@ void take_in_order(std::vector<Thing>& to, std::span<const Thing> from) {
 
 bool same_box(const std::optional<MirrorBox>& a, const std::optional<MirrorBox>& b) { return a.has_value() == b.has_value() && (!a || (a->from == b->from && a->low == b->low && a->high == b->high)); }
 
+// Also not if they have the same address one after the other, which can happen with what the pointers do not own.
+template <typename Thing>
+bool same_one(const std::shared_ptr<Thing>& a, const std::shared_ptr<Thing>& b) { return a == b && !a.owner_before(b) && !b.owner_before(a); }
+
 }  // namespace
 
 struct CardRenderer::Inside {
@@ -242,11 +246,11 @@ CardView& CardRenderer::Inside::state_for(const View& view, OfView& own) {
 
 // Large and seldom another one, so it is told by its address.
 void CardRenderer::Inside::take_shared(const Snapshot& snapshot) {
-    if (snapshot.day != day) {
+    if (!same_one(snapshot.day, day)) {
         parts.use_daylight(snapshot.day ? *snapshot.day : afternoon());
         day = snapshot.day;
     }
-    if (snapshot.probes != probes) {
+    if (!same_one(snapshot.probes, probes)) {
         parts.throw_light(snapshot.probes ? snapshot.probes->all() : LightProbes{});
         probes = snapshot.probes;
     }

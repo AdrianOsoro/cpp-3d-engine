@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "engine/card/view_state.hpp"
+#include "engine/render/from_eye.hpp"
 #include "engine/voxel/looks.hpp"  // only how large cells and sections are
 
 namespace engine {
@@ -366,7 +367,7 @@ std::size_t Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardParts& par
     const FrameUniform frame{four(small(axes.right), radius),
                       four(small(axes.up), radius),
                       four(small(axes.away), radius * static_cast<float>(kDeep)),
-                      {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), 0},
+                      whole_metres(metres, 0),
                       four(middle - metres, kGrow * static_cast<float>(rules.texel(job.turn.map))),
                       {}, {}, {}, {}, {}, {}, {}, {}, {}};  // these programs ask for no light
     SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));

@@ -78,8 +78,6 @@ void CardLitCells::send(SDL_GPUCommandBuffer* buffer) {
             SDL_UploadToGPUTexture(pass.get(), &from, &to, false);
         }
     }
-    waiting_.clear();
-    to_send_.clear();
 }
 
 void CardLitCells::bind(SDL_GPURenderPass* pass) const {

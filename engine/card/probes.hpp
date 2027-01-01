@@ -15,8 +15,9 @@ class CardProbes {
 public:
     explicit CardProbes(SDL_GPUDevice* device);  // there is always a picture, if only of a single point: programs want something to read
 
-    void take(const LightProbes& light);
+    void take(const LightProbes& light);  // if the card refuses, the light stays that was there
     void send(SDL_GPUCommandBuffer* buffer);
+    void handed_in() { to_send_.clear(); }
     void bind(SDL_GPURenderPass* pass, std::uint32_t slot) const;
     std::array<std::array<float, 4>, 2> frame(Place eye) const;  // probes_low and probes_size
 

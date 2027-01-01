@@ -74,8 +74,8 @@ std::byte* CardParts::stage(std::uint32_t block, std::uint32_t to, std::uint32_t
         if (!staging) {
             staging = make_transfer(device, "meshes on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, kStaging);
         }
-        // `true`: other memory, should the card still be fetching from this one.
-        staged = static_cast<std::byte*>(check(SDL_MapGPUTransferBuffer(device, staging.get(), true), "the way to the graphics card"));
+        // `true`: other memory, should the card still be fetching from this one. But not if something in it was called off with a picture and has to go along with the next.
+        staged = static_cast<std::byte*>(check(SDL_MapGPUTransferBuffer(device, staging.get(), staged_bytes == 0), "the way to the graphics card"));
     }
     // Neighbours here and there go in one copy.
     if (!copies.empty() && copies.back().block == block && copies.back().to + copies.back().bytes == to) {
@@ -88,12 +88,14 @@ std::byte* CardParts::stage(std::uint32_t block, std::uint32_t to, std::uint32_t
 }
 
 void CardParts::flush(SDL_GPUCommandBuffer* with) {
-    if (staged == nullptr) {
+    if (copies.empty()) {
+        staged_bytes = 0;  // all that lay there has been forgotten
         return;
     }
-    SDL_UnmapGPUTransferBuffer(device, staging.get());
-    staged = nullptr;
-    staged_bytes = 0;
+    if (staged != nullptr) {
+        SDL_UnmapGPUTransferBuffer(device, staging.get());
+        staged = nullptr;
+    }
     std::optional<Commands> own;
     if (with == nullptr) {
         with = own.emplace(device).get();
@@ -106,10 +108,15 @@ void CardParts::flush(SDL_GPUCommandBuffer* with) {
             SDL_UploadToGPUBuffer(pass.get(), &from, &to, false);
         }
     }
-    copies.clear();
     if (own) {
         own->hand_in("the graphics card took no meshes");
+        meshes_handed_in();
     }
+}
+
+void CardParts::meshes_handed_in() {
+    copies.clear();
+    staged_bytes = 0;
 }
 
 // One list of corners serves all rectangles; it only has to be as long as the longest mesh.

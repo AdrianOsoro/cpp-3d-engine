@@ -74,7 +74,6 @@ void CardParts::send_flat(CardView& view, SDL_GPUCommandBuffer* buffer) {
     const SDL_GPUTransferBufferLocation from{way.get(), 0};
     const SDL_GPUBufferRegion to{view.flat_buffer.get(), 0, bytes};
     SDL_UploadToGPUBuffer(pass.get(), &from, &to, true);
-    view.flat_changed = false;
 }
 
 void CardParts::draw_flat(const CardView& view, SDL_GPUCommandBuffer* buffer, const SDL_GPUColorTargetInfo& target) {
