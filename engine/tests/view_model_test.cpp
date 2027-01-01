@@ -73,6 +73,7 @@ std::size_t pixels_apart(const Picture& a, const Picture& b) {
     return out;
 }
 
+// Still missing: Materials::point_by_point, what the viewer does by itself, is compared with no picture here. That belongs here as soon as the card draws SurfaceMaterial::maps.
 void test_models(Card& card) {
     for (const std::string name : {"lamp.gltf", "chair.glb", "person.glb"}) {
         const bool has_bones = name == "person.glb";
