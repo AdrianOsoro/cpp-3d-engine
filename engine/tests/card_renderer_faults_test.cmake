@@ -1,6 +1,6 @@
 if(NOT TARGET engine_card)
   return()
 endif()
-engine_test(card_renderer_faults_test ON_CARD)
+engine_test(card_renderer_faults_test ON_CARD PARTS few all all_smoothed beginning beginning_smoothed first_smoothed old_light)
 include(${CMAKE_CURRENT_LIST_DIR}/refusing_card.cmake)
 engine_refuse_card(engine_card_renderer_faults_test)
