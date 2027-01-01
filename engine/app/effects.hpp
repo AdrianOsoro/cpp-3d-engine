@@ -29,8 +29,9 @@ inline std::vector<std::string> not_done(const Effects& asked, const Effects& do
     } else if (done.smooth_over_time && asked.samples.value_or(1) != 1) {
         out.push_back(std::format("edges are smoothed over time, so the {} samples that were asked for do not count", *asked.samples));
     }
-    if (!done.smooth_over_time && asked.samples && done.samples != asked.samples) {
-        out.push_back(std::format("{} samples were asked for and there are {}: it can be 1, 2, 4 or 8", *asked.samples, done.samples.value_or(kUsualSamples)));
+    const int samples = asked.samples.value_or(kUsualSamples), there = done.samples.value_or(kUsualSamples);
+    if (!done.smooth_over_time && there != samples) {
+        out.push_back(std::format("{} samples were asked for and there are {}: {}", samples, there, there == samples_near(samples) ? "it can be 1, 2, 4 or 8" : "the card cannot do more"));
     }
     if (asked.occlusion && !done.occlusion) {
         out.push_back(std::format("no soft shade where things stand close together: {}", done.smooth_over_time ? refused : "it needs edges that are smoothed over time"));

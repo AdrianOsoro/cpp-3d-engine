@@ -203,6 +203,7 @@ void CardPainter::draw_occlusion(bool wanted) {
     p.occlusion = std::move(made);
 }
 bool CardPainter::smooths_over_time() const { return parts_->smoother != nullptr; }
+int CardPainter::samples() const { return 1 << static_cast<int>(parts_->samples); }  // SDL counts 1, 2, 4 and 8 as 0, 1, 2 and 3
 void CardPainter::forget_pictures() {
     parts_->eye->forget();
     if (parts_->smoother) {
