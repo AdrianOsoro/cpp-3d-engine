@@ -18,6 +18,7 @@ constexpr float kShortest = 1e-9f;    // metres: what is shorter points nowhere
 template <typename Row, std::size_t kPoints, typename PointsOf, typename Fill>
 std::vector<Row> laid(std::size_t things, std::size_t points, const PointsOf& points_of, const Fill& fill) {
     std::vector<std::array<std::uint32_t, kPoints>> all;
+    all.reserve(things);
     for (std::size_t i = 0; i < things; ++i) {
         all.push_back(points_of(i));
     }
