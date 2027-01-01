@@ -24,6 +24,7 @@
 #   engine/tools/convert             base, animation, view and itself, and cgltf and stb_image, which nobody else may know
 #   engine/adapter, tests, tools     everything
 #   src, tests, plugin               nothing of engine/
+cmake_minimum_required(VERSION 3.28)  # run as a script it has no policies of its own, and older ones do not know IN_LIST
 function(find_strangers files allowed result)
   set(found "")
   foreach(file ${files})
