@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <numeric>
 
 #include "engine/base/profiler.hpp"
 #include "engine/card/painter_parts.hpp"
@@ -35,8 +36,8 @@ void Lamps::put(SDL_GPUCopyPass* pass, OnCard& one, std::span<const std::byte> f
     SDL_UploadToGPUBuffer(pass, &from, &region, true);
 }
 
-void Lamps::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, std::span<const float> marks) {
-    shadowed_ = 0;
+void Lamps::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, std::span<const float> marks, const std::optional<Place>& around) {
+    shadowed_ = near_ = 0;
     if (lamps_.empty()) {
         return;  // FrameUniform::shown says so, and nobody looks
     }
@@ -60,7 +61,19 @@ void Lamps::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, std::span<c
         }
     }
     grid_.fill(camera, plain_);
-    const std::span<const std::byte> boxes = std::as_bytes(std::span(grid_.boxes())), numbers = std::as_bytes(grid_.lists()), places = std::as_bytes(std::span(seen_));
+    numbers_.assign(grid_.lists().begin(), grid_.lists().end());
+    if (around) {
+        std::vector<std::uint32_t> all(lamps_.size());
+        std::iota(all.begin(), all.end(), 0U);
+        const Vec3 there = *around - camera.eye;
+        near_ = std::min(kNear, all.size());
+        std::ranges::partial_sort(all, all.begin() + static_cast<std::ptrdiff_t>(near_), {}, [&](std::uint32_t i) {
+            const Vec3 way = Vec3{seen_[2 * i][0], seen_[2 * i][1], seen_[2 * i][2]} - there;
+            return dot(way, way);
+        });
+        numbers_.insert(numbers_.end(), all.begin(), all.begin() + static_cast<std::ptrdiff_t>(near_));
+    }
+    const std::span<const std::byte> boxes = std::as_bytes(std::span(grid_.boxes())), numbers = std::as_bytes(std::span(numbers_)), places = std::as_bytes(std::span(seen_));
     make_room(lists_, boxes.size() + numbers.size());
     make_room(places_, places.size());
     const CopyPass pass(buffer, "send lamps");

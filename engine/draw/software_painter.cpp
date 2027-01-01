@@ -295,16 +295,18 @@ Vec3 SoftwarePainter::lit(const Material& material, Vec3 normal, Vec3 from_eye, 
     if (material.glows) {
         colour = colour * day_.glowing;
     } else {
-        colour = thrown_back(day_, material, normal, from_eye, corners, lit_cells_.at(camera_.eye + from_eye, normal));
-        for (const Lamp& lamp : lamps_) {
-            colour = colour + lit_by(lamp, lamp.at - camera_.eye, material, normal, from_eye);
-        }
+        Material painted = material;
         const float distance = std::sqrt(dot(from_eye, from_eye));
         if (in_cells && material.pattern == 0 && distance < 200) {
-            // Each block a little lighter or darker, so that near ones can be told apart. Not where a pattern makes one surface of them.
+            // Each block is painted a little lighter or darker, so that near ones can be told apart. Not where a pattern makes one surface of them.
             const auto cell = [&](double eye, float v, float outward) { return static_cast<int>(std::floor(eye + static_cast<double>(v) - 0.01 * static_cast<double>(outward))); };
             const std::uint32_t chance = mix_up(cell(camera_.eye.x, from_eye.x, normal.x), cell(camera_.eye.y, from_eye.y, normal.y), cell(camera_.eye.z, from_eye.z, normal.z)) & 0xff;
-            colour = colour * (1 + (static_cast<float>(chance) / 255 - 0.5F) * 0.16F * (1 - distance / 200));
+            const float by = 1 + (static_cast<float>(chance) / 255 - 0.5F) * 0.16F * (1 - distance / 200);
+            painted.red = std::min(painted.red * by, 1.0F), painted.green = std::min(painted.green * by, 1.0F), painted.blue = std::min(painted.blue * by, 1.0F);
+        }
+        colour = thrown_back(day_, painted, normal, from_eye, corners, lit_cells_.at(camera_.eye + from_eye, normal));
+        for (const Lamp& lamp : lamps_) {
+            colour = colour + lit_by(lamp, lamp.at - camera_.eye, painted, normal, from_eye);
         }
     }
     return colour;

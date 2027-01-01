@@ -50,6 +50,24 @@ vec3 by_pane(vec3 once) { return both_surfaces ? 2.0 / (1.0 + once) : vec3(1.0);
 float into_pane(float once) { return both_surfaces ? 1.0 / (1.0 + once) : 1.0; }
 #endif
 
+// How many of the tiny mirrors send light from there to the eye, and how many of them are seen. It is to be taken times what each mirrors, and the cosine to the light.
+float by_tiny_mirrors(float rough, vec3 normal, vec3 half_way, float across, float along) {
+    const float a = rough * rough, h = a * dot(normal, half_way);
+    const vec3 side = cross(normal, half_way);
+    const float spread = a / (dot(side, side) + h * h);
+    return spread * spread * 0.5 / (along * sqrt(across * across * (1.0 - a * a) + a * a) + across * sqrt(along * along * (1.0 - a * a) + a * a));
+}
+
+// Clear varnish alone, as it mirrors a lamp. `varnish`: where it looks, and how rough it is. Like back_from_sun() of something black.
+float back_from_varnish(vec4 varnish, vec3 to_eye, vec3 to_light) {
+    const float along = dot(varnish.xyz, to_light);
+    if (along <= 0.0) {
+        return 0.0;
+    }
+    const vec3 half_way = normalize(to_eye + to_light);
+    return along * mix(flatter(max(dot(half_way, to_light), 0.0)), 1.0, kAsGlass.r) * by_tiny_mirrors(max(varnish.w, kSmoothest), varnish.xyz, half_way, max(dot(varnish.xyz, to_eye), 1e-4), along);
+}
+
 // The part of the sun's light that goes on to the eye, for each colour. `sun_light` is what a white, dull face straight before the sun shows.
 // `at_once`: for the eye. The same for all lights, so it is read only once.
 vec3 back_from_sun(vec3 colour, vec2 look, vec4 at_once, vec3 normal, vec3 to_eye, vec3 to_sun) {
@@ -57,15 +75,13 @@ vec3 back_from_sun(vec3 colour, vec2 look, vec4 at_once, vec3 normal, vec3 to_ey
     if (along <= 0.0) {
         return vec3(0.0);
     }
-    const float even = max(look.x, kSmoothest), a = even * even;
-    const vec3 half_way = normalize(to_eye + to_sun), side = cross(normal, half_way);
-    const float h = a * dot(normal, half_way), spread = a / (dot(side, side) + h * h);
-    const float hidden = 0.5 / (along * sqrt(across * across * (1.0 - a * a) + a * a) + across * sqrt(along * along * (1.0 - a * a) + a * a));
+    const float even = max(look.x, kSmoothest);
+    const vec3 half_way = normalize(to_eye + to_sun);
     const vec4 from_sun = mirrored_at_once(even, along);
     const vec3 straight = mix(mirrors_so.rgb, colour, look.y);
     const float ends = mix(mirrors_so.w, 1.0, look.y);
     const vec3 back = comes_back(straight, ends, at_once.z);
-    vec3 mirrored = (straight + (ends - straight) * flatter(max(dot(half_way, to_sun), 0.0))) * (spread * spread * hidden) + back * (at_once.x * from_sun.x / max(at_once.z, 1e-6));
+    vec3 mirrored = (straight + (ends - straight) * flatter(max(dot(half_way, to_sun), 0.0))) * by_tiny_mirrors(even, normal, half_way, across, along) + back * (at_once.x * from_sun.x / max(at_once.z, 1e-6));
     const Inside way = inside_of(at_once);
     const float to_the_eye = goes_in(way, at_once.xy);
     float passes = to_the_eye * goes_in(way, from_sun.xy) / max(goes_in(way, at_once.zw), 1e-4);

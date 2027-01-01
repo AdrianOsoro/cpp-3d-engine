@@ -1,6 +1,7 @@
 // The surface of shapes. Their light follows the smooth normal; their shadow the flat triangle itself, because that is what the shadow map
 // holds, and a round thing would else darken itself in stripes.
 // Used by shape.frag, shape_moves.frag and those with holes, which define BOTH_SIDES. Needs `frame`.
+#define VARNISH
 #ifdef PANE
 #include "glass.glsl"
 #else
@@ -45,6 +46,12 @@ float with_relief(inout vec3 upright, float rough) {
     return lean(upright, right, down, texture(reliefs, vec3(on_image, layer)), rough);
 }
 
+// Called before light_from(), which meets the lamps.
+void lay_varnish(vec3 upright) {
+    under_varnish = true;
+    varnish = vec4(upright, bent(over.z, bend(upright)));
+}
+
 // Clear varnish over a surface, as on a car: it mirrors sharply by itself, and what it mirrors does not reach the paint below. It is smooth where the
 // paint has bumps.
 vec3 varnished(vec3 below, vec3 upright, vec3 side) {
@@ -59,7 +66,7 @@ vec3 varnished(vec3 below, vec3 upright, vec3 side) {
     const vec3 sun = frame.sun_light.rgb * back_from_sun(vec3(0.0), vec2(rough, 0.0), mirrored_at_once(rough, across), upright, to_eye, frame.to_sun.xyz) * sunlit;
     const vec3 left = below * (1.0 - over.y * mirrored);
     from_around *= 1.0 - over.y * mirrored;
-    return left + over.y * (seen * mirrored + sun);
+    return left + over.y * (seen * mirrored + sun + lamps_on_varnish);
 }
 
 vec4 colour_of_shape() {
@@ -72,7 +79,9 @@ vec4 colour_of_shape() {
     vec3 leaning = upright_side();
     const float even = bent(surface.w, bend(leaning)), rough = with_relief(leaning, even);
     const vec3 colour = surface.rgb * texture(pictures, vec3(on_image, layer)).rgb;
-    under_varnish = over.y > 0.0;
+    if (over.y > 0.0) {
+        lay_varnish(upright_side());
+    }
     vec3 light = light_from(colour, vec2(rough, own.w), leaning, flat_side, from_eye, 1.0, true, shines);
     if (over.w > 0.0 && over.x > 0.0) {  // a leaf: what shines on its back comes out in front in its own colour
         const vec3 behind = -upright_side();

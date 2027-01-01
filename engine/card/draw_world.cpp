@@ -95,7 +95,7 @@ void CardParts::draw_after_solid(CardView& view, WorldPass& to, Frames& frames, 
     }
 }
 
-// Lit as the world is, but for the lamps: which of them reach where is only known for what the eye sees.
+// Lit as the world is, but only by the lamps nearest to it: which of them reach where is only known for what the eye sees.
 void CardParts::take_surroundings(CardView& view, SDL_GPUCommandBuffer* buffer, const Camera& camera, bool new_frame) {
     const std::size_t sides = surroundings->begin(new_frame);
     if (sides == 0) {
@@ -104,7 +104,9 @@ void CardParts::take_surroundings(CardView& view, SDL_GPUCommandBuffer* buffer, 
     for (std::size_t i = 0; i < sides; ++i) {
         const Camera there = surroundings->next_side();
         FrameUniform frame = frame_of(view, there);
-        frame.shown[2] = frame.clouds_see[3] = 0;
+        frame.shown[2] = view.lamps.near_ones()[0], frame.shown[3] = view.lamps.near_ones()[1];
+        frame.clouds_see[3] = 0;
+        frame.before[3] = four(camera.eye - there.eye, 0);
         SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
         SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
         view.shadows.tell_where(buffer, there.eye);

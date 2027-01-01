@@ -41,7 +41,7 @@ struct Gap {
 };
 // Against the shape, which gets all light there is.
 constexpr std::array kGaps{
-    Gap{"each block its own", cell, "lit() in light.glsl makes each block without a pattern up to 8% lighter or darker"},
+    Gap{"each block its own", cell, "lit_face() in light.glsl paints each block without a pattern up to 8% lighter or darker"},
 };
 
 constexpr int kCell = 7;  // the cube is this cell of its section each way. Not any: some blocks are by chance as light as without "each block its own"

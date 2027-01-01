@@ -22,6 +22,7 @@
 #include "clouds.glsl"
 #include "shadow.glsl"
 #include "surface.glsl"
+bool under_varnish = false;  // then the varnish mirrors what the picture shows, and what lies below only the light round it: following that way twice costs twice
 #include "lamps.glsl"
 #include "around.glsl"
 #include "cell_light.glsl"
@@ -44,13 +45,12 @@ vec2 arrived = vec2(1.0, 0.0);  // and of the light from around, see reaches()
 // `side`: where the flat face itself looks, which is not `normal` on something that only seems round.
 // Returns the light that goes on to the eye; surface.cpp has the same as thrown_back().
 // The glitter of the sun on a wet road goes to the eye, and not to what mirrors the road; and few looks that meet it make a soft mirror grainy. So nothing
-// counts there for more than what is white and lit by the sun.
+// counts there for more than what is white and lit by the sun. But at night the sun says nothing: a lamp may be as bright as the eye can just still tell from white.
 vec3 without_glitter(vec3 light) {
     const vec3 bright = vec3(0.2126, 0.7152, 0.0722);
-    return light * min(1.0, dot(frame.sun_light.rgb, bright) / max(dot(light, bright), 1e-6));
+    const float most = max(dot(frame.sun_light.rgb, bright), 4.0 / max(abs(frame.shown.x), 1e-6));
+    return light * min(1.0, most / max(dot(light, bright), 1e-6));
 }
-
-bool under_varnish = false;  // then the varnish mirrors what the picture shows, and what lies below only the light round it: following that way twice costs twice
 
 vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, float corners, bool of_model, vec3 shines) {
     const vec3 to_eye = -normalize(from_eye);
@@ -102,15 +102,13 @@ vec3 outward_of(uint side) {
 }
 vec3 lit_face(vec3 colour, vec2 look, vec3 normal, uint side, vec3 from_eye, float corners, bool apart) {  // without the air before it
     const vec3 outward = outward_of(side);
-    vec3 light = light_from(colour, look, normal, outward, from_eye, corners, false, vec3(0.0));
     const float far = length(from_eye);
     if (apart && far < 200.0) {
-        // Each block a little lighter or darker. Not where a pattern makes one surface of them.
+        // Each block is painted a little lighter or darker; what it mirrors stays as it is. Not where a pattern makes one surface of them.
         const float chance = float(mix_up(cube_at(from_eye, outward, 1)) & 0xffu) / 255.0;
-        const float apart_by = 1.0 + (chance - 0.5) * 0.16 * (1.0 - far / 200.0);
-        light *= apart_by, from_around *= apart_by;
+        colour = min(colour * (1.0 + (chance - 0.5) * 0.16 * (1.0 - far / 200.0)), vec3(1.0));
     }
-    return light;
+    return light_from(colour, look, normal, outward, from_eye, corners, false, vec3(0.0));
 }
 vec3 lit(vec3 colour, vec2 look, vec3 normal, uint side, vec3 from_eye, float corners, bool apart) { return hazy(lit_face(colour, look, normal, side, from_eye, corners, apart), from_eye); }
 vec3 lit(vec3 colour, vec2 look, uint side, vec3 from_eye, float corners) { return lit(colour, look, outward_of(side), side, from_eye, corners, true); }

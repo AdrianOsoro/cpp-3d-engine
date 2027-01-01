@@ -3,6 +3,37 @@
 layout(std430, set = 2, binding = LAMPS_AT) readonly buffer LampLists { uvec2 lamp_boxes[16 * 9 * 24]; uint lamp_lists[]; };  // a box: from where in the lists, how many
 layout(std430, set = 2, binding = LAMPS_AT + 1) readonly buffer Lamps { vec4 lamps[]; };  // two each: from the eye, and how far it reaches; its light, and 0 or what lamp_arrives() wants to know
 
+#ifdef VARNISH
+vec4 varnish = vec4(0.0);  // where it looks, and how rough it is. Only looked at under_varnish
+vec3 lamps_on_varnish = vec3(0.0);  // and what it mirrors of the lamps that the two functions below have met
+#endif
+
+// As in view/lamps.cpp.
+float lamp_left(float metres, float reach) {
+    const float close = metres / reach, window = max(1.0 - close * close * close * close, 0.0);
+    return window * window / max(metres * metres, 0.01);
+}
+
+#ifdef TAKES_SURROUNDINGS
+// There the lists of the view do not hold. So Lamps::send() puts the numbers of the few nearest lamps behind them: shown.w says where, shown.z how many. old_eye
+// goes from where the picture is taken to the eye, from where lamps are counted.
+vec3 light_of_lamps(vec3 colour, vec2 look, vec4 at_once, vec3 normal, vec3 from_eye) { return vec3(0.0); }
+vec3 light_of_shadowed_lamps(vec3 colour, vec2 look, vec4 at_once, vec3 normal, vec3 side, vec3 from_eye) {
+    vec3 sum = vec3(0.0);
+    const vec3 to_eye = -normalize(from_eye);
+    for (uint i = 0u; i < uint(frame.shown.z); ++i) {
+        const uint lamp = 2u * lamp_lists[uint(frame.shown.w) + i];
+        const vec4 where = lamps[lamp], light = lamps[lamp + 1u];
+        const vec3 way = where.xyz + frame.old_eye.xyz - from_eye;
+        const float metres = length(way);
+        if (metres < where.w && metres >= 1e-4) {
+            const vec3 back = light.rgb * back_from_sun(colour, look, at_once, normal, to_eye, way / metres) * lamp_left(metres, where.w);
+            sum += light.w == 0.0 || back == vec3(0.0) ? back : back * lamp_arrives(-way, side, light.w, where.w);
+        }
+    }
+    return sum;
+}
+#else
 vec3 light_of_lamps(vec3 colour, vec2 look, vec4 at_once, vec3 normal, vec3 from_eye) {
     vec3 sum = vec3(0.0);
     if (frame.shown.z == 0.0) {  // there are none
@@ -20,8 +51,13 @@ vec3 light_of_lamps(vec3 colour, vec2 look, vec4 at_once, vec3 normal, vec3 from
         const vec3 way = where.xyz - from_eye;
         const float metres = length(way);
         if (metres < where.w && metres >= 1e-4) {
-            const float close = metres / where.w, window = max(1.0 - close * close * close * close, 0.0);
-            sum += lamps[lamp + 1u].rgb * back_from_sun(colour, look, at_once, normal, to_eye, way / metres) * (window * window / max(metres * metres, 0.01));
+            const vec3 light = lamps[lamp + 1u].rgb * lamp_left(metres, where.w);
+            sum += light * back_from_sun(colour, look, at_once, normal, to_eye, way / metres);
+#ifdef VARNISH
+            if (under_varnish) {
+                lamps_on_varnish += light * back_from_varnish(varnish, to_eye, way / metres);
+            }
+#endif
         }
     }
     return sum;
@@ -43,12 +79,22 @@ vec3 light_of_shadowed_lamps(vec3 colour, vec2 look, vec4 at_once, vec3 normal, 
         const float metres = length(way);
         if (metres < where.w && metres >= 1e-4) {
             const vec4 light = lamps[lamp + 1u];
-            const float close = metres / where.w, window = max(1.0 - close * close * close * close, 0.0);
-            const vec3 back = light.rgb * back_from_sun(colour, look, at_once, normal, to_eye, way / metres) * (window * window / max(metres * metres, 0.01));
-            if (back != vec3(0.0)) {
-                sum += back * lamp_arrives(-way, side, light.w, where.w);
+            const float left = lamp_left(metres, where.w);
+            const vec3 back = light.rgb * back_from_sun(colour, look, at_once, normal, to_eye, way / metres) * left;
+#ifdef VARNISH
+            const float shines = under_varnish ? back_from_varnish(varnish, to_eye, way / metres) * left : 0.0;
+#else
+            const float shines = 0.0;
+#endif
+            if (back != vec3(0.0) || shines > 0.0) {
+                const float arrives = lamp_arrives(-way, side, light.w, where.w);
+                sum += back * arrives;
+#ifdef VARNISH
+                lamps_on_varnish += light.rgb * (shines * arrives);
+#endif
             }
         }
     }
     return sum;
 }
+#endif

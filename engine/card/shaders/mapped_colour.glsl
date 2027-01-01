@@ -61,7 +61,9 @@ vec4 colour_of_mapped() {
     }
     const Point here = point_here();
     const vec3 side = side_to_eye();
-    under_varnish = over.y > 0.0;
+    if (over.y > 0.0) {
+        lay_varnish(upright_side());
+    }
     vec3 light = light_from(here.colour, here.look, here.upright, side, from_eye, here.corners, true, vec3(0.0)) + glow_here();
     if (over.y > 0.0) {
         arrived *= here.corners, mirrors_so = kAsGlass;
@@ -82,11 +84,13 @@ vec4 colour_of_mapped_glass() {
         return vec4(hazy(own.rgb * frame.sun_light.w, from_eye), there);
     }
     const vec3 side = side_to_eye();
-    const bool varnish = over.y > 0.0 && over.x == 0.0;
+    const bool varnished_over = over.y > 0.0 && over.x == 0.0;
     const float hidden = hidden_by_pane(over.x, here.look, here.upright, from_eye);
-    under_varnish = varnish;
+    if (varnished_over) {
+        lay_varnish(upright_side());
+    }
     vec3 light = light_from(here.colour * (1.0 - over.x), here.look, here.upright, side, from_eye, here.corners, true, vec3(0.0)) + glow_here();
-    if (varnish) {
+    if (varnished_over) {
         arrived *= here.corners, mirrors_so = kAsGlass, both_surfaces = false;
         light = varnished(light, upright_side(), side);
     }
