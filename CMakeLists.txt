@@ -132,9 +132,8 @@ add_test(NAME station_map_test COMMAND station_map_test)
 add_executable(level_crossing_test tests/level_crossing_test.cpp)
 target_link_libraries(level_crossing_test PRIVATE life real)
 target_compile_definitions(level_crossing_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
-add_failing_test(level_crossing_test COMMAND level_crossing_test MAY_PASS
-  SAYS "failed: (wrong|met) == 0"
-  REASON "crossings are found anew when more regions have been read; one that is new begins open, also with a train on it, and takes 5.5 s to shut")
+add_test(NAME level_crossing_test COMMAND level_crossing_test)
+set_tests_properties(level_crossing_test PROPERTIES SKIP_RETURN_CODE 77)
 
 add_executable(street_life_test tests/street_life_test.cpp)
 target_link_libraries(street_life_test PRIVATE life real)
