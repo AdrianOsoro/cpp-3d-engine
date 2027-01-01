@@ -16,6 +16,7 @@ int main(int argc, char** argv) {
         convert::Read read = convert::read_gltf(argv[1]);
         engine::Jobs jobs;
         engine::pack_pictures(read.model, jobs);
+        engine::order_triangles(read.model);
         engine::add_levels(read.model, jobs);
         engine::save_shape_model(argv[2], read.model);
         std::size_t triangles = 0;

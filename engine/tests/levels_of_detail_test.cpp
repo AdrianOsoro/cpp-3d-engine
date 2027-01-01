@@ -3,12 +3,15 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <print>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
 #include "engine/base/jobs.hpp"
+#include "engine/render/cache_order.hpp"
 #include "engine/render/levels_of_detail.hpp"
 #include "engine/render/simpler.hpp"
 #include "engine/tests/check.hpp"
@@ -106,6 +109,42 @@ void test_choice() {
     CHECK(changes <= 2);
 }
 
+// The same triangles in another order, each piece with its own; glass is not touched.
+void test_order(const ShapeModel& model) {
+    ShapeModel pieces = model;
+    const Shape& body = model.parts[0].shape;
+    Shape twice = body;  // the second half lies beside the first, and is a thing of its own
+    for (ShapeCorner corner : body.corners) {
+        corner.at.x += 5;
+        twice.corners.push_back(corner);
+    }
+    const auto corners = static_cast<std::uint32_t>(body.corners.size()), triangles = static_cast<std::uint32_t>(body.triangles.size());
+    std::ranges::transform(body.triangles, std::back_inserter(twice.triangles), [&](std::uint32_t corner) { return corner + corners; });
+    pieces.parts[0] = {.shape = twice, .material = 0};
+    pieces.meshes = {{.name = "a", .pieces = {{0, 0, corners, 0, triangles}}}, {.name = "b", .pieces = {{0, corners, corners, triangles, triangles}}}};
+    ShapeModel after = pieces;
+    order_triangles(after);
+    const auto sorted = [](std::span<const std::uint32_t> all) {  // each begins with its least corner, turned as it was
+        std::vector<std::array<std::uint32_t, 3>> out;
+        for (std::size_t i = 0; i < all.size(); i += 3) {
+            std::array<std::uint32_t, 3> one{all[i], all[i + 1], all[i + 2]};
+            std::ranges::rotate(one, std::ranges::min_element(one));
+            out.push_back(one);
+        }
+        std::ranges::sort(out);
+        return out;
+    };
+    for (std::size_t i = 0; i < model.parts.size(); ++i) {
+        const Shape &was = pieces.parts[i].shape, &is = after.parts[i].shape;
+        const std::size_t half = i == 0 ? triangles : was.triangles.size();
+        CHECK(sorted(std::span(is.triangles).first(half)) == sorted(std::span(was.triangles).first(half)) && sorted(std::span(is.triangles).subspan(half)) == sorted(std::span(was.triangles).subspan(half)));
+        CHECK(misses_for_each(is.triangles) <= misses_for_each(was.triangles) + 0.01);
+        CHECK((is.triangles == was.triangles) == (model.materials[i].clear > 0));
+    }
+    std::println("corners to work out for a triangle of a body: {:.2f}, and in order {:.2f}", misses_for_each(twice.triangles), misses_for_each(after.parts[0].shape.triangles));
+    CHECK(misses_for_each(after.parts[0].shape.triangles) < 0.8 * misses_for_each(twice.triangles));
+}
+
 }  // namespace
 
 int main() {
@@ -117,5 +156,6 @@ int main() {
     test_each_its_own();
     test_file(model);
     test_choice();
+    test_order(model);
     std::println("levels of detail: all good");
 }

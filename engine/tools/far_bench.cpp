@@ -4,6 +4,7 @@
 //     --detail PIXELS       so many may what is far away be off (1); 0: all is drawn as it was made
 //     --show-levels         each level of detail has a colour
 //     --pictures FOLDER     pictures of one car at 5, 15, 40 and 100 metres, and of the street
+//     --one METRES          instead of the street only the first car, so far away
 //     --drive HOW_MANY      so many pictures of the street in a row, 1/60 s each (300)
 //   CARD_CLOCK_PICTURES=times.txt SDL_VULKAN_LIBRARY=build/engine/libengine_card_clock.so build/engine/engine_far_bench --drive 300 car.shape
 #include <algorithm>
@@ -46,6 +47,7 @@ struct Options {
     CardLook look = viewer::kLook;
     std::filesystem::path pictures;
     int drive = 300;
+    double one = 0;  // metres
     std::vector<std::filesystem::path> models;
 };
 
@@ -62,6 +64,8 @@ Options read_options(int argc, char** argv) {
             out.look.show_levels = true;
         } else if (word == "--pictures") {
             out.pictures = next();
+        } else if (word == "--one") {
+            out.one = std::stod(next());
         } else if (word == "--drive") {
             out.drive = std::atoi(next());
         } else {
@@ -165,12 +169,17 @@ void take_pictures(CardRenderer& renderer, const Street& street, const std::file
     save(folder / "street.png", renderer);
 }
 
-void drive(Card& card, CardRenderer& renderer, const Street& street, int pictures) {
+void drive(Card& card, CardRenderer& renderer, const Street& street, const Options& options) {
     Snapshot snapshot;
     std::vector<double> times;
-    for (int i = -kWarm; i < pictures; ++i) {
+    for (int i = -kWarm; i < options.drive; ++i) {
         const double seconds = (i + kWarm) * kSecond;
-        street.fill(snapshot, seconds);
+        if (options.one > 0) {
+            street.begin(snapshot, seconds);
+            street.add(snapshot, 0, {0.5, 0, -options.one}, {}, 1, false);
+        } else {
+            street.fill(snapshot, seconds);
+        }
         const View view = looking({0.5, 1.6, -1.5 * std::sin(seconds)}, {0, 1.2, -30 - 1.5 * std::sin(seconds)});
         const Stopwatch watch;
         renderer.draw(snapshot, {&view, 1});
@@ -208,7 +217,7 @@ int main(int argc, char** argv) try {
         take_pictures(renderer, street, options.pictures, options.models.size());
     }
     if (options.drive > 0) {
-        drive(*card, renderer, street, options.drive);
+        drive(*card, renderer, street, options);
     }
     return 0;
 } catch (const std::exception& error) {

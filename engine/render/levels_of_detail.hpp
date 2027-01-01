@@ -21,4 +21,8 @@ std::vector<ShapeLevels> levels_of(std::span<const Shape* const> shapes, std::sp
 // Puts them into all parts of a model that has none.
 void add_levels(ShapeModel& model, Jobs& jobs);
 
+// Puts the triangles of each part in the order that costs a card the least, see cache_order.hpp: a fifth to a third fewer corners to work out. Each piece of a part keeps its own, and corners stay where
+// they are. Glass is left as it is, for there the order is seen.
+void order_triangles(ShapeModel& model);
+
 }  // namespace engine

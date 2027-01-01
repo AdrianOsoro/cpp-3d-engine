@@ -72,4 +72,29 @@ void add_levels(ShapeModel& model, Jobs& jobs) {
     }
 }
 
+void order_triangles(ShapeModel& model) {
+    std::vector<std::vector<ShapePiece>> pieces(model.parts.size());
+    for (const ShapeMesh& mesh : model.meshes) {
+        std::ranges::for_each(mesh.pieces, [&](const ShapePiece& piece) { pieces[piece.part].push_back(piece); });
+    }
+    for (std::size_t i = 0; i < model.parts.size(); ++i) {
+        Shape& shape = model.parts[i].shape;
+        const ShapeMaterial& material = model.materials[model.parts[i].material];
+        if (material.clear > 0 || (material.maps && material.maps->alpha == SurfaceAlpha::mixed)) {
+            continue;
+        }
+        if (pieces[i].empty()) {
+            pieces[i].push_back({.part = static_cast<std::uint32_t>(i), .corner = 0, .corners = static_cast<std::uint32_t>(shape.corners.size()), .triangle = 0, .triangles = static_cast<std::uint32_t>(shape.triangles.size())});
+        }
+        for (const ShapePiece& piece : pieces[i]) {
+            const std::span<std::uint32_t> triangles = std::span(shape.triangles).subspan(piece.triangle, piece.triangles);
+            const std::span<const ShapeCorner> corners = std::span(shape.corners).subspan(piece.corner, piece.corners);
+            Shape alone{.corners = {corners.begin(), corners.end()}, .triangles = {triangles.begin(), triangles.end()}};
+            std::ranges::for_each(alone.triangles, [&](std::uint32_t& corner) { corner -= piece.corner; });
+            const OrderedShape ordered = in_cache_order(alone);
+            std::ranges::transform(ordered.shape.triangles, triangles.begin(), [&](std::uint32_t corner) { return ordered.from[corner] + piece.corner; });
+        }
+    }
+}
+
 }  // namespace engine
