@@ -1,4 +1,4 @@
-# The game engine. The libraries `engine_core`, `engine_rigid` and `engine` stand on the standard library alone; `engine_replica` is the one bridge to the
+# The game engine. The libraries `engine_core`, `engine_rigid`, `engine_render` and `engine` stand on the standard library alone; `engine_replica` is the one bridge to the
 # generator. tests/layers.cmake makes sure that it stays so in both directions.
 #
 # A game in a repository of its own adds this folder and links engine_app; README.md shows how. It gets the libraries alone: tests,
@@ -31,6 +31,12 @@ target_link_libraries(engine PUBLIC engine_core)
 file(GLOB_RECURSE rigid_sources CONFIGURE_DEPENDS rigid/*.cpp)
 add_library(engine_rigid ${rigid_sources})
 target_link_libraries(engine_rigid PUBLIC engine_core)
+
+# What a picture shows, for games of any kind and for whoever draws it. A library of its own, so that the linker sees too that it needs nothing of cells: of view/
+# it uses only headers.
+file(GLOB render_sources CONFIGURE_DEPENDS render/*.cpp)
+add_library(engine_render ${render_sources})
+target_link_libraries(engine_render PUBLIC engine_core)
 
 if(NOT ENGINE_AT_HOME)
   include(card/card.cmake)
