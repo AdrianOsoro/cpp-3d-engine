@@ -1,4 +1,4 @@
-// A game without cells: it links engine_core, engine_rigid and engine_render and nothing else. All are linked whole, so whatever one of them needs from elsewhere
+// A game without cells: it links engine_core, engine_rigid, engine_render and engine_scene and nothing else. All are linked whole, so whatever one of them needs from elsewhere
 // the linker misses, and whatever it brings along tests/no_cells.cmake sees.
 #include <cmath>
 #include <vector>
