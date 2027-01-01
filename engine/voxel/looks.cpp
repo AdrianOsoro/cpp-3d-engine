@@ -1,6 +1,7 @@
 #include "engine/voxel/looks.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <stdexcept>
 
 #include "engine/voxel/rectangles.hpp"
@@ -20,28 +21,32 @@ public:
                     throw std::invalid_argument("a box of a shape is empty or leaves its cell");
                 }
             }
-            for (int y = box.low[1]; y < box.high[1]; ++y) {
-                for (int z = box.low[2]; z < box.high[2]; ++z) {
-                    for (int x = box.low[0]; x < box.high[0]; ++x) {
-                        filled_[index(x, y, z)] = true;
-                    }
+            const auto bits = [&](std::size_t axis) { return static_cast<std::uint16_t>((1U << box.high[axis]) - (1U << box.low[axis])); };
+            for (std::size_t y = box.low[1]; y < box.high[1]; ++y) {
+                for (std::size_t z = box.low[2]; z < box.high[2]; ++z) {
+                    along_x_[y][z] |= bits(0);
+                }
+                for (std::size_t x = box.low[0]; x < box.high[0]; ++x) {
+                    along_z_[y][x] |= bits(2);
                 }
             }
         }
     }
-    // In the terms of a side: `depth` along its axis, then u and v.
-    bool at(Side side, int depth, int u, int v) const {
-        std::array<int, 3> p{};
-        p[static_cast<std::size_t>(axis_of(side))] = depth;
-        p[static_cast<std::size_t>(u_axis_of(side))] = u;
-        p[static_cast<std::size_t>(v_axis_of(side))] = v;
-        return filled_[index(p[0], p[1], p[2])];
+    // In the terms of a side: a bit for each u, `depth` cells along its axis.
+    std::uint32_t row(Side side, std::size_t depth, std::size_t v) const { return axis_of(side) == 0 ? along_z_[v][depth] : axis_of(side) == 1 ? along_x_[depth][v] : along_x_[v][depth]; }
+    std::size_t count() const {
+        std::size_t sum = 0;
+        for (const Rows& rows : along_x_) {
+            for (const std::uint16_t row : rows) {
+                sum += static_cast<std::size_t>(std::popcount(row));
+            }
+        }
+        return sum;
     }
-    std::size_t count() const { return static_cast<std::size_t>(std::ranges::count(filled_, true)); }
 
 private:
-    static std::size_t index(int x, int y, int z) { return static_cast<std::size_t>((y * kFine + z) * kFine + x); }
-    std::array<bool, std::size_t{kFine} * kFine * kFine> filled_{};
+    using Rows = std::array<std::uint16_t, kFine>;
+    std::array<Rows, kFine> along_x_{}, along_z_{};  // the same cells twice: for each y and z a bit for each x, and for each y and x one for each z
 };
 
 }  // namespace
@@ -114,11 +119,9 @@ void LookTable::add(const Look& look, CellId id) {
             const int out = is_positive(side) ? 1 : -1, border = is_positive(side) ? kFine - 1 : 0;
             for (int depth = 0; depth < kFine; ++depth) {
                 std::array<std::uint32_t, kFine> rows{};
-                for (int v = 0; v < kFine; ++v) {
-                    for (int u = 0; u < kFine; ++u) {
-                        const bool shows = fine.at(side, depth, u, v) && (depth == border || !fine.at(side, depth + out, u, v));
-                        rows[static_cast<std::size_t>(v)] |= shows ? 1U << u : 0;
-                    }
+                for (std::size_t v = 0; v < rows.size(); ++v) {
+                    const std::uint32_t beyond = depth == border ? 0 : fine.row(side, static_cast<std::size_t>(depth + out), v);
+                    rows[v] = fine.row(side, static_cast<std::size_t>(depth), v) & ~beyond;
                 }
                 if (depth == border) {
                     Cover& cover = covers_.back()[index_of(side)];
