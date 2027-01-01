@@ -1,6 +1,6 @@
 // What simpler levels of a model are worth: how many triangles each has, how far it is off and how long it took to make; how many corners a card works out for each triangle, as
 // they come and put in order; and how many clusters that makes.
-//   engine_detail_bench [--save FOLDER] MODEL.glb ...    --save: also writes every level as FOLDER/NAME-LEVEL.shape, for engine_view_model, without what the model says of
+//   engine_detail_bench [--shine HOW_MUCH] [--save FOLDER] MODEL.glb ...    --shine: as in SimplerRules. --save: also writes every level as FOLDER/NAME-LEVEL.shape, for engine_view_model, without what the model says of
 //   its single things: that counts corners and triangles that are no longer there
 #include <algorithm>
 #include <cstdint>
@@ -59,7 +59,7 @@ std::vector<ShapePart::Before> still_there(const std::vector<ShapePart::Before>&
     return out;
 }
 
-void measure(const std::filesystem::path& file, const std::filesystem::path& folder, Jobs& jobs) {
+void measure(const std::filesystem::path& file, const std::filesystem::path& folder, float shine, Jobs& jobs) {
     ShapeModel model = convert::read_gltf(file).model;
     std::vector<const Shape*> shapes;
     shapes.reserve(model.parts.size());
@@ -69,7 +69,7 @@ void measure(const std::filesystem::path& file, const std::filesystem::path& fol
         original.add(part.shape);
     }
     const Stopwatch watch;
-    std::vector<SimplerThing> levels = simpler_levels(shapes, {}, &jobs);
+    std::vector<SimplerThing> levels = simpler_levels(shapes, {.shine = shine}, &jobs);
     const double levels_ms = watch.milliseconds();
     std::println("{}: {} parts, all levels in {:.0f} ms", file.stem().string(), shapes.size(), levels_ms);
     std::println("  level  triangles  error mm  misses  ordered  clusters  order ms  clusters ms  pack ms");
@@ -98,16 +98,19 @@ void measure(const std::filesystem::path& file, const std::filesystem::path& fol
 
 int main(int argc, char** argv) {
     std::filesystem::path folder;
+    std::string shine = "0";
     std::vector<std::filesystem::path> files;
     for (int i = 1; i < argc; ++i) {
         if (std::string_view(argv[i]) == "--save" && i + 1 < argc) {
             folder = argv[++i];
+        } else if (std::string_view(argv[i]) == "--shine" && i + 1 < argc) {
+            shine = argv[++i];
         } else {
             files.emplace_back(argv[i]);
         }
     }
     if (files.empty()) {
-        std::println(stderr, "engine_detail_bench [--save FOLDER] MODEL.glb ...");
+        std::println(stderr, "engine_detail_bench [--shine HOW_MUCH] [--save FOLDER] MODEL.glb ...");
         return 2;
     }
     try {
@@ -116,7 +119,7 @@ int main(int argc, char** argv) {
         }
         Jobs jobs;
         for (const std::filesystem::path& file : files) {
-            measure(file, folder, jobs);
+            measure(file, folder, std::stof(shine), jobs);
         }
     } catch (const std::exception& error) {
         std::println(stderr, "engine_detail_bench: {}", error.what());

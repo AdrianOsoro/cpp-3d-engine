@@ -26,6 +26,9 @@ struct SimplerRules {
     std::size_t triangles = 0;                                // no more than these, if it can be had; 0: as few as `error` allows
     float error = std::numeric_limits<float>::infinity();     // metres, and never more than this
     bool borders_stay = false;                                // where another shape touches that is made simpler by itself, or not at all: every corner of an open border stays
+    // How much light that falls wrongly counts beside a surface that lies wrongly. 0: only at each corner that goes, which will do for what is dull. About 1.5 for what mirrors, such as the paint of
+    // a car: else light runs in streaks along the gaps round its doors. A level of the same size is then farther off.
+    float shine = 0;
 };
 struct SimplerShape {
     Shape shape;

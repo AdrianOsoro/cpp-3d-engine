@@ -26,11 +26,14 @@ constexpr std::size_t kCloseEnough = 100;  // of the triangles one in so many ma
 class Simplifying {
 public:
     Simplifying(std::span<const Shape* const> shapes, const SimplerRules& rules, Jobs* jobs) : shapes_(shapes), jobs_(jobs), all_(joined(shapes)) {
+        if (!(rules.shine >= 0 && std::isfinite(rules.shine))) {
+            throw std::invalid_argument("how much light counts for a simpler shape is a number, not less than 0");
+        }
         if (!(rules.error >= 0)) {
             throw std::invalid_argument("how far a simpler shape may be off is a number of metres, not less than 0");
         }
-        const double most = kBeyond * static_cast<double>(rules.error) / all_.size;
-        done_ = collapse(shapes, all_, {.triangles = rules.triangles, .cost = most * most, .borders_stay = rules.borders_stay});
+        const double shine = static_cast<double>(rules.shine), most = kBeyond * (1 + shine) * static_cast<double>(rules.error) / all_.size;
+        done_ = collapse(shapes, all_, {.triangles = rules.triangles, .cost = most * most, .borders_stay = rules.borders_stay, .shine = shine});
         is_used_.assign(all_.points.size(), 0);
         std::ranges::for_each(all_.triangles, [&](std::uint32_t corner) { is_used_[all_.point_of[corner]] = 1; });
     }

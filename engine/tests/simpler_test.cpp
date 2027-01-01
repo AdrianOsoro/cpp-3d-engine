@@ -236,6 +236,44 @@ void extra_counts() {
     }
 }
 
+// How wrongly light falls on the new one: the mean of the squares of how far its normals are from the old ones, asked at every old corner.
+double light_off(const Shape& old, const Shape& made) {
+    double sum = 0;
+    for (const ShapeCorner& one : old.corners) {
+        NearOnTriangle best{.squared = 1e9};
+        Exact3 normal;
+        for (std::size_t i = 0; i < made.triangles.size(); i += 3) {
+            const ShapeCorner &a = made.corners[made.triangles[i]], &b = made.corners[made.triangles[i + 1]], &c = made.corners[made.triangles[i + 2]];
+            if (const NearOnTriangle near = near_on(exact(one.at), exact(a.at), exact(b.at), exact(c.at)); near.squared < best.squared) {
+                best = near, normal = exact(a.normal) * near.shares[0] + exact(b.normal) * near.shares[1] + exact(c.normal) * near.shares[2];
+            }
+        }
+        const Exact3 turned = unit_or(normal, {}) - exact(one.normal);
+        sum += dot(turned, turned);
+    }
+    return sum / static_cast<double>(old.corners.size());
+}
+
+// Two doors, a little round, and the gap between them, where the surface turns away within a few millimetres: with `shine` the light on them stays as it was for longer.
+void shine_keeps_the_light() {
+    constexpr int kParts = 80;
+    const Shape doors = net(kParts, kParts, [](float u, float v) {
+        const float x = (u - 0.5F) * 0.4F, y = (v - 0.5F) * 0.4F, from = x - y * y, in = std::max(1 - from * from / 0.0004F, 0.0F);  // the gap is 4 cm wide, 1 cm deep and bent
+        const float slope = in > 0 ? 2 * in * 2 * from / 0.0004F * 0.01F : 0;
+        return corner_at({x, y, -0.01F * in * in - 0.2F * y * y}, unit(Vec3{-slope, slope * 2 * y + 0.4F * y, 1}));
+    });
+    const std::size_t triangles = 300;
+    const SimplerShape dull = simpler(doors, {.triangles = triangles}), bright = simpler(doors, {.triangles = triangles, .shine = 1.5F});
+    must_come_from(dull, doors), must_come_from(bright, doors);
+    const double dull_off = light_off(doors, dull.shape), bright_off = light_off(doors, bright.shape);
+    std::println("two doors of {} triangles as {}: light {:.6f} off by {:.3f} mm, with shine {:.6f} off by {:.3f} mm", doors.triangles.size() / 3, triangles, dull_off, static_cast<double>(dull.error) * 1000, bright_off,
+                 static_cast<double>(bright.error) * 1000);
+    CHECK(bright_off < 0.7 * dull_off);
+    const SimplerShape flat = simpler(square(40), {.error = 0, .shine = 1.5F});
+    CHECK(flat.shape.triangles.size() == 6);
+    CHECK(throws<std::invalid_argument>([&] { simpler(doors, {.shine = -1}); }) && throws<std::invalid_argument>([&] { simpler(doors, {.shine = std::nanf("")}); }));
+}
+
 void small_pieces_go() {
     Shape old = square(20);
     Shape crumb = cube(1);
@@ -250,7 +288,7 @@ void nothing_strange_hurts() {
     Jobs jobs(3);
     for (const auto& [name, shape] : strange_shapes()) {
         const Stopwatch watch;
-        for (const SimplerRules& rules : {SimplerRules{}, SimplerRules{.triangles = 10}, SimplerRules{.error = 0.01F}, SimplerRules{.triangles = 50, .borders_stay = true}}) {
+        for (const SimplerRules& rules : {SimplerRules{}, SimplerRules{.triangles = 10}, SimplerRules{.error = 0.01F}, SimplerRules{.triangles = 50, .borders_stay = true}, SimplerRules{.shine = 1.5F}}) {
             const SimplerShape made = simpler(shape, rules, &jobs);
             must_come_from(made, shape);
             CHECK(std::isfinite(made.error) && made.error >= 0 && made.error <= rules.error && made.shape.triangles.size() <= shape.triangles.size());
@@ -310,6 +348,7 @@ int main() {
     what_touches_stays_together();
     bones_count();
     extra_counts();
+    shine_keeps_the_light();
     small_pieces_go();
     nothing_strange_hurts();
     always_the_same();

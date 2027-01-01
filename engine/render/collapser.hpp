@@ -102,6 +102,7 @@ private:
     bool is_left_alone(std::uint32_t across, std::uint32_t point, std::uint32_t onto);
     bool may(std::uint32_t point, std::uint32_t onto);
     double in_the_air(std::uint32_t point, std::uint32_t onto, double enough) const;
+    double shaded_wrong(std::uint32_t point, std::uint32_t onto, double enough) const;
     double missed(std::uint32_t point, std::uint32_t onto, double& looks) const;
     double extra_lost(std::uint32_t own, const std::array<std::uint32_t, 3>& there, const std::array<double, 3>& shares, double area) const;
     double skin_apart(std::uint32_t a, std::uint32_t b) const;
