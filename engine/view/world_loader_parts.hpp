@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <condition_variable>
 #include <cstddef>
@@ -49,6 +50,8 @@ struct WorldLoader::Shared {
     std::vector<RemadePart> remade;
     std::vector<Settled> settled;
     std::shared_ptr<const Kinds> kinds;
+    std::shared_ptr<const Patterns> patterns;  // until the painter gets them
+    std::atomic<bool> patterns_begun = false;
     std::vector<std::string> problems;
     std::size_t under_way = 0, urgent_under_way = 0;
     bool closing = false;

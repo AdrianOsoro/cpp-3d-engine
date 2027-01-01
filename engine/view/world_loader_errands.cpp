@@ -67,14 +67,20 @@ WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& sou
         }
         // Every region has numbers of its own for its blocks; in memory one number means the same everywhere.
         std::vector<CellId> new_ids;
+        std::size_t needed = 1;  // names that have to have looks: all up to the last of these
         for (const std::string& name : region->names) {
             new_ids.push_back(shared.names->number(name));
+            needed = std::max(needed, new_ids.back() + std::size_t{1});
         }
         std::shared_ptr<const Kinds> kinds;
         {
+            const std::scoped_lock lock(shared.mutex);
+            kinds = shared.kinds;
+        }
+        if (!kinds || kinds->names < needed) {  // most find all they need there, and wait for nobody
             const std::scoped_lock lock(shared.kinds_mutex);
             fresh.for_all = true;
-            kinds = make_kinds(shared, source);
+            kinds = make_kinds(shared, source, needed);
             fresh.for_all = false;
         }
         for (PackedSection& section : region->sections) {
@@ -118,8 +124,12 @@ void WorldLoader::ask_region(const Key& key, RegionSlot& slot) {
     errands_.send([shared = shared_.get(), source = &source_, save = save_, key, have = slot.levels, finest = kept_from(slot.needed), given_up = &slot.given_up, rubbish = std::exchange(rubbish_, {})] {
         const bool useless = *given_up || shared->is_closing();
         NewRegion fresh = useless ? NewRegion{.key = key, .levels = {}, .problem = {}, .given_up = true} : load_region(*shared, *source, save, key, have, finest);
+        {
+            const std::scoped_lock lock(shared->mutex);
+            shared->regions.push_back(std::move(fresh));
+        }
+        make_patterns(*shared, *source);
         const std::scoped_lock lock(shared->mutex);
-        shared->regions.push_back(std::move(fresh));
         shared->one_done(shared->under_way);
     });
 }
