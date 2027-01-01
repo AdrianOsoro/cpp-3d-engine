@@ -20,6 +20,10 @@ layout(location = 12) out vec4 tint;
 layout(location = 13) flat out vec4 mirrors;
 #endif
 
+vec3 level_colour(uint level) {  // for a look at the levels of detail, see CardLook::show_levels
+    return level == 0u ? vec3(0.9) : clamp(abs(fract(vec3(0.0, 0.67, 0.33) + 0.33 - 0.08 * float(level - 1u)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+}
+
 invariant gl_Position;  // two programs of the card draw what has holes, and have to agree to the last bit
 
 void put_corner() {
@@ -28,6 +32,9 @@ void put_corner() {
     from_eye = place_in(thing, corner.at.xyz) + shift.xyz;
     const Surface made = surfaces[thing.made.x];
     surface = made.surface;
+    if (thing.made.y != 0u) {
+        surface.rgb = level_colour(thing.made.y - 1u);
+    }
     own = made.own;
     over = made.over;
 #ifdef MAPPED

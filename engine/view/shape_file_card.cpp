@@ -1,10 +1,13 @@
 // Packed pictures in a file: how many, and then for each
 //   u8 of which list it is (ShapeModel's pictures, reliefs, numbers), u32 its place there, u8 its PictureKind, u8 how many layers, and for each of these
 //     u8 its Packing, u32 width and u32 height, and the blocks of all sizes from that one down to a single point.
+// Simpler levels of a part: four numbers f32, the middle and the radius of the ball round the thing, u32 how many levels there are, and for each
+//   u32 how many numbers of corners, f32 its error and f32 that for the eye, and those numbers, u32 each.
 #include "engine/view/shape_file_card.hpp"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <span>
 #include <stdexcept>
@@ -33,6 +36,9 @@ PackedPicture take_layer(ByteReader& from) {
     }
     return out;
 }
+
+void put(ByteWriter& to, float value) { to.number(std::bit_cast<std::uint32_t>(value)); }
+float take_float(ByteReader& from) { return std::bit_cast<float>(from.number<std::uint32_t>()); }
 
 }  // namespace
 
@@ -75,6 +81,29 @@ void take_packed_pictures(ByteReader& from, ShapeModel& model) {
         one.kind = static_cast<PictureKind>(from.number<std::uint8_t>());
         for (auto layers = from.number<std::uint8_t>(); layers > 0; --layers) {
             one.layers.push_back(take_layer(from));
+        }
+    }
+}
+
+void put_levels(ByteWriter& to, const ShapeLevels& levels) {
+    put(to, levels.middle.x), put(to, levels.middle.y), put(to, levels.middle.z), put(to, levels.radius);
+    to.number(static_cast<std::uint32_t>(levels.levels.size()));
+    for (const ShapeLevel& one : levels.levels) {
+        to.number(one.count), put(to, one.error), put(to, one.seen);
+        std::ranges::for_each(std::span(levels.triangles).subspan(one.first, one.count), [&](std::uint32_t corner) { to.number(corner); });
+    }
+}
+
+void take_levels(ByteReader& from, ShapeLevels& levels) {
+    levels.middle.x = take_float(from), levels.middle.y = take_float(from), levels.middle.z = take_float(from), levels.radius = take_float(from);
+    for (auto many = from.number<std::uint32_t>(); many > 0; --many) {
+        ShapeLevel& one = levels.levels.emplace_back();
+        one.first = static_cast<std::uint32_t>(levels.triangles.size()), one.count = from.number<std::uint32_t>(), one.error = take_float(from), one.seen = take_float(from);
+        if (levels.levels.size() > kMostLevels || one.count > from.left() / sizeof(std::uint32_t)) {
+            throw std::runtime_error("the simpler levels of a part are more than there can be");
+        }
+        for (std::uint32_t i = 0; i < one.count; ++i) {
+            levels.triangles.push_back(from.number<std::uint32_t>());
         }
     }
 }

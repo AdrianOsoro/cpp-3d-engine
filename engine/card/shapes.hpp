@@ -22,6 +22,7 @@
 #include "engine/platform/painter.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/shape.hpp"
+#include "engine/view/shape_levels.hpp"
 
 namespace engine {
 
@@ -50,7 +51,7 @@ public:
     void change(Programs& programs) { std::swap(programs_, programs); }
     void take(MappedPrograms&& programs) { programs_.mapped = std::move(programs); }
 
-    ShapeHandle keep(const Shape& shape);
+    ShapeHandle keep(const Shape& shape, const ShapeLevels& levels = {});
     void forget(ShapeHandle shape);
     void change(ShapeHandle shape, std::span<const ShapeCorner> corners);  // see Painter::change_shape()
     Textures& textures() { return textures_; }
@@ -65,6 +66,9 @@ public:
         Skins::Kept skin;  // only of a shape that bends with bones
         std::uint32_t count = 0;  // of indices
         Caster around{};
+        std::vector<ShapeLevel> levels;  // simpler ones, in the same indices behind its own; and the ball round the whole thing of which it is a part
+        Caster whole{};
+        bool has_levels() const { return !levels.empty() && changes == 0; }  // what they say of how far off they are holds only for the corners they were made for
         // Only of a shape that changes:
         std::vector<Corners> older;  // where its corners lay. A view holds those of its last picture; the others are free for the next change
         CardTransfer way;
@@ -101,7 +105,8 @@ private:
 struct PlacedShape {  // ShapeThing in shape.glsl
     Placement at;
     std::uint32_t made = 0;  // of what: its number in WornSurfaces
-    std::array<std::uint32_t, 3> spare{};
+    std::uint32_t shows_level = 0;  // 1 and its level, if that is to be seen
+    std::array<std::uint32_t, 2> spare{};
 };
 static_assert(sizeof(PlacedShape) == 64);
 
@@ -127,6 +132,9 @@ class ShapesInView {  // those that are placed in one view
 public:
     ShapesInView(SDL_GPUDevice* device, Shapes& all) : device_(device), all_(all), own_(device), old_(device), skins_(device) {}
 
+    // A thing far away is drawn with fewer triangles if its shape has them: off by no more than so many pixels of a picture so high. 0: all are as they were made.
+    // `shown`: each level has a colour.
+    void allow(float pixels, int height, bool shown = false);
     void place(std::span<const ShapeGroup> groups);  // the spans in them must stay until send()
     void place(std::span<const ShapeRun> runs);      // and here too. Their things are made of what is in Shapes::worn()
 
@@ -143,7 +151,11 @@ public:
     // `reaches`: whether the shadow of what is in such a ball, from the eye, may fall into it.
     using Wanted = std::function<bool(const Caster&)>;
     enum class Which : std::uint8_t { all, staying, others };  // see ShapeGroup::stays
-    std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift, Which which, const Wanted& reaches) const;
+    // `allowed`: so many metres may the shadow of what is in such a ball be off.
+    using Allowed = std::function<float(const Caster&)>;
+    static constexpr float kOfATexel = 0.5F;  // what is good for a shadow map: its edges are smoothed over more than that
+    static Allowed allowed_of_lamp(Vec3 from, float texel);  // `from`: where it is, from the eye. `texel`: what one covers a metre away
+    std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift, Which which, const Wanted& reaches, const Allowed& allowed) const;
     std::uint64_t staying() const { return staying_; }  // one number for all of this picture that stays; 0 if nothing does
     // Into a picture of depths as the eye sees them, whose own pipeline is bound. Without what only throws a shadow, or is clear; and as if nothing had holes.
     void draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const;
@@ -193,8 +205,17 @@ private:
     bool list_bending(const Kept& shape, const ShapeRun& group, Shown shown);
     // These return how many triangles that were. The first draws `things` of a group's from `from` on, the second those that are `wanted`, a call for each run of them.
     enum class Reads : std::uint8_t { plain, maps };  // what the corners' program in use asks for: with maps it has MAPPED, see shape.glsl
-    std::size_t draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things) const;
-    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, const Wanted& wanted) const;
+    using LevelOf = std::function<std::uint32_t(std::uint32_t thing)>;  // of a group
+    std::size_t draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things, std::uint32_t level) const;
+    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, const Wanted& wanted, const LevelOf& level_of) const;
+    // In shapes_levels.cpp:
+    void begin_levels(bool before);
+    void choose_levels(const Kept& shape, const ShapeRun& group, bool known, bool bent);
+    LevelOf levels_within(const Kept& shape, std::uint32_t first, const Allowed& allowed) const;
+    static Allowed allowed_around(Vec3 from);  // in a picture of the surroundings
+    LevelOf levels_of_eye(std::uint32_t first) const {
+        return [levels = std::span(levels_).subspan(first)](std::uint32_t thing) -> std::uint32_t { return levels[thing]; };
+    }
     bool seen(const Caster& ball) const;
 
     SDL_GPUDevice* device_;
@@ -211,6 +232,29 @@ private:
     WornSurfaces* worn_ = &own_;       // whichever holds for this picture
     std::vector<Shown> shown_;
     std::vector<Caster> casters_;
+    struct Whole {  // the thing that the one in casters_ is a part of
+        Caster ball{};
+        float size = 1;
+    };
+    std::vector<Whole> wholes_;
+    std::vector<std::uint32_t> order_;  // and which of its group each is
+    std::vector<std::uint8_t> levels_;  // and its level for the eye
+    struct Picked {
+        Whole whole;
+        std::uint8_t level = 0;
+        std::uint32_t thing = 0;
+    };
+    std::vector<Picked> picked_;
+    struct Chosen {  // what the next picture has to know, of those that are not as they were made
+        std::uint64_t who = 0;
+        std::uint32_t kind = 0;
+        std::uint8_t level = 0;
+        friend auto operator<=>(const Chosen&, const Chosen&) = default;
+    };
+    std::vector<Chosen> chosen_, chosen_before_;  // the second in order
+    float allowed_pixels_ = 0, height_ = 0;
+    bool levels_shown_ = false;
+    float metres_for_each_ = 0;  // that it is away: so many it may be off
     std::uint64_t staying_ = 0;
     Camera camera_;  // of this picture
     struct Pane {  // a thing that light passes through

@@ -41,6 +41,9 @@ void CardRenderer::look(ViewId view, const CardLook& look) {
     if (!(look.share >= 0.5 && look.share <= 1)) {
         throw std::invalid_argument("the scene can be drawn with 0.5 to 1 of the pixels");
     }
+    if (!(look.detail >= 0 && std::isfinite(look.detail))) {
+        throw std::invalid_argument("how many pixels a simpler shape may be off is a number, not less than 0");
+    }
     Inside::OfView& own = inside_->of(view);
     own.looks_so = own.looks_so && own.look == look;
     own.look = look;
@@ -111,6 +114,7 @@ CardView& CardRenderer::Inside::state_for(const View& view, OfView& own) {
         parts.draw_share(*state, own.look.share, own.look.how);
         own.looks_so = true;
     }
+    state->shapes.allow(own.look.detail, view.height, own.look.show_levels);
     return *state;
 }
 

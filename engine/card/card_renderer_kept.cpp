@@ -6,11 +6,15 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+
 #include "engine/base/must.hpp"
 #include "engine/card/card_renderer_inside.hpp"
 #include "engine/card/worn_maps.hpp"
+
 namespace engine {
+
 namespace {
+
 // What the card refuses is no mistake of the game's, and it may go on with less.
 template <typename Make>
 auto with_room(const Make& make) {
@@ -20,9 +24,14 @@ auto with_room(const Make& make) {
         throw NoRoom(std::string("the graphics card has no room for more: ") + error.what());
     }
 }
+
 }  // namespace
+
 MeshId CardRenderer::keep(const Shape& mesh) {
     return with_room([&] { return static_cast<MeshId>(inside_->parts.shapes->keep(mesh)); });
+}
+MeshId CardRenderer::keep(const Shape& mesh, const ShapeLevels& levels) {
+    return with_room([&] { return static_cast<MeshId>(inside_->parts.shapes->keep(mesh, levels)); });
 }
 void CardRenderer::change(MeshId mesh, std::span<const ShapeCorner> corners) {
     const Shapes::Kept* const kept = inside_->parts.shapes->find(handle_of(mesh));
@@ -43,6 +52,7 @@ void CardRenderer::change(MeshId mesh, std::span<const ShapeCorner> corners) {
     inside_->parts.shapes->change(handle_of(mesh), corners);
 }
 void CardRenderer::forget(MeshId mesh) { inside_->parts.shapes->forget(handle_of(mesh)); }
+
 MaterialId CardRenderer::keep(const SurfaceMaterial& material) {
     must_fit(material);
     inside_->read_maps_of(material);
@@ -65,6 +75,7 @@ void CardRenderer::forget(MaterialId material) {
         inside_->pictures_found = false;
     }
 }
+
 TextureId CardRenderer::keep(const Image& colours) {
     return with_room([&] { return static_cast<TextureId>(inside_->parts.shapes->textures().keep(std::span(&colours, 1))); });
 }
@@ -93,11 +104,13 @@ void CardRenderer::forget(TextureId texture) {
     inside_->parts.shapes->textures().forget(handle_of(texture));
     inside_->pictures_found = false;
 }
+
 void CardRenderer::Inside::read_maps_of(const SurfaceMaterial& material) {
     if (material.maps) {
         with_room([&] { parts.read_maps(); });
     }
 }
+
 TextureHandle CardRenderer::Inside::texture_of(TextureId texture, KeptTextures::Kind kind) const {
     if (texture == TextureId{}) {
         return {};
@@ -105,6 +118,7 @@ TextureHandle CardRenderer::Inside::texture_of(TextureId texture, KeptTextures::
     const KeptTextures* const kept = parts.shapes->textures().find(handle_of(texture));
     return ENGINE_SHOULD(kept != nullptr && kept->kind == kind) ? handle_of(texture) : TextureHandle{};
 }
+
 void CardRenderer::Inside::tell(MaterialId id, const SurfaceMaterial& material) {
     const std::uint32_t number = number_of(id);
     wears.resize(std::max<std::size_t>(wears.size(), number + std::size_t{1}));
@@ -116,6 +130,7 @@ void CardRenderer::Inside::tell(MaterialId id, const SurfaceMaterial& material) 
         pictures_found = false;
     }
 }
+
 CardRenderer::Inside::Pictures CardRenderer::Inside::pictures_of(const SurfaceMaterial& material) const {
     if (!material.maps) {
         return {texture_of(material.colour, KeptTextures::Kind::colours), texture_of(material.relief, KeptTextures::Kind::relief)};
@@ -129,6 +144,7 @@ CardRenderer::Inside::Pictures CardRenderer::Inside::pictures_of(const SurfaceMa
     }
     return {.maps = worn_pictures(material.surface, *material.maps, there)};
 }
+
 bool CardRenderer::Inside::put(std::uint32_t number, const SurfaceMaterial& material, const Pictures& pictures) {
     if (!pictures.maps) {
         return parts.shapes->worn().change(number, material.surface);
@@ -136,6 +152,7 @@ bool CardRenderer::Inside::put(std::uint32_t number, const SurfaceMaterial& mate
     const WornMaps maps = worn_maps(*material.maps, *pictures.maps);
     return parts.shapes->worn().change(number, material.surface, &maps);
 }
+
 // Which pictures are still there, and which materials wear the same.
 void CardRenderer::Inside::find_pictures() {
     if (std::exchange(pictures_found, true)) {
@@ -158,6 +175,7 @@ void CardRenderer::Inside::find_pictures() {
         one.rank = static_cast<std::uint32_t>(std::ranges::lower_bound(all, one.pictures) - all.begin());
     }
 }
+
 // One number for the holes that let the sun through. What stays keeps its shadow until this is another one.
 std::uint64_t CardRenderer::Inside::holes_of(std::uint32_t number, const Pictures& pictures) const {
     const TextureHandle colour = pictures.maps ? pictures.maps->pictures[0] : pictures.colour;
@@ -166,4 +184,5 @@ std::uint64_t CardRenderer::Inside::holes_of(std::uint32_t number, const Picture
     const std::uint64_t cut = pictures.maps ? mixed_bytes(pictures.maps->edges[0], std::as_bytes(worn.all_maps().subspan(number, 1))) : std::bit_cast<std::uint32_t>(worn.all()[number].holes);
     return mixed(mixed(cut, static_cast<std::uint32_t>(colour)), kept != nullptr ? kept->changes : 0);
 }
+
 }  // namespace engine

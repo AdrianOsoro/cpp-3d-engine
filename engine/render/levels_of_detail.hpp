@@ -1,0 +1,24 @@
+// Simpler levels of a whole model, as its file keeps them: made once by engine_convert, since a large car takes half a minute.
+#pragma once
+
+#include <span>
+#include <vector>
+
+#include "engine/view/shape.hpp"
+#include "engine/view/shape_file.hpp"
+#include "engine/view/shape_levels.hpp"
+
+namespace engine {
+
+class Jobs;
+
+// What SimplerRules::shine should be for a surface: as much as a clear picture is mirrored in it. Nothing for what is as rough as a tyre, 1.5 for the varnish of a car, for glass and for chrome.
+float shine_of(const ShapeMaterial& material);
+
+// Of a thing of several shapes, one ShapeLevels for each of them, all with the same errors. None have any if it does not pay. `shines`: one for each shape.
+std::vector<ShapeLevels> levels_of(std::span<const Shape* const> shapes, std::span<const float> shines, Jobs* jobs = nullptr);
+
+// Puts them into all parts of a model that has none.
+void add_levels(ShapeModel& model, Jobs& jobs);
+
+}  // namespace engine

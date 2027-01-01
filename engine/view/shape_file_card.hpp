@@ -10,4 +10,8 @@ bool has_packed_pictures(const ShapeModel& model);
 void put_packed_pictures(ByteWriter& to, const ShapeModel& model);
 void take_packed_pictures(ByteReader& from, ShapeModel& model);  // after the pictures, reliefs and numbers. Throws std::runtime_error
 
+// The simpler levels of one part, and of which shape they have to be.
+void put_levels(ByteWriter& to, const ShapeLevels& levels);
+void take_levels(ByteReader& from, ShapeLevels& levels);
+
 }  // namespace engine

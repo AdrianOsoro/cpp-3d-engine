@@ -1,19 +1,25 @@
 #include "engine/tools/view_model/models.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <exception>
 #include <new>
 #include <optional>
 #include <stdexcept>
+
 #include "engine/animation/skeleton.hpp"
 #include "engine/tools/convert/gltf.hpp"
 #include "engine/tools/view_model/kinds.hpp"
+
 namespace viewer {
+
 using namespace engine;
+
 void Box::add(Vec3 at) {
     low = {std::min(low.x, at.x), std::min(low.y, at.y), std::min(low.z, at.z)};
     high = {std::max(high.x, at.x), std::max(high.y, at.y), std::max(high.z, at.z)};
 }
+
 // What the renderer keeps of one file, and what is left here: its bones and movements.
 struct ViewedModels::Model {
     explicit Model(Renderer& with) : renderer(with) {}
@@ -24,9 +30,11 @@ struct ViewedModels::Model {
     }
     Model(const Model&) = delete;
     Model& operator=(const Model&) = delete;
+
     void keep(const ShapeModel& from, Materials how);
     std::span<const ModelPiece> only(const std::string& material);
     void stand_at(std::size_t movement, double seconds);
+
     Renderer& renderer;
     std::vector<TextureId> textures;
     std::vector<MaterialId> materials;
@@ -39,7 +47,9 @@ struct ViewedModels::Model {
     std::vector<Placement> bones;
     bool asked = false;
 };
+
 namespace {
+
 PictureUse<TextureId> with(const PictureUse<ShapePicture>& from, std::span<const TextureId> kept) {
     return {.picture = from.picture.number != kNoPicture ? kept[from.picture.number] : TextureId{}, .set = from.set, .moved = from.moved, .across = from.across, .down = from.down};
 }
@@ -48,7 +58,9 @@ SurfaceMaps<TextureId> with(const SurfaceMaps<ShapePicture>& from, std::span<con
             .rough = from.rough, .metal = from.metal, .glows = from.glows, .normal_scale = from.normal_scale, .shade_strength = from.shade_strength, .alpha = from.alpha, .opacity = from.opacity,
             .cut_at = from.cut_at, .both_sides = from.both_sides, .ior = from.ior, .specular = from.specular, .specular_colour = from.specular_colour};
 }
+
 }  // namespace
+
 void ViewedModels::Model::keep(const ShapeModel& from, Materials how) {
     textures.reserve(from.pictures.size() + from.reliefs.size() + from.numbers.size());  // so that nothing can fail between keeping a thing and writing down that we did
     materials.reserve(from.materials.size());
@@ -81,12 +93,13 @@ void ViewedModels::Model::keep(const ShapeModel& from, Materials how) {
     }
     for (const ShapePart& part : from.parts) {
         made_of.push_back(from.materials[part.material].name);
-        pieces.push_back({.mesh = renderer.keep(how == Materials::one_number && !part.before.empty() ? without_maps(part) : part.shape), .material = materials[part.material]});
+        pieces.push_back({.mesh = renderer.keep(how == Materials::one_number && !part.before.empty() ? without_maps(part) : part.shape, part.levels), .material = materials[part.material]});
     }
     skeleton = from.skeleton;
     clips = from.clips;
     stance = skeleton.rest(), stood = stance, bones.resize(stance.size());
 }
+
 std::span<const ModelPiece> ViewedModels::Model::only(const std::string& material) {
     const auto [at, is_new] = parts.try_emplace(material);
     for (std::size_t i = 0; is_new && i < pieces.size(); ++i) {
@@ -96,6 +109,7 @@ std::span<const ModelPiece> ViewedModels::Model::only(const std::string& materia
     }
     return at->second;
 }
+
 void ViewedModels::Model::stand_at(std::size_t movement, double seconds) {
     if (stance.empty()) {
         return;
@@ -107,13 +121,16 @@ void ViewedModels::Model::stand_at(std::size_t movement, double seconds) {
     stand(skeleton, stance, stood);
     skin(skeleton, stood, bones);
 }
+
 ViewedModels::ViewedModels(const Scene& scene, Renderer& renderer, std::filesystem::path folder, Tell tell, Materials materials)
     : scene_(scene), renderer_(renderer), folder_(std::move(folder)), tell_(std::move(tell)), how_(materials) {}
 ViewedModels::~ViewedModels() = default;
+
 ViewedModels::Model* ViewedModels::find(const std::string& path) {
     const auto found = models_.find(path);
     return found != models_.end() ? found->second.get() : nullptr;
 }
+
 void ViewedModels::load(const std::string& path) {
     if (find(path) != nullptr) {
         return;
@@ -152,6 +169,7 @@ void ViewedModels::load(const std::string& path) {
     model->stand_at(movement_, seconds_);
     models_.emplace(path, std::move(model));
 }
+
 std::span<const ModelPiece> ViewedModels::pieces(const SceneModel& model) {
     if (const auto missing = missing_.find(model.path); missing != missing_.end()) {
         missing->second = true;
@@ -176,16 +194,19 @@ std::span<const ModelPiece> ViewedModels::pieces(const SceneModel& model) {
     }
     return out;
 }
+
 std::span<const Placement> ViewedModels::bones(Thing thing, std::size_t /*piece*/, float /*part*/) {
     const Model* const model = find(scene_.model_of(thing).path);
     return model != nullptr ? std::span<const Placement>(model->bones) : std::span<const Placement>();
 }
+
 void ViewedModels::play(std::size_t movement, double seconds) {
     movement_ = movement, seconds_ = seconds;
     for (const auto& [path, model] : models_) {
         model->stand_at(movement, seconds);
     }
 }
+
 std::size_t ViewedModels::movements() const {
     std::size_t most = 0;
     std::ranges::for_each(models_, [&](const auto& one) { most = std::max(most, one.second->clips.size()); });
@@ -199,6 +220,7 @@ std::string ViewedModels::name_of(std::size_t movement) const {
     }
     return {};
 }
+
 void ViewedModels::forget_unused() {
     std::erase_if(models_, [&](const auto& one) {
         if (std::exchange(one.second->asked, false)) {
@@ -209,9 +231,11 @@ void ViewedModels::forget_unused() {
     });
     std::erase_if(missing_, [](auto& one) { return !std::exchange(one.second, false); });
 }
+
 const Box& ViewedModels::box_of(MeshId mesh) const {
     static const Box none;
     const auto found = boxes_.find(static_cast<std::uint32_t>(mesh));
     return found != boxes_.end() ? found->second : none;
 }
+
 }  // namespace viewer

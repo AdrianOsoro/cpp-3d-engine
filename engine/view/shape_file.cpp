@@ -23,7 +23,7 @@ constexpr std::uint32_t kVersion = 7;
 // The sections. Each list begins with its u32 count; what a model has not got has no section, but for the first two, which are always there.
 constexpr std::string_view kMaterials = "MATE", kParts = "PART";  // the numbers of ShapeMaterial that stand for all of it; material, corners and triangles
 constexpr std::string_view kPictures = "PICT", kReliefs = "RELI", kNumbers = "NUMB";
-constexpr std::string_view kPackedPictures = "PACK";  // see shape_file_card.cpp
+constexpr std::string_view kPackedPictures = "PACK", kLevels = "LEVL";  // see shape_file_card.cpp
 constexpr std::string_view kMaps = "MAPS", kOriginals = "ORIG";  // of those materials that have them, each with the number of its material
 constexpr std::string_view kExtras = "EXTR";                     // second places on pictures and colours, of those parts that have them, each with the number of its part
 constexpr std::string_view kBefore = "BEFO";                     // ShapePart::before, in the same way
@@ -234,6 +234,7 @@ Bytes packed(const ShapeModel& model) {
             put(to, corner.texture), to.bytes(corner.colour);
         }
     });
+    some(kLevels, model.parts, [](const ShapePart& one) { return !one.levels.empty(); }, [](ByteWriter& to, const ShapePart& one) { put_levels(to, one.levels); });
     some(kBefore, model.parts, [](const ShapePart& one) { return !one.before.empty(); }, [&](ByteWriter& to, const ShapePart& one) {
         many(to, one.before.size());
         for (const ShapePart::Before& corner : one.before) {
@@ -388,6 +389,7 @@ ShapeModel model_of(Sections& sections) {
     some(kExtras, model.parts, [](ByteReader& from, ShapePart& one) {
         take_corners(from, one.shape.corners.size(), one.shape.extra, [&](ShapeExtra& corner) { take(from, corner.texture), take(from, corner.colour); });
     });
+    some(kLevels, model.parts, [](ByteReader& from, ShapePart& one) { take_levels(from, one.levels); });
     some(kBefore, model.parts, [](ByteReader& from, ShapePart& one) {
         one.before.resize(count(from, sizeof(ShapePart::Before)));
         for (ShapePart::Before& corner : one.before) {

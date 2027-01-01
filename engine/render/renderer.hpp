@@ -10,6 +10,7 @@
 #include "engine/view/number_image.hpp"
 #include "engine/view/relief.hpp"
 #include "engine/view/shape.hpp"
+#include "engine/view/shape_levels.hpp"
 #include "engine/view/texture.hpp"
 #include "engine/view/water.hpp"
 
@@ -26,6 +27,7 @@ public:
     virtual ~Renderer() = default;
 
     virtual MeshId keep(const Shape& mesh) = 0;
+    virtual MeshId keep(const Shape& mesh, const ShapeLevels& /*simpler ones of it, for far away*/) { return keep(mesh); }
     // Its corners lie elsewhere from the next picture on, as those of a flag in the wind: as many as before, and the same triangles.
     virtual void change(MeshId mesh, std::span<const ShapeCorner> corners) = 0;
     virtual void forget(MeshId mesh) = 0;

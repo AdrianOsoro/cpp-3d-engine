@@ -20,6 +20,7 @@
 #include "engine/view/packed_texture.hpp"
 #include "engine/view/relief.hpp"
 #include "engine/view/shape.hpp"
+#include "engine/view/shape_levels.hpp"
 #include "engine/view/surface_maps.hpp"
 #include "engine/view/texture.hpp"
 
@@ -73,6 +74,7 @@ struct ShapePart {
         friend bool operator==(const Before&, const Before&) = default;
     };
     std::vector<Before> before{};
+    ShapeLevels levels{};  // simpler ones for when it is far away, or none. Of the whole part: a piece of it taken out by piece_of() has none
 };
 Shape without_maps(const ShapePart& part);  // its shape with `before` put in
 // A lamp of the original, in the units of glTF. Nobody lights it yet.
