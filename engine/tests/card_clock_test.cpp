@@ -1,6 +1,7 @@
 // tools/card_clock.cpp between a program and a card whose clock the test moves on: it reckons with the tick that the card names, and a picture has all
 // parts up to its hand-in, also those after the light has become colours. The old sum, by which engine/baseline was measured, with its tick of 10 nanoseconds, is still there under its old name.
 #include <dlfcn.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cmath>
@@ -31,17 +32,13 @@ void* library(const char* path) {
     return out;
 }
 
-}  // namespace
+constexpr int kPictures = 3000;
+constexpr std::uint64_t kMeshes = 40'000, kWorld = 400'000, kColours = 80'000, kLarger = 120'000, kScreen = 20'000;
+std::uint64_t letters(int picture) { return std::uint64_t{20'000} * (1 + static_cast<std::uint64_t>(picture % 3)); }
 
-int main(int argc, char** argv) {
-    CHECK(argc == 3);
-    const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("engine_card_clock_test_" + std::to_string(getpid()));
-    std::filesystem::create_directories(folder);
-    const std::filesystem::path sums = folder / "sums", said = folder / "said";
-    setenv("CARD_CLOCK_PICTURES", sums.c_str(), 1);
-    CHECK(std::freopen(said.c_str(), "w", stdout) != nullptr);
-
-    void *const vulkan = library(argv[1]), *const clock = library(argv[2]);
+// What a program does that draws so many pictures.
+void play(const char* vulkan_file, const char* clock_file) {
+    void *const vulkan = library(vulkan_file), *const clock = library(clock_file);
     const auto pass = reinterpret_cast<void (*)(std::uint64_t)>(dlsym(vulkan, "fake_ticks_pass"));
     const auto find = reinterpret_cast<Find>(dlsym(clock, "vkGetInstanceProcAddr"));
     int card = 0, commands = 0, queue = 0;
@@ -61,9 +58,6 @@ int main(int argc, char** argv) {
     };
     const auto hand_in = [&] { CHECK(submit(&queue, 1, nullptr, 0) == 0); };
 
-    constexpr int kPictures = 3000;
-    constexpr std::uint64_t kMeshes = 40'000, kWorld = 400'000, kColours = 80'000, kLarger = 120'000, kScreen = 20'000;
-    const auto letters = [](int picture) { return std::uint64_t{20'000} * (1 + static_cast<std::uint64_t>(picture % 3)); };
     for (int i = 0; i < kPictures; ++i) {
         part("send meshes", kMeshes);
         hand_in();
@@ -75,8 +69,26 @@ int main(int argc, char** argv) {
         part("to the screen", kScreen);
         hand_in();
     }
-    dlclose(clock);  // it reports when it ends
-    std::fflush(stdout);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    CHECK(argc == 3);
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("engine_card_clock_test_" + std::to_string(getpid()));
+    std::filesystem::create_directories(folder);
+    const std::filesystem::path sums = folder / "sums", said = folder / "said";
+    setenv("CARD_CLOCK_PICTURES", sums.c_str(), 1);
+    // In a process of its own: the clock reports when it ends, and with the sanitizers a library may stay until the very end.
+    const pid_t child = fork();
+    CHECK(child >= 0);
+    if (child == 0) {
+        CHECK(std::freopen(said.c_str(), "w", stdout) != nullptr);
+        play(argv[1], argv[2]);
+        return 0;
+    }
+    int how = -1;
+    CHECK(waitpid(child, &how, 0) == child && how == 0);
 
     const auto milliseconds = [](std::uint64_t ticks, double nanoseconds_a_tick) { return static_cast<double>(ticks) * nanoseconds_a_tick / 1e6; };
     std::ifstream file(sums);
