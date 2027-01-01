@@ -8,7 +8,7 @@
 
 #include "engine/card/named.hpp"
 #include "engine/card/painter_parts.hpp"
-#include "engine/platform/screen.hpp"
+#include "engine/platform/painter.hpp"
 #include "engine/view/camera.hpp"
 
 namespace engine {

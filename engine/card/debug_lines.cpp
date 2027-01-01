@@ -8,7 +8,7 @@
 
 namespace engine {
 
-void CardPainter::Parts::draw_outline(const ViewState& view, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Camera& camera) {
+void CardParts::draw_outline(const CardView& view, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Camera& camera) {
     const Vec3 low = view.framed->low - camera.eye, high = view.framed->high - camera.eye;
     const float strip = std::max(1.0F, static_cast<float>(view.scene.height) / 540);  // pixels
     const std::array<float, 8> box{low.x, low.y, low.z, strip / static_cast<float>(view.scene.width), high.x, high.y, high.z, strip / static_cast<float>(view.scene.height)};
@@ -19,7 +19,7 @@ void CardPainter::Parts::draw_outline(const ViewState& view, SDL_GPUCommandBuffe
 
 // Two ends for each line. The eye is taken away here and not on the card: these are doubles, and only the small rest becomes floats,
 // so a line does not shake 200 km from the middle of the world.
-void CardPainter::Parts::fill_debug(ViewState& view, const Camera& camera) {
+void CardParts::fill_debug(CardView& view, const Camera& camera) {
     view.line_ends.clear();
     for (const bool through_walls : {false, true}) {
         for (const DebugLine& line : view.debug_list) {
@@ -34,7 +34,7 @@ void CardPainter::Parts::fill_debug(ViewState& view, const Camera& camera) {
     }
 }
 
-void CardPainter::Parts::send_debug(ViewState& view, SDL_GPUCommandBuffer* buffer) {
+void CardParts::send_debug(CardView& view, SDL_GPUCommandBuffer* buffer) {
     if (view.line_ends.empty()) {
         return;
     }
@@ -57,7 +57,7 @@ void CardPainter::Parts::send_debug(ViewState& view, SDL_GPUCommandBuffer* buffe
     SDL_UploadToGPUBuffer(pass.get(), &from, &to, true);
 }
 
-void CardPainter::Parts::draw_debug(const ViewState& view, SDL_GPURenderPass* pass) {
+void CardParts::draw_debug(const CardView& view, SDL_GPURenderPass* pass) {
     const Timed timed("draw debug lines");
     const auto run = [&](const CardPipeline& pipeline, std::size_t from, std::size_t to) {  // ends, not lines
         if (from == to) {

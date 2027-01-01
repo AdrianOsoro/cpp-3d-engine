@@ -13,20 +13,20 @@ constexpr float kGrow = 0.04F;  // of a pixel, see rectangles.glsl. The card pla
 
 }  // namespace
 
-struct CardPainter::Parts::Frames {  // what the programs are told of the eye and the light, see frames_of()
+struct CardParts::Frames {  // what the programs are told of the eye and the light, see frames_of()
     FrameUniform frame;    // the true camera, for those that colour pixels
     FrameUniform leaning;  // for those that place corners
     FrameUniform for_sky;
 };
 
-struct CardPainter::Parts::WorldPass {
+struct CardParts::WorldPass {
     SDL_GPUCommandBuffer* buffer;
     SDL_GPURenderPass* pass;
     std::uint32_t next = 0;  // so many commands have been run, in the order in which send_lists() has sent them
 };
 
 // The picture of the world, still as light: colours are made of it by finish_picture(). The order matters; each step says why it comes where it does.
-SDL_GPUTexture* CardPainter::Parts::draw_world(ViewState& view, SDL_GPUCommandBuffer* buffer, const Camera& camera, bool new_frame) {
+SDL_GPUTexture* CardParts::draw_world(CardView& view, SDL_GPUCommandBuffer* buffer, const Camera& camera, bool new_frame) {
     take_surroundings(view, buffer, camera, new_frame);
     Frames frames = frames_of(view, camera);
     view.puffs.remember(frames.leaning, frames.frame);
@@ -78,7 +78,7 @@ SDL_GPUTexture* CardPainter::Parts::draw_world(ViewState& view, SDL_GPUCommandBu
     return lit;
 }
 
-void CardPainter::Parts::bind_world(const ViewState& view, SDL_GPURenderPass* pass) const {
+void CardParts::bind_world(const CardView& view, SDL_GPURenderPass* pass) const {
     bind_corners(pass);
     bind_light(view, pass);
     view.lamps.bind(pass);
@@ -87,9 +87,9 @@ void CardPainter::Parts::bind_world(const ViewState& view, SDL_GPURenderPass* pa
     probes->bind(pass, 11);
 }
 
-bool CardPainter::Parts::any_after_solid(const ViewState& view) const { return view.waters.any_in_view() || view.framed || !view.line_ends.empty() || !view.glass_runs.empty() || view.models.any_clear() || view.shapes.any_clear(); }
+bool CardParts::any_after_solid(const CardView& view) const { return view.waters.any_in_view() || view.framed || !view.line_ends.empty() || !view.glass_runs.empty() || view.models.any_clear() || view.shapes.any_clear(); }
 
-void CardPainter::Parts::draw_after_solid(ViewState& view, WorldPass& to, Frames& frames, const Camera& camera) {
+void CardParts::draw_after_solid(CardView& view, WorldPass& to, Frames& frames, const Camera& camera) {
     SDL_GPUCommandBuffer* const buffer = to.buffer;
     view.numbers.calls += view.waters.draw(buffer, to.pass, *this, view, camera.eye);
     if (view.framed) {
@@ -109,7 +109,7 @@ void CardPainter::Parts::draw_after_solid(ViewState& view, WorldPass& to, Frames
 }
 
 // Lit as the world is, but for the lamps: which of them reach where is only known for what the eye sees.
-void CardPainter::Parts::take_surroundings(ViewState& view, SDL_GPUCommandBuffer* buffer, const Camera& camera, bool new_frame) {
+void CardParts::take_surroundings(CardView& view, SDL_GPUCommandBuffer* buffer, const Camera& camera, bool new_frame) {
     const std::size_t sides = surroundings->sides_due(new_frame);
     if (sides == 0) {
         return;
@@ -131,7 +131,7 @@ void CardPainter::Parts::take_surroundings(ViewState& view, SDL_GPUCommandBuffer
     surroundings->finish(buffer);
 }
 
-FrameUniform CardPainter::Parts::frame_of(const ViewState& view, const Camera& camera) const {
+FrameUniform CardParts::frame_of(const CardView& view, const Camera& camera) const {
     const Place metres{std::floor(camera.eye.x), std::floor(camera.eye.y), std::floor(camera.eye.z)};
     std::array<std::array<float, 4>, 6> sky_light{};
     std::ranges::transform(day.sky_light, sky_light.begin(), [](Vec3 bright) { return four(bright, 0); });
@@ -152,7 +152,7 @@ FrameUniform CardPainter::Parts::frame_of(const ViewState& view, const Camera& c
                 probes->frame(camera.eye)};
 }
 
-CardPainter::Parts::Frames CardPainter::Parts::frames_of(ViewState& view, const Camera& camera) {
+CardParts::Frames CardParts::frames_of(CardView& view, const Camera& camera) {
     FrameUniform frame = frame_of(view, camera);
     if (can_mirror(view)) {
         const Camera& old = *view.smoother->old_camera();
@@ -172,7 +172,7 @@ CardPainter::Parts::Frames CardPainter::Parts::frames_of(ViewState& view, const 
     return out;
 }
 
-std::array<SDL_GPUColorTargetInfo, 2> CardPainter::Parts::world_targets(const ViewState& view, SDL_GPUTexture* onto) const {
+std::array<SDL_GPUColorTargetInfo, 2> CardParts::world_targets(const CardView& view, SDL_GPUTexture* onto) const {
     std::array<SDL_GPUColorTargetInfo, 2> targets{};
     SDL_GPUColorTargetInfo& target = targets[0];
     targets[1].texture = view.moved.get();
@@ -197,7 +197,7 @@ std::array<SDL_GPUColorTargetInfo, 2> CardPainter::Parts::world_targets(const Vi
     return targets;
 }
 
-SDL_GPUDepthStencilTargetInfo CardPainter::Parts::world_depth(const ViewState& view, SDL_GPUTexture* onto) const {
+SDL_GPUDepthStencilTargetInfo CardParts::world_depth(const CardView& view, SDL_GPUTexture* onto) const {
     SDL_GPUDepthStencilTargetInfo deep{};
     deep.texture = view.depth.get();
     deep.clear_depth = 0;
@@ -212,13 +212,13 @@ SDL_GPUDepthStencilTargetInfo CardPainter::Parts::world_depth(const ViewState& v
     return deep;
 }
 
-void CardPainter::Parts::bind_corners(SDL_GPURenderPass* pass) const {
+void CardParts::bind_corners(SDL_GPURenderPass* pass) const {
     const SDL_GPUBufferBinding corners{indices.get(), 0};
     SDL_BindGPUIndexBuffer(pass, &corners, SDL_GPU_INDEXELEMENTSIZE_32BIT);
 }
 
 // All that the land and its glass read to know how much light falls on them.
-void CardPainter::Parts::bind_light(const ViewState& view, SDL_GPURenderPass* pass) const {
+void CardParts::bind_light(const CardView& view, SDL_GPURenderPass* pass) const {
     const SDL_GPUTextureSamplerBinding of_sky{sky_table.get(), mixing.get()};
     SDL_BindGPUFragmentSamplers(pass, 0, &of_sky, 1);
     view.shadows.bind(pass);
@@ -227,27 +227,27 @@ void CardPainter::Parts::bind_light(const ViewState& view, SDL_GPURenderPass* pa
     bind_mirrored_clouds(pass, 7);
 }
 
-bool CardPainter::Parts::can_mirror(const ViewState& view) const { return view.mirrors && view.smoother && view.smoother->old_camera() != nullptr && view.occlusion && view.occlusion->half_wide() != nullptr; }
+bool CardParts::can_mirror(const CardView& view) const { return view.mirrors && view.smoother && view.smoother->old_camera() != nullptr && view.occlusion && view.occlusion->half_wide() != nullptr; }
 
-void CardPainter::Parts::bind_mirror(const ViewState& view, SDL_GPURenderPass* pass, std::uint32_t slot) const {
+void CardParts::bind_mirror(const CardView& view, SDL_GPURenderPass* pass, std::uint32_t slot) const {
     const bool can = can_mirror(view);  // something has to lie there in any case
     const std::array<SDL_GPUTextureSamplerBinding, 3> read{{{can ? view.smoother->smooth_before() : sky_table.get(), mixing.get()}, {can ? view.occlusion->half_wide() : sky_table.get(), nearest.get()}, {can ? view.occlusion->eighth_wide() : sky_table.get(), nearest.get()}}};
     SDL_BindGPUFragmentSamplers(pass, slot, read.data(), static_cast<Uint32>(read.size()));
 }
 
-void CardPainter::Parts::bind_mirrored_clouds(SDL_GPURenderPass* pass, std::uint32_t slot) const {
+void CardParts::bind_mirrored_clouds(SDL_GPURenderPass* pass, std::uint32_t slot) const {
     const SDL_GPUTextureSamplerBinding read{mirrored_clouds.get(), mixing_sizes.get()};
     SDL_BindGPUFragmentSamplers(pass, slot, &read, 1);
 }
 
 // What lies on the faces of the land: the pictures, and what stands out of them.
-void CardPainter::Parts::bind_patterns(SDL_GPURenderPass* pass) const {
+void CardParts::bind_patterns(SDL_GPURenderPass* pass) const {
     shapes->textures().bind(pass, 8, patterns);
     shapes->textures().bind_relief(pass, 9, pattern_reliefs);
 }
 
 // Runs the next commands, which all use this block.
-void CardPainter::Parts::run_commands(ViewState& view, WorldPass& to, std::uint32_t block, std::size_t count) {
+void CardParts::run_commands(CardView& view, WorldPass& to, std::uint32_t block, std::size_t count) {
     if (count == 0) {
         return;
     }
@@ -259,7 +259,7 @@ void CardPainter::Parts::run_commands(ViewState& view, WorldPass& to, std::uint3
     ++view.numbers.calls;
 }
 
-void CardPainter::Parts::draw_land(ViewState& view, WorldPass& to) {
+void CardParts::draw_land(CardView& view, WorldPass& to) {
     SDL_BindGPUGraphicsPipeline(to.pass, programs.solid.get());
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
         run_commands(view, to, i, view.solid_commands[i].size());
@@ -270,7 +270,7 @@ void CardPainter::Parts::draw_land(ViewState& view, WorldPass& to) {
     }
 }
 
-void CardPainter::Parts::draw_models_and_shapes(ViewState& view, WorldPass& to, const Camera& camera) {
+void CardParts::draw_models_and_shapes(CardView& view, WorldPass& to, const Camera& camera) {
     // What stands still comes before the things that say where they were: whatever is drawn over one of those would else be taken for it.
     view.shapes.draw_ahead(to.buffer, to.pass);
     view.models.draw_solid(to.buffer, to.pass);
@@ -288,7 +288,7 @@ void CardPainter::Parts::draw_models_and_shapes(ViewState& view, WorldPass& to, 
 }
 
 // After all of the land: where that hides a thing, nothing of the thing may be written.
-void CardPainter::Parts::draw_things(ViewState& view, WorldPass& to) {
+void CardParts::draw_things(CardView& view, WorldPass& to) {
     if (view.old_places.empty()) {
         return;
     }
@@ -306,7 +306,7 @@ void CardPainter::Parts::draw_things(ViewState& view, WorldPass& to) {
     }
 }
 
-void CardPainter::Parts::draw_sky(const WorldPass& to, const Frames& frames) const {
+void CardParts::draw_sky(const WorldPass& to, const Frames& frames) const {
     const NamedWork work(to.buffer, "the sky");
     SDL_BindGPUGraphicsPipeline(to.pass, programs.sky.get());
     SDL_PushGPUFragmentUniformData(to.buffer, 0, &frames.for_sky, sizeof(frames.for_sky));
@@ -316,7 +316,7 @@ void CardPainter::Parts::draw_sky(const WorldPass& to, const Frames& frames) con
     SDL_PushGPUFragmentUniformData(to.buffer, 0, &frames.frame, sizeof(frames.frame));
 }
 
-void CardPainter::Parts::draw_glass(ViewState& view, WorldPass& to, Frames& frames) {
+void CardParts::draw_glass(CardView& view, WorldPass& to, Frames& frames) {
     if (view.glass_runs.empty()) {
         return;
     }

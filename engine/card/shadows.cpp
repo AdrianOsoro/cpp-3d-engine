@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "engine/card/view_state.hpp"
+#include "engine/voxel/looks.hpp"  // only how large cells and sections are
 
 namespace engine {
 
@@ -124,11 +125,11 @@ std::uint64_t Shadows::content() const {
     return sum;
 }
 
-std::uint64_t Shadows::find_casters(const CardPainter::Parts& parts, const SunTurn& turn) {
+std::uint64_t Shadows::find_casters(const CardParts& parts, const SunTurn& turn) {
     found_.clear();
     std::uint64_t sum = mixed(1, staying_);
     for (const DrawItem& item : turn.map + 1 == rules_.maps ? coarser_ : casters_) {
-        const CardPainter::Parts::Kept* const mesh = parts.kept.find(item.mesh);
+        const CardParts::Kept* const mesh = parts.kept.find(item.mesh);
         if (mesh != nullptr && mesh->starts.back() > 0 && sun_map_sees(turn.axes, rules_, turn.map, turn.middle, item.corner, static_cast<double>(item.cell) * kSectionEdge)) {
             sum = mixed(mixed(sum, static_cast<std::uint32_t>(item.mesh)), item.skirts);
             for (const double place : {item.corner.x, item.corner.y, item.corner.z, static_cast<double>(item.cell)}) {
@@ -140,7 +141,7 @@ std::uint64_t Shadows::find_casters(const CardPainter::Parts& parts, const SunTu
     return sum;
 }
 
-std::size_t Shadows::list(const CardPainter::Parts& parts, const SunTurn& turn, std::span<const DrawItem> casters, std::size_t next, std::size_t triangles) {
+std::size_t Shadows::list(const CardParts& parts, const SunTurn& turn, std::span<const DrawItem> casters, std::size_t next, std::size_t triangles) {
     const bool holes = rules_.texel(turn.map) < kHole;  // in a coarser map they would only flicker
     const std::size_t blocks = parts.blocks.size();
     sorted_.resize(2 * blocks);
@@ -157,12 +158,12 @@ std::size_t Shadows::list(const CardPainter::Parts& parts, const SunTurn& turn, 
     return next;
 }
 
-std::size_t Shadows::sort_in(const CardPainter::Parts& parts, const DrawItem& item, Place middle, unsigned sides, bool holes) {
-    const CardPainter::Parts::Kept* const found = parts.kept.find(item.mesh);
+std::size_t Shadows::sort_in(const CardParts& parts, const DrawItem& item, Place middle, unsigned sides, bool holes) {
+    const CardParts::Kept* const found = parts.kept.find(item.mesh);
     if (found == nullptr) {
         return 0;
     }
-    const CardPainter::Parts::Kept& mesh = *found;
+    const CardParts::Kept& mesh = *found;
     const auto instance = static_cast<std::uint32_t>(places_.size());
     const Vec3 low = item.corner - middle;
     places_.push_back({low.x, low.y, low.z, item.cell / kFine});
@@ -176,9 +177,9 @@ std::size_t Shadows::sort_in(const CardPainter::Parts& parts, const DrawItem& it
             }
         }
     };
-    add_sides(sorted_[mesh.block], CardPainter::Parts::kSolid, sides);
-    add_sides(sorted_[mesh.block], CardPainter::Parts::kSkirts, sides & item.skirts);
-    add_sides(sorted_[mesh.block + (holes ? parts.blocks.size() : 0)], CardPainter::Parts::kCutOut, sides);
+    add_sides(sorted_[mesh.block], CardParts::kSolid, sides);
+    add_sides(sorted_[mesh.block], CardParts::kSkirts, sides & item.skirts);
+    add_sides(sorted_[mesh.block + (holes ? parts.blocks.size() : 0)], CardParts::kCutOut, sides);
     return listed;
 }
 
@@ -191,7 +192,7 @@ void Shadows::list_sorted(std::size_t blocks) {
     }
 }
 
-void Shadows::draw(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, CardPainter::ViewState& view, Place eye) {
+void Shadows::draw(SDL_GPUCommandBuffer* buffer, const CardParts& parts, CardView& view, Place eye) {
     CardNumbers& numbers = view.numbers;
     const auto texels = static_cast<std::size_t>(rules_.texels);
     numbers.shadow_maps = numbers.moving_shadow_maps = numbers.lamp_shadow_maps = numbers.shadow_triangles = 0;
@@ -255,7 +256,7 @@ void Shadows::draw(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts
     }
 }
 
-void Shadows::draw_moving(const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye) {
+void Shadows::draw_moving(const CardParts& parts, const CardView& view, Place eye) {
     moving_now_ = {};
     const std::array<std::span<const Caster>, 2> models{view.models.casters(), view.shapes.casters()};
     if (moving_.empty() && models[0].empty() && models[1].empty()) {
@@ -269,7 +270,7 @@ void Shadows::draw_moving(const CardPainter::Parts& parts, const CardPainter::Vi
         found_.clear();
         for (const DrawItem& item : moving_) {
             const double edge = static_cast<double>(item.cell) * kSectionEdge;
-            const CardPainter::Parts::Kept* const mesh = parts.kept.find(item.mesh);
+            const CardParts::Kept* const mesh = parts.kept.find(item.mesh);
             if (mesh != nullptr && mesh->starts.back() > 0 && sun_map_sees(axes, moving_rules_, map, now.middle, item.corner, edge)) {
                 found_.push_back(item);
                 add_to_area(now.area, axes, eye, item.corner, edge, 3 * moving_rules_.texel(map));
@@ -294,7 +295,7 @@ void Shadows::draw_moving(const CardPainter::Parts& parts, const CardPainter::Vi
     }
 }
 
-bool Shadows::draw_portion(const CardPainter::Parts& parts, Place eye) {
+bool Shadows::draw_portion(const CardParts& parts, Place eye) {
     if (!coming_.making) {
         return false;
     }
@@ -357,7 +358,7 @@ void Shadows::send_lists(SDL_GPUCommandBuffer* buffer) {
     SDL_UploadToGPUBuffer(pass.get(), &from_commands, &to_commands, true);
 }
 
-std::size_t Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const CardPainter::ViewState& view, const Job& job, Place eye) const {
+std::size_t Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const CardView& view, const Job& job, Place eye) const {
     const Place middle = job.turn.middle, metres{std::floor(middle.x), std::floor(middle.y), std::floor(middle.z)};
     const SunRules& rules = job.moving ? moving_rules_ : rules_;
     const auto radius = static_cast<float>(rules.radius[job.turn.map]);
@@ -395,7 +396,7 @@ std::size_t Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::P
     });
 }
 
-void Shadows::draw_runs(SDL_GPURenderPass* pass, const CardPainter::Parts& parts, std::size_t from, std::size_t to, bool of_lamp) const {
+void Shadows::draw_runs(SDL_GPURenderPass* pass, const CardParts& parts, std::size_t from, std::size_t to, bool of_lamp) const {
     const ShadowPrograms& programs = of_lamp ? parts.shadow_programs->of_lamps : parts.shadow_programs->of_sun;
     const SDL_GPUBufferBinding corners{parts.indices.get(), 0};
     SDL_BindGPUIndexBuffer(pass, &corners, SDL_GPU_INDEXELEMENTSIZE_32BIT);

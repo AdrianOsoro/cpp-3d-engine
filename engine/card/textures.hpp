@@ -6,7 +6,7 @@
 
 #include "engine/base/handles.hpp"
 #include "engine/card/parts.hpp"
-#include "engine/platform/screen.hpp"
+#include "engine/platform/painter.hpp"
 #include "engine/view/relief.hpp"
 #include "engine/view/texture.hpp"
 

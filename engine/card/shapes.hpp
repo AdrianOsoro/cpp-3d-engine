@@ -17,7 +17,7 @@
 #include "engine/card/shadow_programs.hpp"
 #include "engine/card/skins.hpp"
 #include "engine/card/textures.hpp"
-#include "engine/platform/screen.hpp"
+#include "engine/platform/painter.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/shape.hpp"
 

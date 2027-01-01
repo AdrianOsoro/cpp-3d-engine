@@ -179,7 +179,7 @@ void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipe
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
 }
 
-CardPainter::Parts::WorldPrograms CardPainter::Parts::world_programs(SDL_GPUSampleCount with, bool over_time) const {
+CardParts::WorldPrograms CardParts::world_programs(SDL_GPUSampleCount with, bool over_time) const {
     WorldPrograms made;
     const Into into{.pictures = over_time ? 2U : 1U, .only_first = true};  // only what moves says how
     const CardShader world = make_shader(device, "world", kWorldVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1});
@@ -203,7 +203,7 @@ CardPainter::Parts::WorldPrograms CardPainter::Parts::world_programs(SDL_GPUSamp
     return made;
 }
 
-void CardPainter::Parts::make_pipelines() {
+void CardParts::make_pipelines() {
     programs = world_programs(samples, false);
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
     flat_boxes = pipeline(device, "flat boxes", make_shader(device, "flat boxes", kFlatVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 1, .uniforms = 1}), make_shader(device, "flat boxes", kFlatFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}),
@@ -236,7 +236,7 @@ CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTexture
 
 constexpr int kLargest = 16384;  // pixels along one side: what the cards of today can do
 
-void CardPainter::Parts::resize(ViewState& view, int wide, int high) {
+void CardParts::resize(CardView& view, int wide, int high) {
     if (wide <= 0 || high <= 0) {
         throw std::invalid_argument("a picture needs a size");
     }

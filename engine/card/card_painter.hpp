@@ -10,9 +10,11 @@
 #include <vector>
 
 #include "engine/card/card.hpp"
+#include "engine/card/card_numbers.hpp"
 #include "engine/draw/debug_lines.hpp"
 #include "engine/draw/flat.hpp"
 #include "engine/platform/screen.hpp"
+#include "engine/render/ids.hpp"
 #include "engine/view/daylight.hpp"
 #include "engine/view/sun_view.hpp"
 #include "engine/view/water.hpp"
@@ -20,25 +22,11 @@
 namespace engine {
 
 class Overlay;
+struct CardParts;  // painter_parts.hpp: what all views have in common, and how they are drawn
 
-struct CardNumbers {
-    std::size_t triangles = 0, sections = 0, commands = 0, calls = 0;  // of the last picture
-    std::size_t things_seen_before = 0, things_begun_anew = 0;         // of the last picture's, while edges are smoothed over time
-    std::size_t things_stiff = 0;                                      // of the last picture's: they were given bones and stand as they were modelled. The log says why
-    std::size_t mesh_bytes = 0, reserved_bytes = 0;                    // on the card, for all meshes kept
-    std::size_t depth_triangles = 0;                                   // drawn before those, for their depth alone
-    std::size_t shadow_maps = 0, shadow_triangles = 0;                 // drawn anew for the last picture
-    std::size_t moving_shadow_maps = 0;                                // the same, for what moves
-    std::size_t lamp_shadow_maps = 0;                                  // the same, for lamps: sheets with six fields each
-    std::size_t shadow_bytes = 0;                                      // on the card, for all maps of this view
-};
-
-// A camera of its own, with its own size, eye, shadows and everything that one picture leaves for the next. The game chooses the numbers; kFirstView is there
-// from the start.
-enum class ViewId : std::uint32_t {};
+// A camera of its own (ViewId), with its own size, eye, shadows and everything that one picture leaves for the next. The game chooses the numbers;
+// kFirstView is there from the start.
 inline constexpr ViewId kFirstView{};
-
-enum class Clouds : std::uint8_t { at_once, little_by_little };
 
 class CardPainter : public Painter {
 public:
@@ -158,12 +146,7 @@ public:
 
 private:
     friend class SdlWindow;  // puts the picture on the screen
-    friend class Puffs;
-    friend class Shadows;
-    friend class WatersInView;
-    struct Parts;      // painter_parts.hpp: what all views have in common
-    struct ViewState;  // view_state.hpp: what belongs to one of them
-    std::unique_ptr<Parts> parts_;
+    std::unique_ptr<CardParts> parts_;
 };
 
 }  // namespace engine

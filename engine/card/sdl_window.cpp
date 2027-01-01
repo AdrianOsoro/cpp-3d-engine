@@ -82,8 +82,8 @@ double SdlWindow::beat() const {
 }
 
 void SdlWindow::show() {
-    const CardPainter::Parts& p = *painter_.parts_;
-    const CardPainter::ViewState& view = *p.first_view;
+    const CardParts& p = *painter_.parts_;
+    const CardView& view = *p.first_view;
     if (!view.drawn) {
         return;
     }
