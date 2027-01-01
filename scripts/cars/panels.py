@@ -184,11 +184,12 @@ def looks(skin, uv, facing):
     dv = skin(uv + (0, e)) - skin(uv - (0, e))
     n = np.cross(du, dv)
     n /= np.linalg.norm(n, axis=1)[:, None]
-    return n * np.where(n @ np.asarray(facing, float) < 0, -1, 1)[:, None], du / (2 * e), dv / (2 * e)
+    way = facing(skin(uv)) if callable(facing) else np.asarray(facing, float)
+    return n * np.where((n * way).sum(1) < 0, -1, 1)[:, None], du / (2 * e), dv / (2 * e)
 
 
 def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, sunk=0.0, cell=0.04, creases=(), folds=(), mirror=False, onto=None):
-    """`onto`: from places on the skin to places in the picture of its material. `creases`: at these v the skin bends sharply, so there it gets more points. `folds`: lines, each from one place to another, along which it bends sharply. `facing`: roughly where it looks. `roll`: radius of its edges, `deep`: how far they are folded back, `sunk`: how far all of it lies below the skin."""
+    """`onto`: from places on the skin to places in the picture of its material. `creases`: at these v the skin bends sharply, so there it gets more points. `folds`: lines, each from one place to another, along which it bends sharply. `facing`: roughly where it looks, one direction or a function of places on it. `roll`: radius of its edges, `deep`: how far they are folded back, `sunk`: how far all of it lies below the skin."""
     places, normals, faces, flat, loops, spots = [], [], [], [], [], []
 
     def add(line, out, angle, drop):  # one ring round an edge; `angle` from flat on to straight outwards

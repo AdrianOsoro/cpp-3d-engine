@@ -63,9 +63,9 @@ def aerial(y, z):
         keep("aerial", "gloss black", [(k * 0.016 * (1 - up / 0.075), at, z + up) for at, up in fin], [tuple(range(6)) if k < 0 else tuple(range(6))[::-1]])
 
 
-def running_board(step, a, b, grips):
+def running_board(step, a, b, grips=None):
     """`step`: its cross-section, (x, z), from its foot within over the outer edge to its top within. From y = a to b, its ends drawn in. `grips`: the first
-    and the last piece of rubber on it, and how many."""
+    and the last piece of rubber on it, and how many; none without."""
     step = np.array(step)
     ys = np.array([a - 0.10, a - 0.02, a + 0.10, *np.linspace(a + 0.2, b - 0.2, 8), b - 0.10, b + 0.02, b + 0.10])
     drawn = np.interp(ys, [a - 0.10, a + 0.12, b - 0.12, b + 0.10], [0.130, 0, 0, 0.130])
@@ -73,6 +73,8 @@ def running_board(step, a, b, grips):
     places = np.stack([np.maximum(step[None, :, 0] - drawn[:, None], inner), np.repeat(ys[:, None], few, 1), np.repeat(step[None, :, 1], many, 0)], 2).reshape(-1, 3)
     faces = [(i * few + k, i * few + (k + 1) % few, (i + 1) * few + (k + 1) % few, (i + 1) * few + k) for i in range(many - 1) for k in range(few)]
     keep("step", "black plastic", places, [f[::-1] for f in faces], None, True)
+    if not grips:
+        return
     top, far = step[-2, 1], step[:, 0].max()
     for y in np.linspace(*grips):
         box("step grip", "black rubber", (far - 0.123, y - 0.042, top - 0.004), (far - 0.030, y + 0.042, top + 0.0075), 0.003, True)

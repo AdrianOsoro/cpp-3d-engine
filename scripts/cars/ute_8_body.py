@@ -125,15 +125,19 @@ def cab_back():
     panel("liner within", "trim", side, shell, (-1, 0, 0), holes, sunk=-0.034, mirror=True)
 
 
+def sill():
+    skin = lambda uv: side(uv) - (0.004, 0, 0)  # noqa: E731
+    panel("sill", "paint", skin, rounded([(0.430, 0.445), (2.200, 0.445), (2.200, 0.5425), (0.545, 0.5245), (0.430, 0.5100)], 0.004), LEFT, cell=0.03, mirror=True)
+
+
 def outside_parts():
-    sill = lambda uv: side(uv) - (0.004, 0, 0)  # noqa: E731
-    panel("sill", "paint", sill, rounded([(0.430, 0.445), (2.200, 0.445), (2.200, 0.5425), (0.545, 0.5245), (0.430, 0.5100)], 0.004), LEFT, cell=0.03, mirror=True)
+    sill()
     running_board([(0.78, 0.372), (0.930, 0.376), (0.946, 0.390), (0.948, 0.418), (0.936, 0.432), (0.78, 0.442)], 0.56, 2.44, (0.72, 2.28, 14))
     mirrors()
     mud_flap(0.500, 0.66, 0.915, 0.56)
     mud_flap(3.530, 0.615, 0.915, 0.60, name="rear flap")
 
 
-def body():
-    for build in (doors, windscreen, top, cab_back, outside_parts):
+def body(outside=outside_parts):
+    for build in (doors, windscreen, top, cab_back, outside):
         build()

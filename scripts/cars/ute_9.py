@@ -17,6 +17,7 @@ from studio import build  # noqa: E402
 from ute_8_body import body  # noqa: E402
 from ute_9_nose import front  # noqa: E402
 from ute_8_skin import AXLES, TYRE, WIDE  # noqa: E402
+from ute_9_side import outside  # noqa: E402
 from ute_9_tray import tray  # noqa: E402
 from ute_9_wheel import twin_spokes  # noqa: E402
 
@@ -26,7 +27,7 @@ RIM = 0.2535  # as far out as metal shows: 0.66 of the tyre's radius
 
 def parts():
     front()
-    body()
+    body(outside)
     tray()
     moved((0, -0.24, -0.075), inside_cab)
     below(AXLES, 4.10, (2.2, 3.4, 4.0), TRACKS, TYRE)
