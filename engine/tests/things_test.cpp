@@ -488,10 +488,29 @@ void test_motion() {
     CHECK(clock.steps_for(1000) == 5 && clock.steps_for(0) <= 1 && clock.steps_for(-3) == 0);
 }
 
+// A store that takes the place of another: what named something in the old one names nothing in the new one.
+void test_instead_of() {
+    Things old(5);
+    const Thing first = old.make(1.0F), again = [&] {
+        old.remove(first);
+        return old.make(2.0F);
+    }();
+    const auto fresh = Things::instead_of(old);
+    const Thing now = fresh->make(3.0F), other = fresh->make(4.0F);
+    CHECK(now.slot == again.slot && !fresh->alive(first) && !fresh->alive(again) && fresh->alive(now) && !old.alive(now) && !old.alive(other));
+    const auto third = Things::instead_of(*fresh);
+    CHECK(third->size() == 0 && !third->alive(other) && !third->alive(Thing{}));
+    for (int i = 0; i < 5; ++i) {
+        CHECK(!fresh->alive(third->make(5.0F)));
+    }
+    CHECK(throws<std::length_error>([&] { third->make(6.0F); }));
+}
+
 }  // namespace
 
 int main() {
     test_basics();
+    test_instead_of();
     test_against_plain();
     test_changes_in_loops();
     test_what_is_lost();

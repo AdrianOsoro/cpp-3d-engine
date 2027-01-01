@@ -69,6 +69,7 @@ void Descriptions::add_engine_kinds() {
     add<Pose>("pose", field("at", &Pose::at), field("turn", &Pose::turn));
     add<Drives>("drives", field("value", &Drives::value));
     add<Hangs>("hangs", field("on", &Hangs::on), field("at", &Hangs::where, &Local::at), field("turn", &Hangs::where, &Local::turn));
+    add<Sized>("size", field("by", &Sized::by).within(kSmallestSize, kLargestSize));
     add<Before>("before", field("at", &Before::pose, &Pose::at), field("turn", &Before::pose, &Pose::turn), field("drives", &Before::drives, &Drives::value));
     follows<Before>();
 }

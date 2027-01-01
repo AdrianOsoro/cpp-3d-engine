@@ -15,6 +15,8 @@
 #   engine/creatures                 base, voxel, physics, things and itself
 #   engine/view, platform, draw      other parts of engine/, but never the adapter
 #                                    Who draws without cells gets no header of engine/voxel, not even by way of another: `with_cells` below names those that may
+#   engine/render                    base, animation, itself, and the headers of view/ without cells: what a picture shows, for any kind of game
+#   engine/scene                     base, things, render and itself: things in files, and from there into a picture. Not a part of things, which has to do without render
 #   engine/menu                      base, voxel, platform, view, draw and itself: it decides nothing about blocks
 #   engine/card                      the parts above and SDL, which nobody else may know
 #   engine/panel                     card, platform and itself, SDL, and ImGui, which nobody else may know; only tools may have a panel
@@ -87,7 +89,7 @@ foreach(part view platform draw)
 endforeach()
 check("^engine/(base|voxel|platform|view|draw|menu)/" ${ROOT}/engine/menu)
 if(EXISTS ${ROOT}/engine/card)
-  check("^engine/(base|sound|voxel|view|platform|draw|card)/|^[a-z0-9_]+\\.(vert|frag|comp)\\.inc$" ${ROOT}/engine/card)
+  check("^engine/(base|sound|voxel|view|render|platform|draw|card)/|^[a-z0-9_]+\\.(vert|frag|comp)\\.inc$" ${ROOT}/engine/card)
 endif()
 find_strangers("${ROOT}/engine/panel/panel.cpp;${ROOT}/engine/panel/panel.hpp" "^engine/(card|platform|panel)/|^imgui(_impl_sdl3|_impl_sdlgpu3)?\\.h$" found)
 list(APPEND failed ${found})
@@ -139,6 +141,11 @@ all_included(engine/platform/screen.hpp along)  # this one may, and the check ha
 if(NOT "engine/voxel/mesh.hpp" IN_LIST along OR NOT "engine/voxel/section.hpp" IN_LIST along)
   message(FATAL_ERROR "the check does not notice which headers come along")
 endif()
+set(free_of_cells ${drawing})
+list(FILTER free_of_cells INCLUDE REGEX "^view/")
+list(JOIN free_of_cells "|" free_of_cells)
+check("^engine/((base|animation|render)/|(${free_of_cells})\\.hpp$)" ${ROOT}/engine/render)
+check("^engine/(base|things|render|scene)/" ${ROOT}/engine/scene)
 # The lab shows the engine alone. Its main file also keeps the driver loaded, as the tests do.
 check("^engine/(base|animation|sound|minds|voxel|physics|rigid|change|hands|things|creatures|view|platform|draw|app|tools/lab)/" ${ROOT}/engine/tools/lab)
 find_strangers(${ROOT}/engine/tools/lab.cpp "^engine/(app/run|panel/panel|tools/lab/lab|tests/card_leaks)\\.hpp$" found)
@@ -192,7 +199,7 @@ if(NOT noticed MATCHES "core/grid.hpp" OR noticed MATCHES "ints.hpp")
   message(FATAL_ERROR "the check does not notice a wrong include")
 endif()
 
-# The libraries say the same: none links anything of the generator, and engine_core and engine_rigid nothing of engine. What keeps the same steps
+# The libraries say the same: none links anything of the generator, and engine_core, engine_rigid, engine_render and engine_scene nothing of engine. What keeps the same steps
 # the same on every computer has to reach whoever links any of them, so it is PUBLIC on engine_core. (stdc++exp is GCC's own, for std::stacktrace.)
 file(READ ${ROOT}/engine/CMakeLists.txt engine_lists)
 foreach(said
@@ -204,16 +211,18 @@ foreach(said
     "target_compile_definitions(engine_core PUBLIC ENGINE_PROFILER=$<BOOL:\${ENGINE_PROFILER}>)"
     "target_link_libraries(engine_core PUBLIC Threads::Threads stdc++exp)"
     "target_link_libraries(engine PUBLIC engine_core)"
-    "target_link_libraries(engine_rigid PUBLIC engine_core)")
+    "target_link_libraries(engine_rigid PUBLIC engine_core)"
+    "target_link_libraries(engine_render PUBLIC engine_core)"
+    "target_link_libraries(engine_scene PUBLIC engine_core engine_render)")
   string(FIND "${engine_lists}" "\n${said}" place)
   if(place EQUAL -1)
     message(FATAL_ERROR "engine/CMakeLists.txt no longer says: ${said}")
   endif()
 endforeach()
-string(REGEX MATCHALL "\n *target_link_libraries\\((engine|engine_core|engine_rigid) " links "${engine_lists}")
+string(REGEX MATCHALL "\n *target_link_libraries\\((engine|engine_core|engine_rigid|engine_render|engine_scene) " links "${engine_lists}")
 list(LENGTH links links)
-if(NOT links EQUAL 3)
-  message(FATAL_ERROR "engine, engine_core or engine_rigid links more than layers.cmake knows")
+if(NOT links EQUAL 5)
+  message(FATAL_ERROR "engine, engine_core, engine_rigid, engine_render or engine_scene links more than layers.cmake knows")
 endif()
 
 list(REMOVE_ITEM failed "")

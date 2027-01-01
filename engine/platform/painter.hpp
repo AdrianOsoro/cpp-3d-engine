@@ -11,6 +11,7 @@
 #include "engine/platform/draw_item.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/material.hpp"
+#include "engine/view/mirror_box.hpp"
 #include "engine/view/model.hpp"
 #include "engine/view/relief.hpp"
 #include "engine/view/shape.hpp"
@@ -59,11 +60,6 @@ struct ShapeGroup {
     // Not 0: all of it stands where it stood in the picture before, for as long as this number stays the same; so the card keeps its shadow instead of drawing
     // it for each picture. Another number whenever any of it moves, changes, comes or goes. Houses and trees; not what bends.
     std::uint64_t stays = 0;
-};
-
-// Within the box smooth things mirror what is seen from `from`, which lies in the middle of it best, and as if all that stood at the box's walls.
-struct MirrorBox {
-    Place from, low, high;
 };
 
 // Thrown by keep() when the painter has no memory left for another mesh. All that it holds already stays good, so whoever

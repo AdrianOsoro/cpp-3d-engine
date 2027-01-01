@@ -1,4 +1,4 @@
-# A program made of engine_core and engine_rigid alone holds nothing of engine/voxel. Run as a test:
+# A program made of engine_core, engine_rigid, engine_render and engine_scene alone holds nothing of engine/voxel. Run as a test:
 #   cmake -DROOT=... -DNM=... -DPROGRAM=... -DPLANTED=... -DOBJECTS=... -P no_cells.cmake
 # PLANTED is the same program with something of engine/voxel in it, OBJECTS are the compiled files of that folder.
 cmake_minimum_required(VERSION 3.28)
@@ -41,8 +41,8 @@ function(find_cells program result)
     endif()
   endforeach()
   run_nm(readable --demangle ${program})
-  if(NOT "${readable}" MATCHES "engine::rigid::World::step" OR NOT "${readable}" MATCHES "engine::Mixer::")
-    message(FATAL_ERROR "${program} does not hold engine_core and engine_rigid whole: the check would prove nothing")
+  if(NOT "${readable}" MATCHES "engine::rigid::World::step" OR NOT "${readable}" MATCHES "engine::Mixer::" OR NOT "${readable}" MATCHES "engine::Snapshot::add" OR NOT "${readable}" MATCHES "engine::Scene::fill")
+    message(FATAL_ERROR "${program} does not hold engine_core, engine_rigid, engine_render and engine_scene whole: the check would prove nothing")
   endif()
   list(FILTER readable INCLUDE REGEX "engine::(${types})([^A-Za-z0-9_]|$)")
   set(${result} "${found};${readable}" PARENT_SCOPE)
@@ -56,6 +56,6 @@ find_cells(${PROGRAM} found)
 list(REMOVE_ITEM found "")
 if(found)
   list(JOIN found "\n  " found)
-  message(FATAL_ERROR "engine_core or engine_rigid brings cells along:\n  ${found}")
+  message(FATAL_ERROR "engine_core, engine_rigid, engine_render or engine_scene brings cells along:\n  ${found}")
 endif()
 message("${functions} functions and ${kinds} types of engine/voxel, and none of them is in the program")
