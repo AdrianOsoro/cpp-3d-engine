@@ -899,7 +899,8 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   apart; now a third of the stiffness lies in ties over 4 cells and a third in ties over 16. What inner friction there is acts on the speeds
   alone: mixed into the ties, as the books have it, cloth hung down by up to half too much. Still weak: 20 kg on a strip that weighs a
   quarter of a kilo stretch it four times too far with 16 parts and a quarter too far with 64. It feels neither itself nor another soft body, and
-  a ball smaller than its cells slips through. Twelve bodies of 3000 points together cost 15 ms a step on one thread and 2.8 on eight.
+  a ball smaller than its cells slips through. Twelve bodies of 3000 points together cost 4.3 ms a step on one thread and 0.94 on eight.
+  Nearly all of it is ties, and eight that share no point are solved at once (`rigid/soft/eights.hpp`); the result is that of one after another, to the last bit.
   Try it: `scripts/lab.sh --scene "Cloth and jelly"`.
 - **What breaks, breaks where the forces say.** `Breakable` (`rigid/breaking/breakable.hpp`) takes a plan of solids and seams, each seam with the strength of its
   material in newtons a square metre. While it holds it is one body and costs no more than one. After each step every seam is asked what it bears of the

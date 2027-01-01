@@ -13,11 +13,6 @@
 
 namespace engine::rigid {
 
-// What is not where it should be is moved there like a damped spring, not at one blow: a blow would throw the upper bodies of a tower into
-// the air. (Catto, "Soft Constraints", GDC 2011.) `rate`: speed for each metre that is wrong; `share` of a push, less `slack` of what was pushed so far.
-struct Soft {
-    float rate, share, slack;
-};
 inline Soft soft(float hertz, float damping, float part) {
     const float omega = 2 * std::numbers::pi_v<float> * hertz, a1 = 2 * damping + part * omega, a2 = part * omega * a1, a3 = 1 / (1 + a2);
     return {omega / a1, a2 * a3, a3};
@@ -31,6 +26,24 @@ inline Soft soft(float hertz, float damping, float part) {
         b.spin = b.spin + b.loose * turning;
     }
 }
+
+// The speeds of a body while several pushes come one after another. keep() gives them back to it; what never moves is not written, as in change().
+struct World::Faster {
+    Body& body;
+    Vec3 velocity = body.velocity, spin = body.spin;
+    explicit Faster(Body& of) : body(of) {}
+    [[gnu::always_inline]] void change(Vec3 push, Vec3 turning) {
+        if (body.per_kilo > 0) {
+            velocity = velocity + push * body.per_kilo;
+            spin = spin + body.loose * turning;
+        }
+    }
+    void keep() const {
+        if (body.per_kilo > 0) {
+            body.velocity = velocity, body.spin = spin;
+        }
+    }
+};
 
 // Calls work(i) for each i below count, `at_once` of them for each time that a thread asks for more.
 template <typename Work>

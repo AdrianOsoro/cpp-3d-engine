@@ -1,5 +1,6 @@
 // What to draw: the columns in view, each as fine as its distance asks for. And what throws shadows.
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include "engine/base/profiler.hpp"
@@ -18,18 +19,26 @@ void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
     drawn_from_ = camera.eye;
     state_.gaps = state_.late = 0;
     drawn_.clear();
-    each_root(camera.eye, rules_.view, [&](const Key& key) { walk(key, camera); });
+    each_root(camera.eye, rules_.view, [&](const Key& key) {
+        if (ready(key)) {
+            walk(key, camera);
+        } else {
+            state_.gaps += in_view(key, camera) ? 1 : 0;  // only a whole region: finer ones are looked at when all are ready
+        }
+    });
     const float level = std::hypot(camera.forward.x, camera.forward.z);
     looks_ = level > 0.01F ? Vec3{camera.forward.x / level, 0, camera.forward.z / level} : Vec3{};
     std::ranges::sort(drawn_);
+    find_skirts();
     found_.clear();
-    for (const Key& key : drawn_) {
+    for (std::size_t i = 0; i < drawn_.size(); ++i) {
+        const Key& key = drawn_[i];
         if (!in_view(key, camera)) {
             continue;
         }
         const float cell = static_cast<float>(1 << key.level);
         const double width = width_of(key.level);
-        const std::uint8_t skirts = skirts_of(key);
+        const std::uint8_t skirts = skirts_[i];
         for (const Piece& piece : columns_.at(key).pieces) {
             const Place corner{key.x * width, piece.y * width, key.z * width};
             const Vec3 low = corner - camera.eye, high = Place{corner.x + width, corner.y + width, corner.z + width} - camera.eye;
@@ -47,13 +56,9 @@ void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
     }
 }
 
-// Finds the columns to draw: the coarsest one that is fine enough for its distance, or the finest that is there.
+// Finds the columns to draw: the coarsest one that is fine enough for its distance, or the finest that is there. `key` has to be ready.
 void WorldLoader::walk(const Key& key, const Camera& camera) {
     const double here = distance(key, camera.eye);
-    if (!ready(key)) {
-        state_.gaps += in_view(key, camera) ? 1 : 0;  // only a whole region: finer ones are looked at when all are ready
-        return;
-    }
     if (splits(key, here, 0)) {
         const auto parts = children(key);
         if (std::ranges::all_of(parts, [this](const Key& child) { return ready(child); })) {
@@ -84,14 +89,24 @@ bool WorldLoader::in_view(const Key& key, const Camera& camera) const {
     return camera.sees(Place{x, kLowest, z} - camera.eye, Place{x + width, kHighest, z + width} - camera.eye);
 }
 
-std::uint8_t WorldLoader::skirts_of(const Key& key) const {
-    std::uint8_t skirts = 0;
-    for (const Side side : {Side::east, Side::west, Side::south, Side::north}) {
-        const Int3 step = kSideSteps[index_of(side)];
-        const bool same = std::ranges::binary_search(drawn_, Key{key.level, key.x + step.x, key.z + step.z});
-        skirts |= static_cast<std::uint8_t>(same ? 0U : 1U << index_of(side));
+// The keys are in order, and so are their neighbours on any one side: so four places that only move on find them all, and nothing is searched for.
+void WorldLoader::find_skirts() {
+    skirts_.assign(drawn_.size(), 0);
+    const auto look = [&](std::size_t& at, const Key& wanted) {
+        while (at < drawn_.size() && drawn_[at] < wanted) {
+            ++at;
+        }
+        return at < drawn_.size() && drawn_[at] == wanted;
+    };
+    std::array<std::size_t, kSideSteps.size()> at{};
+    for (std::size_t i = 0; i < drawn_.size(); ++i) {
+        const Key& key = drawn_[i];
+        for (const Side side : {Side::east, Side::west, Side::south, Side::north}) {
+            const Int3 step = kSideSteps[index_of(side)];
+            const bool same = look(at[index_of(side)], {key.level, key.x + step.x, key.z + step.z});
+            skirts_[i] |= static_cast<std::uint8_t>(same ? 0U : 1U << index_of(side));
+        }
     }
-    return skirts;
 }
 
 bool WorldLoader::casters(double coarse_within, std::vector<DrawItem>& items, std::vector<DrawItem>& coarser) {
@@ -110,8 +125,9 @@ bool WorldLoader::casters(double coarse_within, std::vector<DrawItem>& items, st
             to.push_back({piece.mesh, {key.x * width, piece.y * width, key.z * width}, static_cast<float>(1 << key.level), skirts});
         }
     };
-    for (const Key& key : drawn_) {
-        const std::uint8_t skirts = skirts_of(key);
+    for (std::size_t i = 0; i < drawn_.size(); ++i) {
+        const Key& key = drawn_[i];
+        const std::uint8_t skirts = skirts_[i];
         put(key, skirts, items);
         if (key.level < kCasterLevel) {
             const int columns = 1 << (kCasterLevel - key.level);
