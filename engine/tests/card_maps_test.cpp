@@ -17,6 +17,7 @@
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/view/daylight.hpp"
+#include "engine/view/surface.hpp"
 
 using namespace engine;
 
@@ -825,6 +826,77 @@ void test_in_mirrors(Card& card) {
     CHECK(furthest(seen(away, with(maps)), nothing) > 20);
 }
 
+// HOW MUCH IT MIRRORS. Light of the same strength from everywhere, and no sun: a white thing that gives back all that it gets is not seen before it, and nothing
+// is ever brighter.
+constexpr float kEven = 0.25F;
+std::shared_ptr<const Daylight> even_light() {
+    Daylight out = *day();
+    out.sun_light = {}, out.haze_metres = 1e9F;
+    std::ranges::fill(out.sky_light, Vec3{kEven, kEven, kEven});
+    std::ranges::fill(out.sky, std::array<float, 4>{kEven, kEven, kEven, 0});
+    out.clear_sky_light = out.clouds_see = {kEven, kEven, kEven};
+    soften(out);
+    return std::make_shared<const Daylight>(out);
+}
+SurfaceMaterial lamp_as(const Daylight& by, Vec3 light) { return {.surface = {.red = 0, .green = 0, .blue = 0, .shines = {light.x / by.glowing, light.y / by.glowing, light.z / by.glowing}}}; }
+
+void test_white_ball(Card& card) {
+    Game game(card);
+    game.light = even_light();
+    const Picture all = game.picture(sheet(), lamp_as(*game.light, {kEven, kEven, kEven}));
+    const std::uint8_t level = all[3 * (kWide / 2 * kWide + kWide / 2)];
+    int most = 0, least = 255;
+    for (const float rough : {0.05F, 0.2F, 0.4F, 0.6F, 0.8F, 1.0F}) {
+        for (const float metal : {0.0F, 1.0F}) {
+            for (const auto& [ior, specular] : {std::pair{1.5F, 1.0F}, {1.0F, 1.0F}, {1.5F, 0.0F}, {2.5F, 1.0F}, {9.0F, 1.0F}}) {
+                Maps maps;
+                maps.rough = rough, maps.metal = metal, maps.ior = ior, maps.specular = specular;
+                const Picture ball_there = game.picture(ball(64), with(maps, {}));
+                most = std::max<int>(most, *std::ranges::max_element(ball_there)), least = std::min<int>(least, *std::ranges::min_element(ball_there));
+            }
+        }
+    }
+    std::println("a white ball in even light: {} to {}, where that light is {}", least, most, level);
+    CHECK(most <= level + 1 && least >= level - 2 && level > 60 && level < 200);
+}
+
+// The same sums as view/surface.cpp, which surface_test compares with the exact ones.
+void test_mirrors(Card& card) {
+    Game game(card);
+    Daylight only_sun = *day();
+    std::ranges::fill(only_sun.sky_light, Vec3{});
+    std::ranges::fill(only_sun.sky, std::array<float, 4>{});
+    only_sun.clear_sky_light = only_sun.clouds_see = {}, only_sun.haze_metres = 1e9F;
+    soften(only_sun);
+    const std::array lights{even_light(), std::make_shared<const Daylight>(only_sun)};
+    const Vec3 out{0, 0, 1};
+    int most = 0, least = 255;
+    for (const auto& light : lights) {
+        game.light = light;
+        Picture usual;
+        for (const float metal : {0.0F, 0.4F, 1.0F}) {
+            for (const auto& [ior, specular, colour] : {std::tuple{1.5F, 1.0F, std::array{1.0F, 1.0F, 1.0F}}, {1.0F, 1.0F, {1.0F, 1.0F, 1.0F}}, {2.4F, 1.0F, {1.0F, 1.0F, 1.0F}}, {2.0F, 0.5F, {1.0F, 0.3F, 4.0F}}, {1.5F, 0.0F, {1.0F, 1.0F, 1.0F}}}) {
+                Maps maps;
+                maps.rough = 0.45F, maps.metal = metal, maps.ior = ior, maps.specular = specular, maps.specular_colour = colour;
+                const Surface dark{.red = 0.1F, .green = 0.05F, .blue = 0.02F};
+                const Material same{.red = dark.red, .green = dark.green, .blue = dark.blue, .rough = maps.rough, .metal = metal};
+                const StraightOn mirrors = straight_on(ior, specular, {colour[0], colour[1], colour[2]});
+                const FromAround around = back_from_around(same, 1, mirrors);
+                const Vec3 sun = back_from_sun(same, out, out, light->to_sun, mirrors), even = light == lights[0] ? (around.mirrored + around.inside) * kEven : Vec3{};
+                const Vec3 sum{even.x + sun.x * light->sun_light.x, even.y + sun.y * light->sun_light.y, even.z + sun.z * light->sun_light.z};
+                const Picture seen = game.picture(sheet(), with(maps, dark));
+                most = std::max(most, apart(seen, game.picture(sheet(), lamp_as(*light, sum)), 0.5F, 0.5F));
+                if (metal == 0) {
+                    least = usual.empty() ? least : std::min(least, apart(seen, usual, 0.5F, 0.5F));
+                    usual = usual.empty() ? seen : usual;
+                }
+            }
+        }
+    }
+    std::println("what is mirrored by other numbers: off by {} at most, and from what is usual by {} at least", most, least);
+    CHECK(most <= 2 && least > 5);
+}
+
 }  // namespace
 
 int main() {
@@ -852,4 +924,6 @@ int main() {
     test_shadows(*card);
     test_other_ways(*card);
     test_in_mirrors(*card);
+    test_white_ball(*card);
+    test_mirrors(*card);
 }

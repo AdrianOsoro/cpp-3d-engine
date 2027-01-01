@@ -17,7 +17,32 @@ vec2 mirrored_at_once(float rough, float across) {
     const float whole = clamp(dot(kWhole * r, c), 0.2, 1.0);
     return vec2(whole, clamp(dot(kFlat * r, c), 0.0, whole));
 }
+#ifdef MAPPED
+// What is no metal mirrors so much of each colour straight on, and w along the surface. Materials with maps say it; 0.04 and 1 for all others, and for varnish.
+const vec4 kAsGlass = vec4(vec3(0.04), 1.0);
+vec4 mirrors_so = kAsGlass;
+#define STRAIGHT_ON mirrors_so.rgb
+#define ALONG_IT(metal) mix(mirrors_so.w, 1.0, metal)
+#define OF_FLAT(part, metal) (ALONG_IT(metal) * (part))
+#define GOES_IN(rough) goes_in(rough)
+// Here 4 in 100 may be 100 in 100, so what goes from one tiny mirror to the next counts as well: or the surface would give back more than it gets.
+float by_varnish(vec2 at_once) {
+    const float most = max(mirrors_so.r, max(mirrors_so.g, mirrors_so.b));
+    return min((most * (at_once.x - at_once.y) + mirrors_so.w * at_once.y) * (1.0 + most * (1.0 / at_once.x - 1.0)), 1.0);
+}
+// What goes in on average: of by_varnish() over all directions. view/surface.cpp says where the numbers are from.
+float goes_in(float rough) {
+    const float most = max(mirrors_so.r, max(mirrors_so.g, mirrors_so.b)), flat_part = 0.0508 - 0.0486 * rough, both = 0.0007 + 0.0073 * rough;
+    const float straight = 0.9059 + rough * (0.5794 + rough * (-1.7515 + rough * 0.6665)), again = 1.0 - straight - flat_part - both;
+    return max(1.0 - most * (straight + most * again) - mirrors_so.w * (flat_part + most * both), 0.05);
+}
+#else
+#define STRAIGHT_ON vec3(0.04)
+#define ALONG_IT(metal) 1.0
+#define OF_FLAT(part, metal) part
+#define GOES_IN(rough) (0.91 + 0.072 * rough)
 float by_varnish(vec2 at_once) { return 0.04 * (at_once.x - at_once.y) + at_once.y; }
+#endif
 
 // The part of the sun's light that goes on to the eye, for each colour. `sun_light` is what a white, dull face straight before the sun shows.
 vec3 back_from_sun(vec3 colour, vec2 look, vec3 normal, vec3 to_eye, vec3 to_sun) {
@@ -30,17 +55,17 @@ vec3 back_from_sun(vec3 colour, vec2 look, vec3 normal, vec3 to_eye, vec3 to_sun
     const float h = a * dot(normal, half_way), spread = a / (dot(side, side) + h * h);
     const float hidden = 0.5 / (along * sqrt(across * across * (1.0 - a * a) + a * a) + across * sqrt(along * along * (1.0 - a * a) + a * a));
     const vec2 to_eye_at_once = mirrored_at_once(even, across);
-    const vec3 straight = mix(vec3(0.04), colour, look.y), again = 1.0 + straight * (1.0 / to_eye_at_once.x - 1.0);
-    const vec3 mirrored = (straight + (1.0 - straight) * flatter(max(dot(half_way, to_sun), 0.0))) * again * (spread * spread * hidden);
-    const float passes = (1.0 - by_varnish(to_eye_at_once)) * (1.0 - by_varnish(mirrored_at_once(even, along))) / (0.91 + 0.072 * even);
+    const vec3 straight = mix(STRAIGHT_ON, colour, look.y), again = 1.0 + straight * (1.0 / to_eye_at_once.x - 1.0);
+    const vec3 mirrored = (straight + (ALONG_IT(look.y) - straight) * flatter(max(dot(half_way, to_sun), 0.0))) * again * (spread * spread * hidden);
+    const float passes = (1.0 - by_varnish(to_eye_at_once)) * (1.0 - by_varnish(mirrored_at_once(even, along))) / GOES_IN(even);
     return along * ((1.0 - look.y) * passes * colour + mirrored);
 }
 
 // What a surface does with light that comes evenly from everywhere: the part that is mirrored to the eye, and the part that comes from inside.
 void back_from_around(vec3 colour, vec2 look, float across, out vec3 mirrored, out vec3 inside) {
     const vec2 at_once = mirrored_at_once(max(look.x, 0.06), across);
-    const vec3 straight = mix(vec3(0.04), colour, look.y);
-    mirrored = (straight * (at_once.x - at_once.y) + at_once.y) * (1.0 + straight * (1.0 / at_once.x - 1.0));
+    const vec3 straight = mix(STRAIGHT_ON, colour, look.y);
+    mirrored = (straight * (at_once.x - at_once.y) + OF_FLAT(at_once.y, look.y)) * (1.0 + straight * (1.0 / at_once.x - 1.0));
     inside = colour * ((1.0 - look.y) * (1.0 - by_varnish(at_once)));
 }
 

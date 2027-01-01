@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "engine/view/straight_on.hpp"
+
 namespace engine {
 
 MapPictures worn_pictures(const Surface& surface, const SurfaceMaps<TextureId>& maps, const std::array<TextureHandle, 5>& pictures) {
@@ -16,6 +18,8 @@ MapPictures worn_pictures(const Surface& surface, const SurfaceMaps<TextureId>& 
 WornMaps worn_maps(const SurfaceMaps<TextureId>& maps, const MapPictures& worn) {
     const auto there = [&](std::size_t picture) { return worn.pictures[picture] != TextureHandle{}; };
     WornMaps out{.rough = maps.rough, .metal = maps.metal, .normal_scale = there(1) ? maps.normal_scale : 0, .shade_strength = there(3) ? maps.shade_strength : 0, .glows = maps.glows, .glow_picture = there(4) ? 1.0F : 0.0F};
+    const StraightOn mirrors = straight_on(maps.ior, maps.specular, {maps.specular_colour[0], maps.specular_colour[1], maps.specular_colour[2]});
+    out.straight = {mirrors.share.x, mirrors.share.y, mirrors.share.z}, out.flat = mirrors.flat;
     out.opacity = maps.opacity;
     out.fades = maps.alpha == SurfaceAlpha::mixed ? 1 : 0;
     out.both_sides = maps.both_sides ? 1 : 0;

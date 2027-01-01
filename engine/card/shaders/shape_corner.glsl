@@ -17,6 +17,7 @@ layout(location = 9) out vec4 on_others;
 layout(location = 10) out vec4 on_more;
 layout(location = 11) flat out vec4 more;
 layout(location = 12) out vec4 tint;
+layout(location = 13) flat out vec4 mirrors;
 #endif
 
 invariant gl_Position;  // two programs of the card draw what has holes, and have to agree to the last bit
@@ -40,6 +41,7 @@ void put_corner() {
     on_more = vec4(place_on(kOnShade, thing.made.x, one, two), place_on(kOnGlow, thing.made.x, one, two));
     more = vec4(maps.look.zw, maps.there.x, maps.glows.w + 2.0 * maps.there.w + 4.0 * maps.there.z);
     tint = own_colour();
+    mirrors = maps.mirrors;
 #else
     on_image = corner.normal.zw;
 #endif

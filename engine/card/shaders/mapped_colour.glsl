@@ -7,6 +7,7 @@ layout(location = 9) in vec4 on_others;   // the places on the pictures of norma
 layout(location = 10) in vec4 on_more;    // and of shade, and glow
 layout(location = 11) flat in vec4 more;  // how much the normals lean, how strong the shade is, how much of it is there, and the three bits below
 layout(location = 12) in vec4 tint;       // the colour of the corners
+layout(location = 13) flat in vec4 mirrors;  // see mirrors_so
 bool is(uint bit) { return (uint(more.w) & bit) != 0u; }
 const uint kGlowPicture = 1u, kBothSides = 2u, kFades = 4u;
 
@@ -33,6 +34,7 @@ struct Point {  // of the surface
 };
 Point point_here() {
     Point here;
+    mirrors_so = mirrors;
     here.upright = normalize(normal);
     const vec4 picture = texture(pictures, vec3(on_image, 0.0));
     here.colour = surface.rgb * picture.rgb * tint.rgb;
@@ -62,7 +64,7 @@ vec4 colour_of_mapped() {
     under_varnish = over.y > 0.0;
     vec3 light = light_from(here.colour, here.look, here.upright, side, from_eye, here.corners, true, vec3(0.0)) + glow_here();
     if (over.y > 0.0) {
-        arrived *= here.corners;
+        arrived *= here.corners, mirrors_so = kAsGlass;
         light = varnished(light, upright_side(), side);
     }
     light = hazy(light, from_eye);
@@ -85,7 +87,7 @@ vec4 colour_of_mapped_glass() {
     under_varnish = varnish;
     vec3 light = light_from(here.colour * (1.0 - over.x), here.look, here.upright, side, from_eye, here.corners, true, vec3(0.0)) + glow_here();
     if (varnish) {
-        arrived *= here.corners;
+        arrived *= here.corners, mirrors_so = kAsGlass;
         light = varnished(light, upright_side(), side);
     }
     return vec4(hazy(light / a, from_eye), a * there);
