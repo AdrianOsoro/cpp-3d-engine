@@ -222,7 +222,7 @@ void Car::drive(World& world, const Controls& controls, float seconds) {
             changes = std::max({changes, push_up(car, h), push_along(car, h, controls, seconds)});
         }
     }
-    world.carry(body_, car.force * (1 / seconds) + air, car.turning * (1 / seconds));
+    world.carry_awake(body_, car.force * (1 / seconds) + air, car.turning * (1 / seconds));
     for (const Hold& h : holds) {
         press_on_road(world, car, h, seconds);
     }
@@ -343,7 +343,7 @@ void Car::press_on_road(World& world, const Moving& car, const Hold& h, float se
     if (world.mass(w.on) > 0) {
         const Vec3 back = (h.forward * h.along + h.side * h.across - h.out * h.up) * (1 / seconds);
         world.lean(body_, w.on);
-        world.carry(w.on, back, cross(w.at - world.where(w.on).at, back));
+        world.carry_awake(w.on, back, cross(w.at - world.where(w.on).at, back));
     }
 }
 

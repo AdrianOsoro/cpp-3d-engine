@@ -74,7 +74,8 @@ World::Bound World::just_round(std::uint32_t slot) const {
 
 // What the forces of carry() will do to the body in this step is known before. A light one that is pushed hard would be at the other side of a wall
 // before it had any speed to be seen by.
-bool World::carries(const Body& b) { return b.force != Vec3{} || b.turning != Vec3{} || b.along != 0; }
+// Of what sleeps it says nothing: that stays where it is, whatever presses on it.
+bool World::carries(const Body& b) { return !b.asleep && (b.force != Vec3{} || b.turning != Vec3{} || b.along != 0); }
 Vec3 World::pulled(const Body& limb) const {
     const Body& b = bodies_[limb.lead];
     return carries(b) ? (b.force - rules_.gravity * b.along) * (b.per_kilo / (1 + b.along * b.per_kilo)) : Vec3{};

@@ -430,6 +430,7 @@ void World::begin_step(Body& b) {
 
 void World::step(float seconds, Jobs* jobs) {
     wake_stirred();
+    forget_stirred();
     wake_joined();
     std::swap(hits_, new_hits_);
     new_hits_.clear();
