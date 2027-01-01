@@ -713,8 +713,9 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **Light first, screen colours last.** The card adds up light without an upper end and only then makes a picture of it, so glass
   tints as it should, and the light of lamps is simply added.
 - **Things that stand close together shade each other softly.** `CardPainter::draw_occlusion` looks along a few lines through each pixel how
-  high its neighbours stand before the sky (`shaders/occlusion.frag`, GTAO). Only light from around gets less, never the sun's: each surface
-  notes how much of its light that was. Beside a ball on a floor it comes within 0.04 of the exact share (`engine_card_occlusion_test`). It takes
+  high its neighbours stand before the sky (`shaders/occlusion.frag`, GTAO). Only light from around gets less, never that of the sun, a lamp, a thing that
+  glows or the air before it: each surface notes how much of its light came from around, and by how much more of the red than of the blue. So beside
+  sunlight the shade takes the blue of the sky (`shaders/around.glsl`). Beside a ball on a floor it comes within 0.04 of the exact share (`engine_card_occlusion_test`). It takes
   0.95 ms at 1920 x 1080 where near things fill the picture, for it is worked out for each second pixel and far looks take smaller depth
   pictures; the budget is 1.5. It needs edges that are smoothed over time (`AppRules::smooth_over_time`), as the lab has them.
   Water and glass are drawn after it, into the light that it has left, so what they mirror stays as bright as without it; without water or glass in
@@ -1053,7 +1054,11 @@ with the 67 % it chose.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
-- Occlusion knows only what the picture shows and what is within 2.5 m.
+- Occlusion knows only what the picture shows and what is within 2.5 m. It is told of each surface's light from around in a single number of 16 bits:
+  exact where that differs from the rest in red or blue, less so beside green lamps. And it does not know the colour of what hides, so it takes grey:
+  a white corner gets a little too dark and a black one not dark enough. Both would need the light from around in a picture of its own.
+- Air is lit as if it were under the open sky, also in a closed room. In a dark one most of what the eye sees is that air, and there the soft
+  shade hardly shows.
 - The light of cells reaches 4 sections from the eye; beyond that, and where land is loaded only coarsely, rooms are as bright as if they had
   no roof. All cells that glow give light of one colour. The light of a change waits while the box moves on, up to 0.15 s in the city. Water in a dark room mirrors the sky
   wherever its look finds nothing in the picture.

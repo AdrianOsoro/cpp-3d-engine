@@ -23,6 +23,6 @@ void main() {
         discard;
     }
     colour = vec4(material.a >= 2.0 ? hazy(material.rgb * frame.sun_light.w, from_eye) : lit(material.rgb, look, side, from_eye, open_to_sky(cells, side, in_cells)), 0.0);
-    colour.a = note;
+    colour.a = note_beside(colour.rgb, from_eye);
     moved = way_back(from_eye);
 }

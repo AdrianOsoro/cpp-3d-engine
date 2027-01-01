@@ -31,8 +31,10 @@ vec3 soft_sky(vec3 direction, int number) {
     return textureLod(sky_table, (corner + at * (kSoftSky - 1.0) + 0.5) / vec2(textureSize(sky_table, 0)), 0.0).rgb;
 }
 
+// How much of a thing's light comes through the air to the eye.
+float through_air(vec3 from_eye) { return exp(-length(from_eye) / frame.to_sun.w); }
+
 // Air between us and a thing takes some of its light away and puts in the sky's. So what is far enough away looks like the sky behind it.
 vec3 hazy(vec3 colour, vec3 from_eye) {
-    const float far = length(from_eye);
-    return mix(sky_towards(from_eye / far), colour, exp(-far / frame.to_sun.w));
+    return mix(sky_towards(from_eye / length(from_eye)), colour, through_air(from_eye));
 }
