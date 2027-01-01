@@ -17,6 +17,7 @@
 #include "engine/card/shadow_programs.hpp"
 #include "engine/card/skins.hpp"
 #include "engine/card/textures.hpp"
+#include "engine/card/worn_surfaces.hpp"
 #include "engine/platform/painter.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/shape.hpp"
@@ -33,7 +34,7 @@ public:
     };
     // Its pipelines are made at once, so that no frame has to wait for them. `over_time`: see make_scene_pipeline().
     static Programs programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time);
-    Shapes(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), programs_(programs(device, samples, false)), textures_(device), skin_program_(device) {}
+    Shapes(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), programs_(programs(device, samples, false)), textures_(device), skin_program_(device), worn_(device) {}
     void change(Programs& programs) { std::swap(programs_, programs); }
 
     ShapeHandle keep(const Shape& shape);
@@ -41,6 +42,7 @@ public:
     void change(ShapeHandle shape, std::span<const ShapeCorner> corners);  // see Painter::change_shape()
     Textures& textures() { return textures_; }
     const Textures& textures() const { return textures_; }
+    WornSurfaces& worn() { return worn_; }  // what the materials of a CardRenderer are made of
 
     using Corners = std::shared_ptr<const CardBuffer>;
     struct Kept {
@@ -67,23 +69,41 @@ private:
     Programs programs_;
     Textures textures_;
     SkinProgram skin_program_;
+    WornSurfaces worn_;
     Handles<ShapeHandle, Kept> kept_;
     bool told_ = false;
 };
 
-// A group whose things are known by their number and a part, whatever shape they have: so one that gets a shape with fewer triangles goes on where it was. The
-// things of a plain ShapeGroup are known by number and shape.
-struct ShapeRun : ShapeGroup {
-    std::span<const std::uint32_t> parts{};  // one for each of `who`
+struct PlacedShape {  // ShapeThing in shape.glsl
+    Placement at;
+    std::uint32_t made = 0;  // of what: its number in WornSurfaces
+    std::array<std::uint32_t, 3> spare{};
+};
+static_assert(sizeof(PlacedShape) == 64);
+
+// What one call draws. As ShapeGroup, but what its things are made of is said by number, and what decides which program draws them is said once for all.
+struct ShapeRun {
+    ShapeHandle shape{};
+    std::span<const PlacedShape> things{};
+    bool only_shadow = false, no_shadow = false, surrounds = false;
+    bool clear = false, holed = false;  // the two never together
+    TextureHandle textures{}, reliefs{};
+    std::uint32_t layer = 0;
+    std::span<const std::uint64_t> who{};
+    // One for each of `who`. Then things are known by their number and this part, whatever shape they have: so one that gets a shape with fewer triangles goes on
+    // where it was. Those of a ShapeGroup are known by number and shape.
+    std::span<const std::uint32_t> parts{};
+    std::span<const Placement> bones{};
+    std::uint64_t stays = 0;
     std::uint32_t kind_of(std::size_t thing) const { return parts.empty() ? static_cast<std::uint32_t>(shape) : parts[thing]; }
 };
 
 class ShapesInView {  // those that are placed in one view
 public:
-    ShapesInView(SDL_GPUDevice* device, Shapes& all) : device_(device), all_(all), old_(device), skins_(device) {}
+    ShapesInView(SDL_GPUDevice* device, Shapes& all) : device_(device), all_(all), own_(device), old_(device), skins_(device) {}
 
     void place(std::span<const ShapeGroup> groups);  // the spans in them must stay until send()
-    void place(std::span<const ShapeRun> runs);
+    void place(std::span<const ShapeRun> runs);      // and here too. Their things are made of what is in Shapes::worn()
 
     // For each picture, in this order. The world's FrameUniform is the first uniform of both stages, and what light.glsl reads is bound.
     // These use an index buffer of their own.
@@ -142,7 +162,7 @@ private:
     };
     SDL_GPUBuffer* corners_then(const Kept& shape, ShapeHandle handle);  // and remembers those of now for the next picture
     void list();  // what is shown, from groups_
-    bool bends(const Kept& shape, const ShapeGroup& group);
+    bool bends(const Kept& shape, const ShapeRun& group);
     bool list_bending(const Kept& shape, const ShapeRun& group, Shown shown);
     // These return how many triangles that were. The first draws `things` of a group's from `from` on, the second those that are `wanted`, a call for each run of them.
     std::size_t draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things) const;
@@ -151,12 +171,16 @@ private:
 
     SDL_GPUDevice* device_;
     void bind(SDL_GPURenderPass* pass, const Shown& shown) const;
+    void bind_things(SDL_GPURenderPass* pass) const;  // what all calls of a program read
     void draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving);
     std::size_t draw_with(const CardPipeline& pipeline, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::optional<bool> moving, bool holed, std::size_t& calls) const;  // how many triangles. `moving`: only those, or only the others, or all
     bool any(std::optional<bool> moving, bool holed) const;
 
     Shapes& all_;
     std::vector<ShapeRun> groups_;
+    std::vector<PlacedShape> placed_;  // of a ShapeGroup
+    WornSurfaces own_;                 // and what those are made of
+    WornSurfaces* worn_ = &own_;       // whichever holds for this picture
     std::vector<Shown> shown_;
     std::vector<Caster> casters_;
     std::uint64_t staying_ = 0;

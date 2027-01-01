@@ -18,12 +18,15 @@ constexpr float kSlanted = 16;  // so many times longer than wide may be what a 
 
 const std::vector<std::uint8_t>& bytes_of(const Image& image) { return image.rgba; }
 const std::vector<std::uint8_t>& bytes_of(const Relief& relief) { return relief.points; }
+const std::vector<std::uint8_t>& bytes_of(const NumberImage& image) { return image.rgba; }
 
-// Colours are turned into light by the card, before it mixes them; the numbers of a relief stay as they are.
+// Colours are turned into light by the card, before it mixes them; all other numbers stay as they are.
 constexpr SDL_GPUTextureFormat format_of(const Image&) { return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB; }
 constexpr SDL_GPUTextureFormat format_of(const Relief&) { return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM; }
-constexpr bool is_relief(const Image&) { return false; }
-constexpr bool is_relief(const Relief&) { return true; }
+constexpr SDL_GPUTextureFormat format_of(const NumberImage&) { return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM; }
+constexpr KeptTextures::Kind kind_of(const Image&) { return KeptTextures::Kind::colours; }
+constexpr KeptTextures::Kind kind_of(const Relief&) { return KeptTextures::Kind::relief; }
+constexpr KeptTextures::Kind kind_of(const NumberImage& image) { return image.kind == NumberImage::Kind::normals ? KeptTextures::Kind::normals : KeptTextures::Kind::shares; }
 
 template <typename Kind>
 KeptTextures sent(SDL_GPUDevice* device, std::span<const Kind> layers) {
@@ -51,7 +54,7 @@ KeptTextures sent(SDL_GPUDevice* device, std::span<const Kind> layers) {
     info.height = static_cast<std::uint32_t>(layers[0].height);
     info.layer_count_or_depth = static_cast<std::uint32_t>(layers.size());
     info.num_levels = static_cast<std::uint32_t>(all[0].size());
-    KeptTextures out{make_texture(device, "pictures on surfaces", info), info.layer_count_or_depth, is_relief(layers[0])};
+    KeptTextures out{make_texture(device, "pictures on surfaces", info), info.layer_count_or_depth, kind_of(layers[0])};
 
     const CardTransfer way = make_transfer(device, "pictures on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, static_cast<std::uint32_t>(bytes));
     auto* to = static_cast<std::byte*>(check(SDL_MapGPUTransferBuffer(device, way.get(), false), "the way to the graphics card"));
@@ -108,6 +111,7 @@ Textures::Textures(SDL_GPUDevice* device) : device_(device) {
 
 TextureHandle Textures::keep(std::span<const Image> layers) { return kept_.add(sent(device_, layers)); }
 TextureHandle Textures::keep(std::span<const Relief> layers) { return kept_.add(sent(device_, layers)); }
+TextureHandle Textures::keep(const NumberImage& numbers) { return kept_.add(sent(device_, std::span(&numbers, 1))); }
 
 // As with shapes, SDL keeps the memory until the last picture that uses it is finished.
 void Textures::forget(TextureHandle textures) { ENGINE_SHOULD(kept_.remove(textures)); }
@@ -115,7 +119,7 @@ void Textures::forget(TextureHandle textures) { ENGINE_SHOULD(kept_.remove(textu
 template <typename Kind>
 bool Textures::change_to(TextureHandle textures, std::span<const Kind> to) {
     Kept* const kept = kept_.find(textures);
-    if (kept == nullptr || to.empty() || kept->relief != is_relief(to[0])) {
+    if (kept == nullptr || to.empty() || kept->kind != kind_of(to[0])) {
         return false;
     }
     Kept made = sent(device_, to);
@@ -125,6 +129,7 @@ bool Textures::change_to(TextureHandle textures, std::span<const Kind> to) {
 }
 bool Textures::change(TextureHandle textures, std::span<const Image> to) { return change_to(textures, to); }
 bool Textures::change(TextureHandle textures, std::span<const Relief> to) { return change_to(textures, to); }
+bool Textures::change(TextureHandle textures, const NumberImage& to) { return change_to(textures, std::span(&to, 1)); }
 
 void Textures::bind(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle textures, const Kept& otherwise) const {
     const Kept* const kept = textures == TextureHandle{} ? &otherwise : kept_.find(textures);

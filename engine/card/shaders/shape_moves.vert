@@ -5,8 +5,8 @@
 #include "shape.glsl"
 #include "shape_corner.glsl"
 
-layout(std430, set = 0, binding = 2) readonly buffer Thens { vec4 thens[]; };  // three rows for each thing, from the old eye. All 0 if nobody knows
-layout(std430, set = 0, binding = 3) readonly buffer Befores { ShapeCorner befores[]; };  // the corners then: of a shape that does not change, the same
+layout(std430, set = 0, binding = 3) readonly buffer Thens { vec4 thens[]; };  // three rows for each thing, from the old eye. All 0 if nobody knows
+layout(std430, set = 0, binding = 4) readonly buffer Befores { ShapeCorner befores[]; };  // the corners then: of a shape that does not change, the same
 layout(location = 6) out vec3 from_old_eye;
 
 void main() {

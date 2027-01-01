@@ -51,7 +51,7 @@ ShadowPrograms make_shadow_programs(SDL_GPUDevice* device, bool of_lamp) {
     const CardShader holes = make_shader(device, "shadow with holes", kShadowCutOutFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.uniforms = 1});
     const CardShader of_models = make_shader(device, "shadow of models", kModelShadowVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 2});
     const CardShader of_shapes = make_shader(device, "shadow of shapes", kShapeShadowVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 2});
-    const CardShader of_holed = make_shader(device, "shadow of shapes with holes", kShapeHoledVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 2});
+    const CardShader of_holed = make_shader(device, "shadow of shapes with holes", kShapeHoledVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 2});
     const CardShader holes_in_shapes = make_shader(device, "shadow of shapes with holes", kShapeHoledFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1});
     return {.solid = map_pipeline(device, "shadow of solids", vertex, nothing, of_lamp),
             .cut_out = map_pipeline(device, "shadow with holes", vertex, holes, of_lamp),

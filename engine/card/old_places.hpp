@@ -40,8 +40,13 @@ private:
         std::vector<Seen> seen;
         std::vector<Placement> placements;
     };
+    const Seen* find(const Seen& wanted);  // in before_
     SDL_GPUDevice* device_;
-    Picture now_, before_;  // the second by key()
+    Picture now_, before_;
+    // Nearly always things come in the same order as in the picture before. So the one after the last that was found is asked first, and only when that is
+    // another one is anything sorted.
+    std::size_t next_ = 0;
+    std::vector<Seen> sorted_;  // before_.seen by key(); empty until somebody wants it
     std::vector<Placement> thens_;
     CardBuffer buffer_;
     CardTransfer way_;

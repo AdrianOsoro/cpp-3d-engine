@@ -96,13 +96,13 @@ void CardParts::draw(CardView& view, const Camera& camera, std::span<const DrawI
     SDL_GPUFence* const fence = work.hand_in_with_fence("the graphics card did not take the picture");
     view.shadows.handed_in();
     view.eye.handed_in();
+    view.shapes.handed_in();
     if (view.smoother) {
         view.smoother->handed_in();
         if (view.occlusion) {
             view.occlusion->handed_in();
         }
         view.models.handed_in();
-        view.shapes.handed_in();
         std::swap(view.seen_before, view.seen_now);
     }
     watch.handed_in(fence);

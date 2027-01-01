@@ -110,30 +110,6 @@ private:
     int bits_ = 0;  // in the last of them
 };
 
-void sort_by_key(std::vector<DrawOrder::Record>& records, std::vector<DrawOrder::Record>& other) {
-    std::array<std::array<std::uint32_t, kValues>, kDigits> many{};
-    for (const DrawOrder::Record& one : records) {
-        for (std::size_t digit = 0; digit < kDigits; ++digit) {
-            ++many[digit][one.key >> (digit * kDigitBits) & (kValues - 1)];
-        }
-    }
-    other.resize(records.size());
-    for (std::size_t digit = 0; digit < kDigits; ++digit) {
-        const std::size_t shift = digit * kDigitBits;
-        if (many[digit][records.front().key >> shift & (kValues - 1)] == records.size()) {
-            continue;  // all have the same one
-        }
-        std::uint32_t next = 0;
-        for (std::uint32_t& place : many[digit]) {
-            next += std::exchange(place, next);
-        }
-        for (const DrawOrder::Record& one : records) {
-            other[many[digit][one.key >> shift & (kValues - 1)]++] = one;
-        }
-        std::swap(records, other);
-    }
-}
-
 // Between two whose keys are equal. Bits and not numbers, for 0 and -0 are not the same to the card either.
 bool same_order(const Snapshot& s, std::uint32_t a, std::uint32_t b) {
     using Three = std::array<std::uint64_t, 3>;
@@ -174,6 +150,7 @@ void sort_equal_ones(const Snapshot& snapshot, std::size_t words, DrawOrder& int
             ++to;
         }
         if (to - from > 1) {
+            into.by_place = true;
             std::sort(all.begin() + static_cast<std::ptrdiff_t>(from), all.begin() + static_cast<std::ptrdiff_t>(to),
                       [&](std::uint32_t a, std::uint32_t b) { return same_order(snapshot, a, b); });
         }
@@ -204,10 +181,38 @@ void find_runs(const Snapshot& snapshot, DrawOrder& into) {
 
 }  // namespace
 
+void sort_by_key(std::vector<DrawOrder::Record>& records, std::vector<DrawOrder::Record>& other) {
+    if (records.empty()) {
+        return;
+    }
+    std::array<std::array<std::uint32_t, kValues>, kDigits> many{};
+    for (const DrawOrder::Record& one : records) {
+        for (std::size_t digit = 0; digit < kDigits; ++digit) {
+            ++many[digit][one.key >> (digit * kDigitBits) & (kValues - 1)];
+        }
+    }
+    other.resize(records.size());
+    for (std::size_t digit = 0; digit < kDigits; ++digit) {
+        const std::size_t shift = digit * kDigitBits;
+        if (many[digit][records.front().key >> shift & (kValues - 1)] == records.size()) {
+            continue;  // all have the same one
+        }
+        std::uint32_t next = 0;
+        for (std::uint32_t& place : many[digit]) {
+            next += std::exchange(place, next);
+        }
+        for (const DrawOrder::Record& one : records) {
+            other[many[digit][one.key >> shift & (kValues - 1)]++] = one;
+        }
+        std::swap(records, other);
+    }
+}
+
 void order(const Snapshot& snapshot, const SurfaceMaterials& materials, DrawOrder& into) {
     const std::size_t count = snapshot.size();
     into.instances.resize(count);
     into.runs.clear();
+    into.by_place = std::ranges::contains(snapshot.ids(), InstanceId{});
     if (count == 0) {
         return;
     }

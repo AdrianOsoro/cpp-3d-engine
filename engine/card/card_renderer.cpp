@@ -61,22 +61,45 @@ struct CardRenderer::Inside {
         bool looks_so = false;          // the painter's state has been told
         std::optional<double> seconds;  // Snapshot::seconds of its last picture
     };
-    struct Piece {  // a run of order() with what decides whether it can share a call with others
-        std::uint32_t needs;  // the how manieth, in the order of the runs
-        ShapeHandle mesh;  // before the pictures: it costs the most to bind another one
-        TextureHandle colour, relief;
-        std::uint32_t run;
-        friend auto operator<=>(const Piece&, const Piece&) = default;
-        bool shares_call(const Piece& other) const { return std::tie(needs, mesh, colour, relief) == std::tie(other.needs, other.mesh, other.colour, other.relief); }
+    struct Pictures {  // what a material wears; that it does not change with each picture saves asking for it once for each run
+        TextureHandle colour{}, relief{};
+        friend auto operator<=>(const Pictures&, const Pictures&) = default;
+    };
+    struct Wears {  // of each material, by its number
+        MaterialId id{};
+        Pictures pictures;
+        std::uint32_t rank = 0;  // the same for the same pictures
     };
 
-    Inside(Card& card, int samples) : parts(card, samples, afternoon()) {}
+    Inside(Card& card, int samples) : parts(card, samples, afternoon()) { parts.shapes->worn().change(0, {}); }
+
+    struct Told {  // all of a snapshot that decides how its things are sorted, if each has an id of its own and none has bones
+        std::vector<MeshId> meshes;
+        std::vector<MaterialId> materials;
+        std::vector<InstanceId> ids;
+        std::vector<std::uint32_t> parts;
+        std::vector<Snapshot::Flags> flags;
+        std::vector<std::uint64_t> stays;
+        bool is(const Snapshot& s) const {
+            const auto same = [](const auto& mine, const auto& now) { return std::ranges::equal(mine, now); };
+            return same(ids, s.ids()) && same(meshes, s.meshes()) && same(materials, s.materials()) && same(parts, s.parts()) && same(flags, s.flags()) && same(stays, s.stays());
+        }
+        void take(const Snapshot& s) {
+            const auto take_one = [](auto& mine, const auto& now) { mine.assign(now.begin(), now.end()); };
+            take_one(ids, s.ids()), take_one(meshes, s.meshes()), take_one(materials, s.materials()), take_one(parts, s.parts()), take_one(flags, s.flags()), take_one(stays, s.stays());
+        }
+    };
+
+    // Its number in WornSurfaces. 0 is plain, for what has no material, or one that is not there.
+    static std::uint32_t number_of(MaterialId material) { return static_cast<std::uint32_t>(material) % SurfaceMaterials::kPlaces + 1; }
+    void tell(MaterialId id, const SurfaceMaterial& material);
+    void find_pictures();
 
     OfView& of(ViewId view);
     CardView* find(ViewId view) const;
     const CardView& drawn(ViewId view) const;
     CardView& state_for(const View& view, OfView& own);
-    TextureHandle texture_of(TextureId texture, bool relief) const;
+    TextureHandle texture_of(TextureId texture, KeptTextures::Kind kind) const;
     std::uint64_t holes_of(const Surface& surface, TextureHandle colour) const;
     void take_shared(const Snapshot& snapshot);
     void list(const Snapshot& snapshot);
@@ -85,6 +108,10 @@ struct CardRenderer::Inside {
 
     CardParts parts;  // its first view and its view in use are those of a CardPainter, and nobody here asks for them
     SurfaceMaterials materials;
+    std::vector<Wears> wears{1};
+    bool pictures_found = true;  // or `wears` has to be looked through again
+    std::optional<std::uint64_t> listed_at;  // CardParts::changes when `told` was listed; nothing if that cannot be used again
+    Told told;
     std::vector<OfView> views;
     std::shared_ptr<const Daylight> day;  // held, so that no other can have the same address
     std::shared_ptr<const ProbeLight> probes;
@@ -92,9 +119,9 @@ struct CardRenderer::Inside {
 
     // Of this picture; kept for their memory.
     DrawOrder order;
-    std::vector<Piece> pieces;
+    std::vector<DrawOrder::Record> pieces, other_pieces;  // the runs of `order` by what decides whether they can share a call, see list()
     std::vector<std::uint32_t> instances;  // numbers in the snapshot, as they lie in `things`
-    std::vector<ShapeThing> things;
+    std::vector<PlacedShape> things;
     std::vector<std::uint64_t> who;
     std::vector<std::uint32_t> part;
     std::vector<Placement> bones;
@@ -132,16 +159,24 @@ void CardRenderer::forget(MeshId mesh) { inside_->parts.shapes->forget(handle_of
 
 MaterialId CardRenderer::keep(const SurfaceMaterial& material) {
     must_fit(material);
-    return inside_->materials.add(material);
+    const MaterialId id = inside_->materials.add(material);
+    inside_->tell(id, material);
+    return id;
 }
 void CardRenderer::change(MaterialId material, const SurfaceMaterial& to) {
     must_fit(to);
     SurfaceMaterial* const kept = inside_->materials.find(material);
     if (ENGINE_SHOULD(kept != nullptr)) {
         *kept = to;
+        inside_->tell(material, to);
     }
 }
-void CardRenderer::forget(MaterialId material) { ENGINE_SHOULD(inside_->materials.remove(material)); }
+void CardRenderer::forget(MaterialId material) {
+    if (ENGINE_SHOULD(inside_->materials.remove(material))) {
+        ++inside_->parts.changes;  // another one may get its number
+        inside_->pictures_found = false;
+    }
+}
 
 TextureId CardRenderer::keep(const Image& colours) {
     return with_room([&] { return static_cast<TextureId>(inside_->parts.shapes->textures().keep(std::span(&colours, 1))); });
@@ -149,13 +184,22 @@ TextureId CardRenderer::keep(const Image& colours) {
 TextureId CardRenderer::keep(const Relief& relief) {
     return with_room([&] { return static_cast<TextureId>(inside_->parts.shapes->textures().keep(std::span(&relief, 1))); });
 }
+TextureId CardRenderer::keep(const NumberImage& numbers) {
+    return with_room([&] { return static_cast<TextureId>(inside_->parts.shapes->textures().keep(numbers)); });
+}
 void CardRenderer::change(TextureId texture, const Image& to) {
     inside_->parts.changes += ENGINE_SHOULD(inside_->parts.shapes->textures().change(handle_of(texture), std::span(&to, 1))) ? 1U : 0U;
 }
 void CardRenderer::change(TextureId texture, const Relief& to) {
     inside_->parts.changes += ENGINE_SHOULD(inside_->parts.shapes->textures().change(handle_of(texture), std::span(&to, 1))) ? 1U : 0U;
 }
-void CardRenderer::forget(TextureId texture) { inside_->parts.shapes->textures().forget(handle_of(texture)); }
+void CardRenderer::change(TextureId texture, const NumberImage& to) {
+    inside_->parts.changes += ENGINE_SHOULD(inside_->parts.shapes->textures().change(handle_of(texture), to)) ? 1U : 0U;
+}
+void CardRenderer::forget(TextureId texture) {
+    inside_->parts.shapes->textures().forget(handle_of(texture));
+    inside_->pictures_found = false;
+}
 
 void CardRenderer::use_waters(std::span<const Water> waters) { inside_->parts.use_waters(waters); }
 void CardRenderer::use_patterns(const Patterns& patterns) { inside_->parts.use_patterns(patterns); }
@@ -259,12 +303,43 @@ void CardRenderer::Inside::take_shared(const Snapshot& snapshot) {
     take_in_order(waters, snapshot.waters());
 }
 
-TextureHandle CardRenderer::Inside::texture_of(TextureId texture, bool relief) const {
+TextureHandle CardRenderer::Inside::texture_of(TextureId texture, KeptTextures::Kind kind) const {
     if (texture == TextureId{}) {
         return {};
     }
     const KeptTextures* const kept = parts.shapes->textures().find(handle_of(texture));
-    return ENGINE_SHOULD(kept != nullptr && kept->relief == relief) ? handle_of(texture) : TextureHandle{};
+    return ENGINE_SHOULD(kept != nullptr && kept->kind == kind) ? handle_of(texture) : TextureHandle{};
+}
+
+void CardRenderer::Inside::tell(MaterialId id, const SurfaceMaterial& material) {
+    const std::uint32_t number = number_of(id);
+    parts.changes += parts.shapes->worn().change(number, material.surface) ? 1U : 0U;
+    wears.resize(std::max<std::size_t>(wears.size(), number + std::size_t{1}));
+    Wears& own = wears[number];
+    const Pictures pictures{handle_of(material.colour), handle_of(material.relief)};
+    if (own.id != id || own.pictures != pictures) {
+        own = {.id = id, .pictures = pictures};
+        pictures_found = false;
+    }
+}
+
+// Which pictures are still there, and which materials wear the same.
+void CardRenderer::Inside::find_pictures() {
+    if (std::exchange(pictures_found, true)) {
+        return;
+    }
+    listed_at.reset();
+    std::vector<Pictures> all{Pictures{}};
+    for (Wears& one : wears) {
+        const SurfaceMaterial* const material = materials.find(one.id);
+        one = material == nullptr ? Wears{} : Wears{.id = one.id, .pictures = {texture_of(material->colour, KeptTextures::Kind::colours), texture_of(material->relief, KeptTextures::Kind::relief)}};
+        all.push_back(one.pictures);
+    }
+    std::ranges::sort(all);
+    all.erase(std::ranges::unique(all).begin(), all.end());
+    for (Wears& one : wears) {
+        one.rank = static_cast<std::uint32_t>(std::ranges::lower_bound(all, one.pictures) - all.begin());
+    }
 }
 
 // One number for the holes that let the sun through. What stays keeps its shadow until this is another one.
@@ -275,21 +350,26 @@ std::uint64_t CardRenderer::Inside::holes_of(const Surface& surface, TextureHand
 
 void CardRenderer::Inside::list(const Snapshot& snapshot) {
     const Timed timed("list a snapshot");
+    find_pictures();
+    if (listed_at == parts.changes && snapshot.bones().empty() && told.is(snapshot)) {
+        return;  // in most pictures of most games things only move
+    }
+    listed_at.reset();
     engine::order(snapshot, materials, order);
-    static const SurfaceMaterial kPlain;
-    const auto material_of = [&](MaterialId material) -> const SurfaceMaterial& {
-        const SurfaceMaterial* const found = materials.find(material);
-        return found != nullptr ? *found : kPlain;
+    const auto number_in_list = [&](MaterialId material) {
+        const std::uint32_t number = number_of(material);
+        return material != MaterialId{} && number < wears.size() && wears[number].id == material ? number : 0;
     };
+    // Needs first, then the mesh, for it costs the most to bind another one, and then the pictures.
+    constexpr std::uint32_t kRankBits = SurfaceMaterials::kPlaceBits + 1, kMeshBits = 32;
     pieces.clear();
-    std::uint32_t needs = 0;
+    std::uint64_t needs = 0;  // the how manieth, in the order of the runs
     for (std::uint32_t i = 0; i < order.runs.size(); ++i) {
         const DrawRun& run = order.runs[i];
         needs += i > 0 && run.needs != order.runs[i - 1].needs ? 1 : 0;
-        const SurfaceMaterial& material = material_of(run.material);
-        pieces.push_back({needs, handle_of(run.mesh), texture_of(material.colour, false), texture_of(material.relief, true), i});
+        pieces.push_back({(needs << kMeshBits | static_cast<std::uint32_t>(run.mesh)) << kRankBits | wears[number_in_list(run.material)].rank, i});
     }
-    std::ranges::sort(pieces);
+    sort_by_key(pieces, other_pieces);
 
     // All of them have their full size before the first span points into one.
     instances.resize(snapshot.size());
@@ -314,10 +394,10 @@ void CardRenderer::Inside::list(const Snapshot& snapshot) {
     const auto ids = snapshot.ids();
     const auto parts_of_things = snapshot.parts();
     for (std::size_t i = 0; i < pieces.size(); ++i) {
-        const Piece& piece = pieces[i];
-        const DrawRun& run = order.runs[piece.run];
-        const Surface& surface = material_of(run.material).surface;
-        bool begins = i == 0 || !piece.shares_call(pieces[i - 1]);
+        const DrawRun& run = order.runs[pieces[i].instance];
+        const std::uint32_t number = number_in_list(run.material);
+        const Pictures& pictures = wears[number].pictures;
+        bool begins = i == 0 || pieces[i].key != pieces[i - 1].key;
         for (const std::uint32_t instance : std::span(order.instances).subspan(run.first, run.count)) {
             const auto own_bones = snapshot.bones_of(instance);
             if (begins || own_bones.size() != each) {  // all of a group have as many
@@ -325,14 +405,15 @@ void CardRenderer::Inside::list(const Snapshot& snapshot) {
                 end_group();
                 first = next, first_bone = next_bone;
                 ShapeRun& group = groups.emplace_back();
-                group.shape = piece.mesh;
-                group.textures = piece.colour, group.reliefs = piece.relief;
+                group.shape = handle_of(run.mesh);
+                group.clear = run.needs.clear, group.holed = run.needs.holed;
+                group.textures = pictures.colour, group.reliefs = pictures.relief;
                 group.only_shadow = run.needs.only_shadow, group.no_shadow = run.needs.no_shadow, group.surrounds = run.needs.surrounds;
                 group.who = run.needs.moves ? std::span(who).first(1) : std::span<const std::uint64_t>{};  // end_group() says which
                 begins = false;
             }
             instances[next] = instance;
-            things[next].surface = surface;
+            things[next].made = number;
             who[next] = static_cast<std::uint64_t>(ids[instance]);
             part[next] = parts_of_things[instance];
             std::ranges::copy(own_bones, bones.begin() + static_cast<std::ptrdiff_t>(next_bone));
@@ -340,10 +421,14 @@ void CardRenderer::Inside::list(const Snapshot& snapshot) {
             next_bone += own_bones.size();
         }
         if (run.needs.stays) {
-            groups.back().stays = mixed(mixed(groups.back().stays, run.stays), run.needs.holed ? holes_of(surface, piece.colour) : 0) | 1;
+            groups.back().stays = mixed(mixed(groups.back().stays, run.stays), run.needs.holed ? holes_of(parts.shapes->worn().all()[number], pictures.colour) : 0) | 1;
         }
     }
     end_group();
+    if (!order.by_place && snapshot.bones().empty()) {
+        told.take(snapshot);
+        listed_at = parts.changes;
+    }
 }
 
 void CardRenderer::Inside::turn_to(const Snapshot& snapshot, Place eye) {

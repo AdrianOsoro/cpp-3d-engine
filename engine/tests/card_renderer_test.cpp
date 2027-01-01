@@ -533,6 +533,83 @@ void test_two_views(Card& card) {
     CHECK(first.count == 0 && second.count == 0);
 }
 
+// While things only move, a renderer goes on with the order that it found before. One that has to sort them anew for each picture, because there is a thing
+// without an id far behind the eye, draws the same, whatever changes in between.
+void test_kept_order(Card& card) {
+    struct Game {
+        explicit Game(Card& card) : renderer(card) {
+            renderer.smooth_over_time(true);
+            renderer.look(ViewId{}, {.shadows = ShadowQuality::normal});
+            for (const int parts : {8, 12, 20}) {
+                mesh.push_back(renderer.keep(ball(parts)));
+            }
+            picture = {renderer.keep(net_of(16)), renderer.keep(net_of(32))};
+            for (int i = 0; i < 4; ++i) {
+                material.push_back(renderer.keep(SurfaceMaterial{.surface = {.red = 0.2F * static_cast<float>(i)}, .colour = picture[i % 2]}));
+            }
+        }
+        CardRenderer renderer;
+        std::vector<MeshId> mesh;
+        std::vector<TextureId> picture;
+        std::vector<MaterialId> material;
+    };
+    struct One {
+        std::uint32_t mesh, material;
+        InstanceId id;
+        bool no_shadow = false;
+        std::uint64_t stays = 0;
+    };
+    Game keeps(card), sorts(card);
+    Dice dice;
+    std::vector<One> things;
+    for (std::uint32_t i = 0; i < 24; ++i) {
+        things.push_back({dice.next(3), dice.next(4), InstanceId{i + 1}});
+    }
+    Differences found;
+    for (int n = 0; n < kPictures; ++n) {
+        One& one = things[dice.next(24)];
+        const std::uint32_t what = n % 2 == 0 ? 99 : static_cast<std::uint32_t>(n / 2) % 9;  // every other picture is as the one before
+        const std::uint32_t which = dice.next(4);
+        switch (what) {
+            case 0: one.mesh = (one.mesh + 1) % 3; break;
+            case 1: one.material = (one.material + 1) % 4; break;
+            case 2: one.no_shadow = !one.no_shadow; break;
+            case 3: one.stays = one.stays + 1; break;
+            case 4: std::swap(one, things[dice.next(24)]); break;
+            case 5: one.id = InstanceId{static_cast<std::uint64_t>(n) + 1000}; break;
+            default: break;
+        }
+        std::array<Picture, 2> seen;
+        for (std::size_t i = 0; i < 2; ++i) {
+            Game& game = i == 0 ? keeps : sorts;
+            const std::array<Surface, 3> other{Surface{.green = 0.3F, .clear = 0.6F}, Surface{.holes = 0.5F}, Surface{.rough = 0.1F}};
+            if (what == 6) {
+                game.renderer.change(game.material[which], {.surface = other.at(static_cast<std::size_t>(n) % 3), .colour = game.picture[0]});
+            } else if (what == 7) {  // only its picture
+                game.renderer.change(game.material[2], {.surface = {.red = 0.4F}, .colour = game.picture[static_cast<std::size_t>(n / 18) % 2]});
+            } else if (what == 8 && n > 30) {
+                game.renderer.forget(game.material[which]);
+                game.material[which] = game.renderer.keep(SurfaceMaterial{.surface = {.blue = 0.1F}});
+            }
+            Snapshot snapshot;
+            for (std::size_t k = 0; k < things.size(); ++k) {
+                const One& thing = things[k];
+                const double along = static_cast<double>(static_cast<std::uint64_t>(thing.id) % 24);
+                snapshot.add({.at = {along * 0.4 - 4.5 + (thing.stays > 0 ? 0 : n * 0.01), std::fmod(along * 0.7, 3.0), 0}, .size = {0.4F, 0.4F, 0.4F}, .mesh = game.mesh[thing.mesh], .material = game.material[thing.material], .id = thing.id,
+                              .no_shadow = thing.no_shadow, .stays = thing.stays});
+            }
+            if (i == 1) {
+                snapshot.add({.at = {0, 0, 900}, .mesh = game.mesh[0]});
+            }
+            game.renderer.draw(snapshot, std::array{View{.camera = Camera::looking({0, 3, 7}, {0, 1, 0}, 60, 160, 100), .width = 160, .height = 100}});
+            seen[i] = game.renderer.rgb(ViewId{});
+        }
+        found.take(n, seen[0] != seen[1]);
+    }
+    tell("an order that is kept", found);
+    CHECK(found.count == 0);
+}
+
 void test_mistakes(Card& card) {
     CardRenderer renderer(card);
     const auto refused = [](const auto& what) { return throws<std::invalid_argument>(what); };
@@ -562,6 +639,23 @@ void test_mistakes(Card& card) {
     const TextureId colours = renderer.keep(image_of(planks));
     renderer.change(colours, relief());  // it is no relief
     CHECK(refused([&] { renderer.change(colours, Image{}); }));
+    const NumberImage one_point{.width = 1, .height = 1, .rgba = {1, 2, 3, 4}};
+    renderer.change(colours, one_point);  // nor numbers
+    const TextureId numbers = renderer.keep(one_point);
+    renderer.change(numbers, NumberImage{.width = 1, .height = 1, .rgba = {1, 2, 3, 4}, .kind = NumberImage::Kind::normals});
+    CHECK(refused([&] { static_cast<void>(renderer.keep(NumberImage{.width = 2, .height = 1, .rgba = {1}})); }));
+    const auto refused_with = [&](auto&& spoil) {
+        SurfaceMaterial wrong;
+        spoil(wrong.maps.emplace());
+        return refused([&] { static_cast<void>(renderer.keep(wrong)); });
+    };
+    CHECK(!refused_with([](auto&) {}));
+    CHECK(refused_with([](auto& m) { m.rough = 2; }) && refused_with([](auto& m) { m.normal_scale = std::numeric_limits<float>::infinity(); }) && refused_with([](auto& m) { m.ior = 0.5F; }));
+    CHECK(refused_with([](auto& m) { m.specular = -1; }) && refused_with([](auto& m) { m.glow.set = 2; }) && refused_with([](auto& m) { m.glows[1] = -1; }));
+    CHECK(refused_with([](auto& m) { m.colour.moved[5] = std::numeric_limits<float>::quiet_NaN(); }));
+    Shape lacks = ball(16);
+    lacks.extra.resize(3);
+    CHECK(refused([&] { static_cast<void>(renderer.keep(lacks)); }));
     renderer.change(red, {.surface = {.red = 0.9F, .green = 0.1F, .blue = 0.1F}, .relief = colours});  // and is not taken for one
     CHECK(picture(round, red) == seen);
     CHECK(picture(round, red, std::numeric_limits<double>::infinity()) == seen);
@@ -601,5 +695,6 @@ int main() {
     test_little_work(*card);
     test_exchange(*card, before);
     test_two_views(*card);
+    test_kept_order(*card);
     test_mistakes(*card);
 }

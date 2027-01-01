@@ -16,9 +16,10 @@ void put_corner() {
     const ShapeCorner corner = corners[gl_VertexIndex];
     const ShapeThing thing = things[first.x + gl_InstanceIndex];
     from_eye = place_in(thing, corner.at.xyz) + shift.xyz;
-    surface = thing.surface;
-    own = thing.own;
-    over = thing.over;
+    const Surface made = surfaces[thing.made.x];
+    surface = made.surface;
+    own = made.own;
+    over = made.over;
     on_image = corner.normal.zw;
     layer = first.y;
     // A shape that is stretched leans its surface the other way round, so normals do not turn as places do. These cross products are

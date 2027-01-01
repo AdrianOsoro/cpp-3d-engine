@@ -44,8 +44,10 @@ public:
     void forget(MaterialId one) override { CHECK(materials.erase(static_cast<std::uint32_t>(one)) == 1); }
     TextureId keep(const Image&) override { return static_cast<TextureId>(new_in(textures)); }
     TextureId keep(const Relief&) override { return static_cast<TextureId>(new_in(textures)); }
+    TextureId keep(const NumberImage&) override { return static_cast<TextureId>(new_in(textures)); }
     void change(TextureId, const Image&) override {}
     void change(TextureId, const Relief&) override {}
+    void change(TextureId, const NumberImage&) override {}
     void forget(TextureId one) override { CHECK(textures.erase(static_cast<std::uint32_t>(one)) == 1); }
     void use_waters(std::span<const Water>) override {}
     void use_patterns(const Patterns&) override {}
