@@ -403,7 +403,8 @@ things.each<const Wheels>([](engine::Later& later, engine::Thing thing, const Wh
 
 - **Changes wait.** Inside a loop nothing may be made or removed; `Later` writes it down, and it is done when the loop is over, in the
   order in which one thread would have met it.
-- **A handle never lies.** The place of a thing that is gone is used again, but an old `Thing` does not name the new one.
+- **A handle never lies.** The place of a thing that is gone is used again, but an old `Thing` does not name the new one. What a `Later` wanted of a thing that is
+  gone by then does not happen, and `Things::came_too_late()` counts it. A store that is full throws `std::length_error`; `Things(most)` says when.
 - **Pictures lie between two steps**, so everything has a `Before`. Whoever puts a thing elsewhere sets that too, or it is seen
   flying there. `Creatures::put` and `Player::put` do.
 
