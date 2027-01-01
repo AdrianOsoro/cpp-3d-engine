@@ -218,6 +218,7 @@ private:
         Local lies;                  // of a limb: how it lies in the whole
         std::vector<std::uint32_t> limbs;    // of a whole, which has no solid itself
         bool alive = false, asleep = false;
+        bool pressed = false;        // carry() did something to it in this step
     };
     struct Alone {  // what a body weighs without what it drags along
         std::uint32_t body;
@@ -297,6 +298,10 @@ private:
     void find_contacts(float seconds, Jobs* jobs);
     bool is(BodyId asked, std::uint32_t slot) const;
     bool is_asked(std::uint32_t slot, const Asking& asking) const;
+    static bool carries(const Body& b);
+    Vec3 pulled(const Body& limb) const;                     // what carry() does to its speed each second, without gravity's share
+    float whirled(const Body& limb) const;                   // and by its turning to that of its farthest corner
+    float hurries(const Body& b, float seconds) const;       // and both together until the end of the step, at most
     float look_ahead(const Body& a, const Body& b, float seconds) const;
     bool one_family(std::uint32_t a, std::uint32_t b) const { return bodies_[a].family == bodies_[b].family && bodies_[a].family != UINT32_MAX; }
     bool flies_past(const Body& a, const Body& b, const Touch& t, float seconds) const;
@@ -324,6 +329,7 @@ private:
     void push_again(Contact& c);
     void solve(Contact& c, float part, bool soft);
     void turn_on(Body& b, float part);
+    void keep_off(std::uint32_t slot, const Body& wall, float least);
     void stop_at_walls();
     void take_up();              // what they carry in this step
     void put_down();

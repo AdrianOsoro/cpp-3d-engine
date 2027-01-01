@@ -54,7 +54,8 @@ void World::take_up() {
     alone_.clear();
     for (const std::uint32_t i : moving_) {
         Body& b = bodies_[i];
-        if (b.force == Vec3{} && b.turning == Vec3{} && b.along == 0) {
+        b.pressed = carries(b);
+        if (!b.pressed) {
             continue;
         }
         alone_.push_back({i, b.per_kilo, b.heavy});

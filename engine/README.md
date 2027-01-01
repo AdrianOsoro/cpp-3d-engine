@@ -879,6 +879,11 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **A zone pushes nothing and only tells.** `Zones::look` gives after each step who came and who went (`rigid/effects/zones.hpp`). Whoever is so fast
   that they fly in and out within one step does both. Who is inside goes only when they are a centimetre out, or a crate that trembles on the edge
   would come and go all the time. Try it: `scripts/lab.sh --scene "Zones"`.
+- **No steady force drives a body through a wall.** What `World::carry` will do to the speed of a body in a step is known before, so the search for contacts
+  counts on it: a cube of 1 g that 10 N push is far behind a wall one step after it stood still. And since such a force comes back step after step, the
+  middle of a body that it presses on never goes more than half of the way that is left to the wall. With up to 1000 N on 1 g, a step cut into 1 to 16
+  parts, at boxes and at ground of triangles none gets through (`engine_rigid_forces_test`). What it does not promise: contacts are springs, and from about
+  200 times its weight on such a cube sinks in visibly before it stops.
 - **An explosion pushes what it can see.** `explode` (`rigid/effects/explosion.hpp`) cuts each body near it into patches of up to 25 cm (a large box
   into at most 8 by 8 on a side), and pushes in each that faces the blast with nothing between. So a wall shelters, what is hit low tips over, and
   light things fly farther, without a rule for any of it. The push on a square metre falls as 1 / distance, as in open air. What it does not do:
