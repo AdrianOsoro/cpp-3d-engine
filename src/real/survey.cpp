@@ -15,6 +15,7 @@ constexpr float kStep = 4;            // between samples of a way
 constexpr float kClearance = 7;       // from one roadway to the next above it
 constexpr float kGrade = 1 / 6.5f;    // of ramps; steep, so that a ramp ends within the tile's margin
 constexpr float kRampReach = kClearance / kGrade;
+constexpr float kStairs = 0.5f;       // the same of steps
 constexpr float kOverWater = 4;       // a bridge's roadway above the water
 constexpr float kTunnelDepth = 7.6f; // room for a tram, a roof, and the surface of what lies above
 constexpr float kDry = std::numeric_limits<float>::quiet_NaN();
@@ -238,7 +239,6 @@ public:
                 continue;
             }
             const Course& course = s_.courses[c];
-            constexpr float kStairs = 0.5f;
             const float lost = course.way->kind == WayKind::steps ? std::max(grade, kStairs) : grade;
             if (i > 0) {
                 offer(c, i - 1, amount - (course.samples[i].s - course.samples[i - 1].s) * lost);
@@ -432,7 +432,9 @@ void set_levels(Survey& s, const Meetings& meetings) {
                 constexpr float kBed = 6;
                 const float roof = std::isnan(water) ? land_at(s, here.at) : water - kBed;
                 const float depth = (on_foot(*course.way) ? 5.f : kTunnelDepth) + (course.storey < -1 ? std::min(8.f, inside / 5) : 0);
-                down.offer(c, i, here.base - (roof - depth));
+                // Stairs are their own ramp: they begin at the height of the street, which need not go down to meet them.
+                const float climbed = course.way->kind == WayKind::steps ? inside * kStairs : depth;
+                down.offer(c, i, here.base - (roof - std::min(depth, climbed)));
                 continue;
             }
             if (!std::isnan(water)) {
