@@ -164,13 +164,16 @@ void World::push_again(Contact& c) {
 }
 
 void World::solve(Contact& c, const Going& going) {
-    Body &a = bodies_[c.a], &b = bodies_[c.b];
+    // Their speeds are copies until the end: the compiler cannot know that no point of a contact lies in a body, and would write and read them
+    // anew for each push.
+    Faster a(bodies_[c.a]), b(bodies_[c.b]);
+    const Vec3 away = c.away;
     const float part = going.part;
     const bool is_soft = going.is_soft;
     const Soft& spring = going.contacts;
     const auto apply = [&](Vec3 ra, Vec3 rb, Vec3 push) {
-        change(a, push * -1, cross(ra, push) * -1);
-        change(b, push, cross(rb, push));
+        a.change(push * -1, cross(ra, push) * -1);
+        b.change(push, cross(rb, push));
     };
     // All points of a contact look at the same speeds and push at once. One after another, the first corner always gets the most, and a
     // straight tower creeps 8 mm to the side while it settles; so it stays where it is. Each takes only a share of its push, or
@@ -180,7 +183,7 @@ void World::solve(Contact& c, const Going& going) {
     for (int i = 0; i < c.count; ++i) {
         Contact::Point& p = c.point[static_cast<std::size_t>(i)];
         const Vec3 ra = p.arm_a, rb = p.arm_b;
-        const float gap = p.rest + dot(b.moved - a.moved + rb - ra, c.away);
+        const float gap = p.rest + dot(b.body.moved - a.body.moved + rb - ra, away);
         float wanted = 0, share = 1, slack = 0;
         if (gap > 0) {
             wanted = gap / part;  // it may still come nearer by just that much: so a fast body stops at the wall, not behind it
@@ -188,20 +191,20 @@ void World::solve(Contact& c, const Going& going) {
             wanted = std::max(spring.rate * std::min(0.0f, gap + kSink), -kPushOut);
             share = spring.share, slack = spring.slack;
         }
-        const float speed = dot(b.velocity + cross(b.spin, rb) - a.velocity - cross(a.spin, ra), c.away);
+        const float speed = dot(b.velocity + cross(b.spin, rb) - a.velocity - cross(a.spin, ra), away);
         const float now = std::max(0.0f, p.push - each * (p.per_push * share * (speed + wanted) + slack * p.push)), by = now - p.push;
         p.push = now;
         p.most_push = std::max(p.most_push, now);
-        const Vec3 push = c.away * by;
+        const Vec3 push = away * by;
         all = all + push, turn_a = turn_a + cross(ra, push), turn_b = turn_b + cross(rb, push);
     }
-    change(a, all * -1, turn_a * -1);
-    change(b, all, turn_b);
+    a.change(all * -1, turn_a * -1);
+    b.change(all, turn_b);
     for (int i = 0; i < c.count; ++i) {
         Contact::Point& p = c.point[static_cast<std::size_t>(i)];
         const Vec3 ra = p.arm_a, rb = p.arm_b;
         const Vec3 speed = b.velocity + cross(b.spin, rb) - a.velocity - cross(a.spin, ra);
-        Vec3 rub = p.rub - (speed - c.away * dot(speed, c.away)) * p.per_rub;
+        Vec3 rub = p.rub - (speed - away * dot(speed, away)) * p.per_rub;
         const float most = c.friction * p.push, is = length(rub);
         if (is > most) {
             rub = rub * (is > 0 ? most / is : 0);
@@ -209,19 +212,20 @@ void World::solve(Contact& c, const Going& going) {
         const Vec3 by = rub - p.rub;
         p.rub = rub;
         apply(ra, rb, by);
-        p.given = is_soft ? p.given : p.given + c.away * p.push + rub;
+        p.given = is_soft ? p.given : p.given + away * p.push + rub;
     }
     if (c.rolling > 0 && !is_soft) {  // a ball: what turns against each other is slowed, at most until it stands
         const Vec3 turns = b.spin - a.spin;
         const float is = length(turns), most = c.rolling * c.point[0].push;
         if (is > 0) {
             const Vec3 about = turns * (1 / is);
-            const float stops = is / dot(about, a.loose * about + b.loose * about);
+            const float stops = is / dot(about, a.body.loose * about + b.body.loose * about);
             const Vec3 by = about * std::min(most, stops);
-            change(a, {}, by);
-            change(b, {}, by * -1);
+            a.change({}, by);
+            b.change({}, by * -1);
         }
     }
+    a.keep(), b.keep();
 }
 
 // Moves and turns a body. One that nobody touches keeps its angular momentum, but not its spin: a thrown plank wobbles. So the momentum

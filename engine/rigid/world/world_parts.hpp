@@ -27,6 +27,24 @@ inline Soft soft(float hertz, float damping, float part) {
     }
 }
 
+// The speeds of a body while several pushes come one after another. keep() gives them back to it; what never moves is not written, as in change().
+struct World::Faster {
+    Body& body;
+    Vec3 velocity = body.velocity, spin = body.spin;
+    explicit Faster(Body& of) : body(of) {}
+    [[gnu::always_inline]] void change(Vec3 push, Vec3 turning) {
+        if (body.per_kilo > 0) {
+            velocity = velocity + push * body.per_kilo;
+            spin = spin + body.loose * turning;
+        }
+    }
+    void keep() const {
+        if (body.per_kilo > 0) {
+            body.velocity = velocity, body.spin = spin;
+        }
+    }
+};
+
 // Calls work(i) for each i below count, `at_once` of them for each time that a thread asks for more.
 template <typename Work>
 void share_out(Jobs* jobs, std::size_t count, std::size_t at_once, const Work& work) {

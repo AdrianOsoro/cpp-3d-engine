@@ -239,6 +239,7 @@ private:
         bool pressed = false;        // carry() did something to it in this step
         bool slowed = false;         // it turned too fast in this step
     };
+    struct Faster;  // world_parts.hpp
     struct Alone {  // what a body weighs without what it drags along
         std::uint32_t body;
         float per_kilo;
