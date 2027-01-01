@@ -237,16 +237,17 @@ void test_what_does_not_fit() {
     maps([](Maps& m) { m.shade.across = static_cast<PictureEdge>(3); });
     maps([&](Maps& m) { m.shade.moved[4] = endless; });
     maps([](Maps& m) { m.alpha = static_cast<SurfaceAlpha>(3); });
-    for (float Maps::* const share : {&Maps::rough, &Maps::metal, &Maps::shade_strength, &Maps::opacity, &Maps::specular}) {
+    for (float Maps::* const share : {&Maps::rough, &Maps::metal, &Maps::shade_strength, &Maps::opacity, &Maps::cut_at, &Maps::specular}) {
         for (const float wrong : {-0.1F, 1.1F, none}) {
             maps([&](Maps& m) { m.*share = wrong; });
         }
     }
-    for (float Maps::* const number : {&Maps::normal_scale, &Maps::cut_at, &Maps::ior}) {
+    for (float Maps::* const number : {&Maps::normal_scale, &Maps::ior}) {
         for (const float wrong : {endless, none}) {
             maps([&](Maps& m) { m.*number = wrong; });
         }
     }
+    maps([](Maps& m) { m.ior = 0.9F; });
     maps([](Maps& m) { m.glows[1] = -1; });
     maps([&](Maps& m) { m.specular_colour[2] = none; });
     original([](ShapeOriginal& o) { o.through = 2; });

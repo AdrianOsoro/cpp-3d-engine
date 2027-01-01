@@ -92,6 +92,8 @@ HowMoved after(const Exact& from, const Exact& to) {
 PictureEdge edge_of(cgltf_wrap_mode mode) { return mode == cgltf_wrap_mode_clamp_to_edge ? PictureEdge::ends : mode == cgltf_wrap_mode_mirrored_repeat ? PictureEdge::mirrored : PictureEdge::repeats; }
 float part(float value) { return std::clamp(value, 0.0F, 1.0F); }  // NaN stays one, and must_fit() refuses it
 
+constexpr float kAllMirrors = 1e6F;  // what 0 means in KHR_materials_ior: it mirrors like metal whichever way one looks
+
 class Maps {
 public:
     Maps(const cgltf_material& from, Pictures& pictures, const PlaceSets& sets, std::vector<std::string>& left_out) : from_(from), pictures_(pictures), sets_(sets), left_out_(left_out), leading_(leading(from)) {}
@@ -111,9 +113,9 @@ public:
         out.shade_strength = out.shade.picture.number != kNoPicture ? part(from_.occlusion_texture.scale) : 1;  // cgltf has glTF's `strength` there
         glow(out);
         out.alpha = from_.alpha_mode == cgltf_alpha_mode_mask ? SurfaceAlpha::cut : from_.alpha_mode == cgltf_alpha_mode_blend ? SurfaceAlpha::mixed : SurfaceAlpha::solid;
-        out.cut_at = from_.alpha_mode == cgltf_alpha_mode_mask ? std::max(from_.alpha_cutoff, 0.0F) : 0.5F;
+        out.cut_at = from_.alpha_mode == cgltf_alpha_mode_mask ? part(from_.alpha_cutoff) : 0.5F;  // above 1 nothing is left, and then no triangle has it
         out.both_sides = from_.double_sided != 0;
-        out.ior = from_.has_ior ? from_.ior.ior : 1.5F;
+        out.ior = !from_.has_ior ? 1.5F : from_.ior.ior == 0 ? kAllMirrors : std::max(from_.ior.ior, 1.0F);
         if (from_.has_specular) {
             out.specular = part(from_.specular.specular_factor);
             std::ranges::copy(from_.specular.specular_color_factor, out.specular_colour.begin());

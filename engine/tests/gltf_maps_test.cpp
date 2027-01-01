@@ -276,6 +276,13 @@ void test_what_cannot_be_had() {
     CHECK(tells(flat, "squeezed") && flat.model.materials[0].maps->shade == kAsItIs && flat.model.materials[0].maps->colour.picture.number == 0);
 }
 
+// Numbers that glTF gives a meaning of their own, or that say nothing.
+void test_odd_numbers() {
+    const auto ior = [](std::string_view number) { return read(square(std::format(R"("extensions":{{"KHR_materials_ior":{{"ior":{}}}}})", number))).model.materials[0].maps->ior; };
+    CHECK(ior("1.2") == 1.2F && ior("0") == 1e6F && ior("0.5") == 1);
+    CHECK(read(square(R"("alphaMode":"MASK","alphaCutoff":0)")).model.materials[0].maps->cut_at == 0);
+}
+
 // Kept for later, and named as long as nobody draws it.
 void test_undrawn() {
     const convert::Read got = read(square(R"("pbrMetallicRoughness":{"baseColorFactor":[0.5,0.25,1,1]},"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":0.5,"clearcoatTexture":{"index":0},"clearcoatRoughnessTexture":{"index":0},"clearcoatNormalTexture":{"index":1,"scale":0.5}},
@@ -317,6 +324,7 @@ int main() {
     test_kept_twice();
     test_directions_of_the_second_set();
     test_what_cannot_be_had();
+    test_odd_numbers();
     test_undrawn();
     std::filesystem::remove_all(kFolder);
 }

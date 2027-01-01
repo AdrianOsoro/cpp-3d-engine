@@ -63,12 +63,12 @@ void must_fit(const SurfaceMaps<ShapePicture>& maps, const Fits& fits) {
     using Kind = NumberImage::Kind;
     fits.on_screen(maps.colour), fits.on_screen(maps.glow);
     fits.of_kind(maps.normals, Kind::normals), fits.of_kind(maps.rough_metal, Kind::shares), fits.of_kind(maps.shade, Kind::shares);
-    for (const float one : {maps.rough, maps.metal, maps.shade_strength, maps.opacity, maps.specular}) {
+    for (const float one : {maps.rough, maps.metal, maps.shade_strength, maps.opacity, maps.cut_at, maps.specular}) {
         fits.share(one);
     }
-    fits.light(maps.glows), fits.light(maps.specular_colour), fits.light(maps.ior), fits.light(maps.cut_at);
+    fits.light(maps.glows), fits.light(maps.specular_colour), fits.light(maps.ior);
     fits.finite(maps.normal_scale);
-    fits.number(maps.alpha <= SurfaceAlpha::mixed);
+    fits.number(maps.ior >= 1 && maps.alpha <= SurfaceAlpha::mixed);
 }
 void must_fit(const ShapeOriginal& original, const Fits& fits) {
     using Kind = NumberImage::Kind;
