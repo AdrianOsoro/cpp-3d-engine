@@ -129,9 +129,7 @@ set_tests_properties(real_trains_tiles_test PROPERTIES SKIP_RETURN_CODE 77)
 
 add_executable(station_map_test tests/station_map_test.cpp)
 target_link_libraries(station_map_test PRIVATE life)
-add_failing_test(station_map_test COMMAND station_map_test
-  SAYS "failed: map.cell_at\\(p, 1.2\\) >= 0"
-  REASON "the way is right, the test too strict: halfway between two stairs the nearest place is 1.5 away as cell_at() counts, and it allows 1.2")
+add_test(NAME station_map_test COMMAND station_map_test)
 
 add_executable(level_crossing_test tests/level_crossing_test.cpp)
 target_link_libraries(level_crossing_test PRIVATE life real)

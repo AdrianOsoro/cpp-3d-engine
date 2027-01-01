@@ -43,7 +43,9 @@ int StationMap::cell_at(const Spot& at, double reach) const {
             const int first = ((z - z0_) * width_ + x - x0_) * StationPlan::kLevels;
             for (int cell = first; cell < first + StationPlan::kLevels && feet_[static_cast<std::size_t>(cell)] != StationPlan::kNone; ++cell) {
                 const Spot p = place(cell);
-                const double away = std::hypot(p.x - at.x, p.z - at.z) + 2 * std::abs(p.y - at.y);
+                // A stair climbs a whole block from one edge to the other, and place() gives its middle.
+                const double climbs = StationPlan::is_stair(feet_[static_cast<std::size_t>(cell)]) ? 0.5 : 0;
+                const double away = std::hypot(p.x - at.x, p.z - at.z) + 2 * std::max(0.0, std::abs(p.y - at.y) - climbs);
                 if (away < nearest) {
                     nearest = away;
                     best = cell;
