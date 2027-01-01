@@ -75,11 +75,30 @@ vec4 mirrored_in_picture(vec3 from_eye, vec3 side, vec3 direction, float spread)
     const float pixels = length(way.xy * most * vec2(textureSize(near_before, 0)));
     const int steps = spread > kSoft ? kSoftSteps : kMirrorSteps, halves = spread > kSoft ? kSoftHalves : kMirrorHalves;
     float last = 0.0;
-    for (int k = 0; k < steps; ++k) {
-        const float part = (float(k) + grain.y * 0.9 + 0.1) / float(steps), now = most * part * part;  // small steps at first: most things stand close by
-        const vec3 at = a + way * now;
-        const float seen = before_at(at.xy, pixels * (now - last) / most > 12.0);
-        if (seen > at.z * 1.002) {  // the look is behind something
+    // Four steps are looked up at once: the card fetches them side by side, where one after the other each would wait for the one before.
+    for (int k = 0; k < steps; k += 4) {
+        const vec4 part = (float(k) + vec4(0.0, 1.0, 2.0, 3.0) + grain.y * 0.9 + 0.1) / float(steps), nows = most * part * part;  // small steps at first: most things stand close by
+        const vec4 lasts = vec4(last, nows.xyz);
+        const bvec4 coarse = greaterThan(pixels * (nows - lasts) / most, vec4(12.0));
+        const vec3 at_0 = a + way * nows.x, at_1 = a + way * nows.y, at_2 = a + way * nows.z, at_3 = a + way * nows.w;
+        vec4 seen;
+        if (!coarse.w) {  // steps only grow, so the last is the longest
+            seen = vec4(textureLod(near_before, at_0.xy, 0.0).r, textureLod(near_before, at_1.xy, 0.0).r, textureLod(near_before, at_2.xy, 0.0).r, textureLod(near_before, at_3.xy, 0.0).r) / frame.old_forward.w;
+        } else if (coarse.x) {
+            seen = vec4(textureLod(near_before_8, at_0.xy, 0.0).r, textureLod(near_before_8, at_1.xy, 0.0).r, textureLod(near_before_8, at_2.xy, 0.0).r, textureLod(near_before_8, at_3.xy, 0.0).r) / frame.old_forward.w;
+        } else {
+            seen = vec4(before_at(at_0.xy, false), before_at(at_1.xy, coarse.y), before_at(at_2.xy, coarse.z), before_at(at_3.xy, true));
+        }
+        const bvec4 behind = greaterThan(seen, vec4(at_0.z, at_1.z, at_2.z, at_3.z) * 1.002);
+        last = nows.w;
+        if (!any(behind)) {
+            continue;
+        }
+        for (int j = 0; j < min(4, steps - k); ++j) {
+            if (!behind[j]) {
+                continue;
+            }
+            const float now = nows[j], last = lasts[j];
             float before = last, after = now;
             for (int i = 0; i < halves; ++i) {
                 const float middle = 0.5 * (before + after);
@@ -107,7 +126,6 @@ vec4 mirrored_in_picture(vec3 from_eye, vec3 side, vec3 direction, float spread)
                 return vec4(textureLod(light_before, read, 0.0).rgb, clamp(min(edge.x, edge.y) * 16.0, 0.0, 1.0) * clamp(1.5 - 1.5 * deep / thick, 0.0, 1.0));
             }
         }
-        last = now;
     }
     return vec4(0.0);
 }
