@@ -2,8 +2,6 @@
 // for it lays down every step in whole numbers. BC5 and BC4 lay down only sevenths and fifths, and a card may come near them as it likes: the Radeon 780M
 // takes 64ths, as for BC7, and so is up to 2 of 255 beside them where the two ends of a block lie far apart.
 // Blocks of pictures in all sizes, and blocks that hold anything at all.
-#include <SDL3/SDL_gpu.h>
-
 #include <algorithm>
 #include <array>
 #include <cstring>

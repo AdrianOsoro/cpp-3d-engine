@@ -867,8 +867,8 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   from afar. `engine_card_relief_test`: a flat floor whose relief leans is at most 1 of 255 beside a floor that leans itself. The scene "House without
   cells" is made of beams with reliefs. Shapes, models from files and the faces of cells have them.
 - **Pictures can be packed as the card reads them** (`view/packed_picture.hpp`): a quarter of the memory. Colours as BC7, two numbers (normals, slopes) as BC5,
-  one as BC4, each with the smaller sizes, by an encoder of our own. 2048 x 2048 points and all smaller ones take 0.66 s as BC7 on a Ryzen 7 PRO 250, and 0.04 s as
-  BC5. The same bytes on every computer and with any number of threads. `engine_card_packed_picture_test` lets the card read them: BC7 is the same to the byte.
+  one as BC4, each with the smaller sizes, by an encoder of our own. 2048 x 2048 points and all smaller ones take 7 s of one thread as BC7 on a Ryzen 7 PRO 250, with all 16 threads 0.7 to
+  1.1 s while other programs were building, and 0.05 s as BC5. The same bytes on every computer and with any number of threads. `engine_card_packed_picture_test` lets the card read them: BC7 is the same to the byte.
   `engine_pack_look FOLDER MODEL.glb` shows what becomes of the pictures in a model. Nothing uses them yet.
 - **Bricks, stones, planks, concrete and plaster are worked out, not photographed** (`view/coverings.hpp`): a picture and its relief, for shapes as they are and
   for cells through `add_as_pattern()`. A pattern only makes lighter and darker, half the light on average, so a wall keeps the colour that the game gave
