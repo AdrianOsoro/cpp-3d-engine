@@ -366,6 +366,9 @@ private:
         if (!all_normals) {
             flatten(corners, triangles, skin, extra);
         }
+        if (triangles.empty()) {
+            return {};
+        }
         std::vector<std::array<float, 4>> before;
         if (tangents.empty() || !all_normals) {
             before = find_directions(piece.material, !textures.empty(), corners, triangles, skin, extra);

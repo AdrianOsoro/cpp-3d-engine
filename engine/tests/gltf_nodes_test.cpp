@@ -98,17 +98,20 @@ Bytes wedge() {
     }
     return out.take();
 }
+// Of its meshes 3 is a good piece, one of a strip with a single corner and one of a triangle that is a line, each of another material; and 4 is the strip alone.
 // `meshes`: 0 and 1 have the same numbers in lists of their own, 2 has another material.
 convert::Read with_nodes(const std::string& scene, const std::string& nodes, const std::string& more = "") {
     const auto primitive = [](int list, int material) { return std::format(R"({{"attributes":{{"POSITION":{},"NORMAL":1,"TEXCOORD_0":2}},"indices":3,"material":{}}})", list, material); };
-    write_file(kFile, glb(std::format(R"({{"asset":{{"version":"2.0"}},{}"scenes":[{{"nodes":[{}]}}],"nodes":[{}],"meshes":[{{"name":"wheel","primitives":[{},{}]}},{{"name":"wheel.001","primitives":[{},{}]}},{{"name":"other","primitives":[{}]}}],
+    write_file(kFile, glb(std::format(R"({{"asset":{{"version":"2.0"}},{}"scenes":[{{"nodes":[{}]}}],"nodes":[{}],"meshes":[{{"name":"wheel","primitives":[{},{}]}},{{"name":"wheel.001","primitives":[{},{}]}},{{"name":"other","primitives":[{}]}},
+{{"name":"half","primitives":[{},{{"attributes":{{"POSITION":0,"NORMAL":1}},"indices":7,"mode":5,"material":1}},{{"attributes":{{"POSITION":0}},"indices":8,"material":2}}]}},{{"name":"none","primitives":[{{"attributes":{{"POSITION":0}},"indices":7,"mode":5,"material":1}}]}}],
 "materials":[{{"name":"rubber"}},{{"name":"steel"}},{{"name":"pane","alphaMode":"BLEND","pbrMetallicRoughness":{{"baseColorFactor":[1,1,1,0.5]}}}}],
 "accessors":[{{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[0,0,0],"max":[2,3,1]}},{{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"}},{{"bufferView":2,"componentType":5126,"count":4,"type":"VEC2"}},
 {{"bufferView":3,"componentType":5123,"count":6,"type":"SCALAR"}},{{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[0,0,0],"max":[2,3,1]}},
-{{"bufferView":4,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]}},{{"bufferView":5,"componentType":5126,"count":2,"type":"VEC4"}}],
+{{"bufferView":4,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]}},{{"bufferView":5,"componentType":5126,"count":2,"type":"VEC4"}},
+{{"bufferView":3,"componentType":5123,"count":1,"type":"SCALAR"}},{{"bufferView":3,"byteOffset":4,"componentType":5123,"count":3,"type":"SCALAR"}}],
 "bufferViews":[{{"buffer":0,"byteLength":48}},{{"buffer":0,"byteOffset":48,"byteLength":48}},{{"buffer":0,"byteOffset":96,"byteLength":32}},{{"buffer":0,"byteOffset":128,"byteLength":12}},
 {{"buffer":0,"byteOffset":140,"byteLength":8}},{{"buffer":0,"byteOffset":148,"byteLength":32}}],"buffers":[{{"byteLength":180}}]}})",
-                                  more, scene, nodes, primitive(0, 0), primitive(0, 1), primitive(4, 0), primitive(4, 1), primitive(0, 2)), wedge()));
+                                  more, scene, nodes, primitive(0, 0), primitive(0, 1), primitive(4, 0), primitive(4, 1), primitive(0, 2), primitive(0, 0)), wedge()));
     return convert::read_gltf(kFile);
 }
 bool near(Vec3 a, Vec3 b) { return length(a - b) < 1e-5F; }
@@ -145,6 +148,16 @@ void test_what_cannot_be_said() {
     // Squeezed flat: no mesh, and no end of the program.
     const ShapeModel flat = with_nodes("0,2", R"({"name":"flat","scale":[1,0,1],"mesh":0,"children":[1]},{"name":"below","mesh":0},{"name":"good","mesh":0})").model;
     CHECK(called(flat, "flat").mesh == kNoMesh && called(flat, "below").mesh == kNoMesh && called(flat, "good").mesh == 0 && put_together(flat).metres < 1e-6F);
+}
+
+// A piece without a triangle is none, whether its material has others or not.
+void test_empty_pieces() {
+    const ShapeModel alone = with_nodes("0,1", R"({"name":"half","mesh":3},{"name":"none","mesh":4})").model;
+    CHECK(alone.parts.size() == 1 && alone.meshes.size() == 1 && alone.meshes[0].pieces.size() == 1 && alone.nodes.size() == 2 && put_together(alone).metres < 1e-6F);
+    CHECK(std::ranges::count(alone.nodes, kNoMesh, &ShapeNode::mesh) == 1);
+    const ShapeModel more = with_nodes("0,1", R"({"name":"half","mesh":3},{"name":"pane","mesh":2})").model;
+    CHECK(more.parts.size() == 2 && more.meshes.size() == 2 && put_together(more).metres < 1e-6F);
+    CHECK(std::ranges::all_of(more.meshes, [](const ShapeMesh& one) { return one.pieces.size() == 1 && one.pieces[0].triangles == 6; }));
 }
 
 // What moves has a bone, and where the bone takes the thing its mesh lies as its skin does.
@@ -197,6 +210,7 @@ int main(int argc, char** argv) {
     }
     test_names_and_places();
     test_what_cannot_be_said();
+    test_empty_pieces();
     test_bones();
     for (const std::string_view file : {"chair.glb", "chest.glb", "crate.gltf", "lamp.gltf", "person.glb", "materials/transforms.glb", "materials/normals.glb"}) {
         look_at(kModels / file);
