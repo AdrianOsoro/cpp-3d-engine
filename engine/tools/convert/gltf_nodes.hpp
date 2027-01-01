@@ -20,6 +20,7 @@ public:
     struct Above {
         std::uint32_t node = engine::kNoNode;
         Matrix left{};  // what the nodes above could not hold: see ShapeNode::baked
+        engine::ExactPlacement place = engine::kAtTheMiddle;  // where it stands. If that is_squeezed(), it can show no mesh, unless the mesh follows bones
     };
     // Each after the one it hangs from. What is to be given for those that hang from this one. `bone`: its own.
     Above add(const cgltf_node& node, const Above& above, std::optional<std::uint8_t> bone);

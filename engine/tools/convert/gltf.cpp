@@ -254,7 +254,7 @@ private:
                 }
                 std::vector<Nodes::Piece> pieces;
                 for (const cgltf_primitive& piece : std::span(node->mesh->primitives, node->mesh->primitives_count)) {
-                    if (const std::optional<Nodes::Piece> added = add(piece, skin.where, node->mesh->name, skin.bones, node->skin != nullptr)) {
+                    if (const std::optional<Nodes::Piece> added = add(piece, skin.where, node->mesh->name, skin.bones, node->skin != nullptr, node->skin == nullptr && is_squeezed(now.place))) {
                         pieces.push_back(*added);
                     }
                 }
@@ -277,7 +277,7 @@ private:
     }
 
     // `bones`: of its joints, or the only one if it is `soft` no more; none: nothing of the model moves. Returns what it has become, if anything.
-    std::optional<Nodes::Piece> add(const cgltf_primitive& piece, const Matrix& where, const char* name, std::span<const std::uint8_t> bones, bool soft) {
+    std::optional<Nodes::Piece> add(const cgltf_primitive& piece, const Matrix& where, const char* name, std::span<const std::uint8_t> bones, bool soft, bool squeezed) {
         if (piece.has_draco_mesh_compression) {
             refuse("it is packed with Draco, which we do not read: export it without compression");
         }
@@ -294,7 +294,7 @@ private:
             return {};  // nobody sees it, and it throws no shadow
         }
         const double size = where.size();
-        if (!std::isfinite(size) || size == 0) {
+        if (squeezed || !std::isfinite(size) || size == 0) {
             tell(true, "the mesh " + named(name) + ", which is squeezed flat");
             return {};
         }

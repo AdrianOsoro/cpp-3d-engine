@@ -160,6 +160,17 @@ void test_empty_pieces() {
     CHECK(std::ranges::all_of(more.meshes, [](const ShapeMesh& one) { return one.pieces.size() == 1 && one.pieces[0].triangles == 6; }));
 }
 
+// Squeezed so flat that only rounding keeps it from being nothing: the thing stays, its mesh goes, and that is told. What is merely thin stays.
+void test_nearly_flat() {
+    for (const std::string& squeezed : std::vector<std::string>{R"("matrix":[0.1,0.2,0.3,0, 0.3,0.6,0.9,0, 0,0,1,0, 0,0,0,1])", R"("rotation":[0.18257419,0.36514837,0.5477226,0.73029674],"scale":[1,1e-12,1])", R"("scale":[1e-30,1e-30,1e-30])"}) {
+        const convert::Read got = with_nodes("0,2", "{\"name\":\"flat\"," + squeezed + R"(,"mesh":0,"children":[1]},{"name":"below","rotation":[0.5,0.5,0.5,0.5],"scale":[1,2,3],"mesh":0},{"name":"good","mesh":0})");
+        CHECK(std::ranges::count(got.model.nodes, kNoMesh, &ShapeNode::mesh) == 2 && got.model.nodes.size() == 3 && put_together(got.model).metres < 1e-6F);
+        CHECK(std::ranges::any_of(got.left_out, [](const std::string& one) { return one.contains("wheel") && one.contains("squeezed flat"); }));
+    }
+    const convert::Read thin = with_nodes("0", R"({"name":"thin","rotation":[0.5,0.5,0.5,0.5],"scale":[1,1e-5,1],"mesh":0})");
+    CHECK(thin.left_out.empty() && thin.model.nodes[0].mesh == 0 && put_together(thin.model).metres < 1e-6F);
+}
+
 // What moves has a bone, and where the bone takes the thing its mesh lies as its skin does.
 void test_bones() {
     const ShapeModel model = with_nodes("0", R"({"name":"chest","translation":[1,2,3],"children":[1]},{"name":"lid","translation":[0,1,-2],"rotation":[0.6,0,0,0.8],"scale":[2,2,2],"mesh":1,"children":[2]},{"name":"knob","translation":[1,1,0],"scale":[1,2,1],"mesh":2})",
@@ -211,6 +222,7 @@ int main(int argc, char** argv) {
     test_names_and_places();
     test_what_cannot_be_said();
     test_empty_pieces();
+    test_nearly_flat();
     test_bones();
     for (const std::string_view file : {"chair.glb", "chest.glb", "crate.gltf", "lamp.gltf", "person.glb", "materials/transforms.glb", "materials/normals.glb"}) {
         look_at(kModels / file);

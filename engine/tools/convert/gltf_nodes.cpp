@@ -25,9 +25,9 @@ struct Column {
 // Gives `to` its place, turn and size, and returns what is left: all of `m` is that, and then these. A mirror is left as one from left to right.
 Matrix split(const Matrix& m, ShapeNode& to) {
     const auto column = [&](std::size_t c) { return Column{m.m[c], m.m[4 + c], m.m[8 + c]}; };
-    const double volume = m.size(), mirrored = volume < 0 ? -1 : 1;
+    const double mirrored = m.size() < 0 ? -1 : 1;
     to.at = m.put({});
-    if (volume == 0 || !std::isfinite(volume)) {
+    if (is_squeezed(m.m)) {
         to.size = {0, 0, 0};  // it and all that hangs from it is squeezed to nothing and shows no mesh
         return {};
     }
@@ -57,6 +57,7 @@ Nodes::Above Nodes::add(const cgltf_node& node, const Above& above, std::optiona
     const Matrix half_turn{{-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0}};
     ShapeNode to{.name = name_of(node.name), .parent = above.node, .bone = bone ? *bone : kNoBone};
     Above out{static_cast<std::uint32_t>(nodes_.size()), split(above.left * (half_turn * local(node) * half_turn), to)};
+    out.place = place_below(above.place, to);
     nodes_.push_back(std::move(to));
     return out;
 }

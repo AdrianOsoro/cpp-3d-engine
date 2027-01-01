@@ -14,7 +14,7 @@ namespace engine {
 
 namespace {
 
-using Exact = std::array<double, 12>;  // as Placement; a long chain of floats would be some hundredths of a millimetre off
+using Exact = ExactPlacement;
 
 Exact own_of(const ShapeNode& node) {
     const double x = node.turn.x, y = node.turn.y, z = node.turn.z, w = node.turn.w, by = 2 / (x * x + y * y + z * z + w * w);
@@ -51,9 +51,28 @@ Exact place_of(const ShapeModel& model, std::uint32_t node) {
     return out;
 }
 
+std::vector<Exact> all_places(const ShapeModel& model) {
+    std::vector<Exact> out;
+    out.reserve(model.nodes.size());
+    for (const ShapeNode& node : model.nodes) {
+        out.push_back(place_below(node.parent != kNoNode ? out[node.parent] : kAtTheMiddle, node));
+    }
+    return out;
+}
+
 [[noreturn]] void refuse(const char* why) { throw std::invalid_argument(why); }
 
 }  // namespace
+
+ExactPlacement place_below(const ExactPlacement& above, const ShapeNode& node) { return above * own_of(node); }
+
+bool is_squeezed(const ExactPlacement& m) {
+    const auto length_of = [&](const Exact& of, std::size_t first, std::size_t step) { return std::hypot(of[first], of[first + step], of[first + 2 * step]); };
+    const Exact c = cofactors(m);
+    const double volume = std::abs(m[0] * c[0] + m[1] * c[1] + m[2] * c[2]), longest = std::max({length_of(m, 0, 4), length_of(m, 1, 4), length_of(m, 2, 4)});
+    const double thinnest = volume / std::max({length_of(c, 0, 1), length_of(c, 4, 1), length_of(c, 8, 1)});  // if nothing leans it is the smallest of the three sizes
+    return !(thinnest > 1e-7 * longest && thinnest > 1e-12 && std::isfinite(longest));  // no number: yes. The first is as much as a float can tell apart
+}
 
 void must_fit_nodes(const ShapeModel& model) {
     for (std::size_t i = 0; i < model.nodes.size(); ++i) {
@@ -69,11 +88,18 @@ void must_fit_nodes(const ShapeModel& model) {
             refuse("a thing of a model wants a mesh or a bone that is not there");
         }
     }
-    std::vector<std::size_t> left;  // of the triangles of each part. None belongs to two pieces, or a small file could ask for more than there is memory
-    std::ranges::transform(model.parts, std::back_inserter(left), [](const ShapePart& part) { return part.shape.triangles.size(); });
+    struct Left {
+        std::size_t corners, triangles;
+    };
+    std::vector<Left> left;  // of each part. Nothing belongs to two pieces, or a small file could ask for more than there is memory
+    std::ranges::transform(model.parts, std::back_inserter(left), [](const ShapePart& part) { return Left{part.shape.corners.size(), part.shape.triangles.size()}; });
+    const std::vector<Exact> places = all_places(model);
     for (const ShapeMesh& mesh : model.meshes) {
         if (mesh.stands != kNoNode && mesh.stands >= model.nodes.size()) {
             refuse("a mesh of a model stands at a thing that is not there");
+        }
+        if (mesh.stands != kNoNode && is_squeezed(places[mesh.stands])) {
+            refuse("a mesh of a model stands where all is squeezed to nothing");
         }
         for (const ShapePiece& piece : mesh.pieces) {
             if (piece.part >= model.parts.size()) {
@@ -81,10 +107,10 @@ void must_fit_nodes(const ShapeModel& model) {
             }
             const Shape& shape = model.parts[piece.part].shape;
             const auto within = [](std::uint32_t first, std::uint32_t many, std::size_t all) { return first <= all && many <= all - first; };
-            if (!within(piece.corner, piece.corners, shape.corners.size()) || !within(piece.triangle, piece.triangles, shape.triangles.size()) || piece.triangle % 3 != 0 || piece.triangles % 3 != 0 || piece.triangles > left[piece.part]) {
+            if (!within(piece.corner, piece.corners, shape.corners.size()) || !within(piece.triangle, piece.triangles, shape.triangles.size()) || piece.triangle % 3 != 0 || piece.triangles % 3 != 0 || piece.triangles > left[piece.part].triangles || piece.corners > left[piece.part].corners) {
                 refuse("a mesh of a model wants triangles that are not there");
             }
-            left[piece.part] -= piece.triangles;
+            left[piece.part].triangles -= piece.triangles, left[piece.part].corners -= piece.corners;
             for (const std::uint32_t corner : std::span(shape.triangles).subspan(piece.triangle, piece.triangles)) {
                 if (corner < piece.corner || corner - piece.corner >= piece.corners) {
                     refuse("a mesh of a model has a triangle with a corner of another");
@@ -95,12 +121,10 @@ void must_fit_nodes(const ShapeModel& model) {
 }
 
 std::vector<Placement> places_of(const ShapeModel& model) {
-    std::vector<Exact> all;
     std::vector<Placement> out;
-    all.reserve(model.nodes.size()), out.reserve(model.nodes.size());
-    for (const ShapeNode& node : model.nodes) {
-        all.push_back(node.parent != kNoNode ? all[node.parent] * own_of(node) : own_of(node));
-        std::ranges::transform(all.back(), out.emplace_back().m.begin(), [](double one) { return static_cast<float>(one); });
+    out.reserve(model.nodes.size());
+    for (const Exact& one : all_places(model)) {
+        std::ranges::transform(one, out.emplace_back().m.begin(), [](double number) { return static_cast<float>(number); });
     }
     return out;
 }

@@ -124,6 +124,12 @@ struct ShapeModel {  // in metres, +y up, its front looks to -z
     std::vector<ShapeNode> nodes{};  // or none, if nobody knows them
     std::vector<ShapeMesh> meshes{};
 };
+// As Placement, but exact: a long chain of floats would be some hundredths of a millimetre off.
+using ExactPlacement = std::array<double, 12>;
+inline constexpr ExactPlacement kAtTheMiddle{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+ExactPlacement place_below(const ExactPlacement& above, const ShapeNode& node);  // where the node stands, if the one it hangs from stands `above`
+// Whether it squeezes things so flat, or so small, that nobody can work out from there what they were. Then no mesh may stand there. Rounding seldom leaves a size of exactly 0.
+bool is_squeezed(const ExactPlacement& place);
 // Where each node stands in the model while nothing moves.
 std::vector<Placement> places_of(const ShapeModel& model);
 // One piece of a mesh by itself, as it has to be for the nodes that show it: put in the place of any of them it lies there. Its material is that of its part. Of a mesh that

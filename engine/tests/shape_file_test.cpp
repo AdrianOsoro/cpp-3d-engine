@@ -271,6 +271,12 @@ void test_what_does_not_fit() {
     refused([](ShapeModel& m) { m.meshes[0].pieces[0].triangle = 3; });
     refused([](ShapeModel& m) { m.meshes[0].pieces[0].triangles -= 1; });
     refused([](ShapeModel& m) { m.meshes[1].pieces = m.meshes[0].pieces; });  // the same triangles twice
+    refused([](ShapeModel& m) { m.meshes[1].pieces = {m.meshes[0].pieces[0]}, m.meshes[1].pieces[0].triangles = 0; });  // and the same corners
+    refused([](ShapeModel& m) { m.nodes[1].size.y = 0; });  // a mesh stands there
+    refused([](ShapeModel& m) { m.nodes[0].size.x = 0; });  // or below it
+    refused([](ShapeModel& m) { m.nodes[0].size.z = 1e-9F; });
+    refused([](ShapeModel& m) { m.nodes[0].size = m.nodes[1].size = {1e-30F, 1e-30F, 1e-30F}; });
+    refused([](ShapeModel& m) { m.nodes[0].size = {1, 0, 1}, m.nodes[0].turn = m.nodes[1].turn = evened(Quat{0.1F, 0.2F, 0.3F, 0.4F}); });  // turned, it is not quite 0
     refused([](ShapeModel& m) { m.parts[0].before[1].corner = 2; });
     refused([](ShapeModel& m) { m.parts[0].before[1].corner = 100'000; });
     refused([&](ShapeModel& m) { m.parts[0].before[1].along[2] = none; });
