@@ -15,6 +15,8 @@ namespace engine {
 struct KeptTextures {
     CardTexture texture;
     std::uint32_t layers = 0;
+    bool relief = false;
+    std::uint64_t changes = 0;
 };
 
 class Textures {
@@ -24,6 +26,10 @@ public:
     TextureHandle keep(std::span<const Image> layers);
     TextureHandle keep(std::span<const Relief> layers);
     void forget(TextureHandle textures);
+    // Others in their place from the next picture on, of any size. False, and nothing happens, if there are none of this kind: colours stay colours.
+    bool change(TextureHandle textures, std::span<const Image> to);
+    bool change(TextureHandle textures, std::span<const Relief> to);
+    const KeptTextures* find(TextureHandle textures) const { return kept_.find(textures); }
     // For the next draw. TextureHandle{} and one that was given back are plain white, and as a relief level.
     void bind(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle textures) const;
     void bind_relief(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle reliefs) const;
@@ -32,6 +38,8 @@ public:
 private:
     using Kept = KeptTextures;
     void bind(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle textures, const Kept& otherwise) const;
+    template <typename Kind>
+    bool change_to(TextureHandle textures, std::span<const Kind> to);
 
     SDL_GPUDevice* device_;
     CardSampler sampler_;

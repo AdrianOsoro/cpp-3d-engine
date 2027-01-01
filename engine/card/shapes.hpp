@@ -71,11 +71,19 @@ private:
     bool told_ = false;
 };
 
+// A group whose things are known by their number and a part, whatever shape they have: so one that gets a shape with fewer triangles goes on where it was. The
+// things of a plain ShapeGroup are known by number and shape.
+struct ShapeRun : ShapeGroup {
+    std::span<const std::uint32_t> parts{};  // one for each of `who`
+    std::uint32_t kind_of(std::size_t thing) const { return parts.empty() ? static_cast<std::uint32_t>(shape) : parts[thing]; }
+};
+
 class ShapesInView {  // those that are placed in one view
 public:
     ShapesInView(SDL_GPUDevice* device, Shapes& all) : device_(device), all_(all), old_(device), skins_(device) {}
 
     void place(std::span<const ShapeGroup> groups);  // the spans in them must stay until send()
+    void place(std::span<const ShapeRun> runs);
 
     // For each picture, in this order. The world's FrameUniform is the first uniform of both stages, and what light.glsl reads is bound.
     // These use an index buffer of their own.
@@ -125,6 +133,7 @@ private:
         std::uint32_t corners_at = 0;       // where they begin
         std::uint32_t corners_were_at = 0;  // and where in the picture before
         bool corners_were = false;          // if they were there
+        bool corners_again = false;         // they were those of another shape, see Skins::was()
         SDL_GPUBuffer* then = nullptr;      // of one that does not bend: its corners in the picture before
     };
     struct Seen {
@@ -134,7 +143,7 @@ private:
     SDL_GPUBuffer* corners_then(const Kept& shape, ShapeHandle handle);  // and remembers those of now for the next picture
     void list();  // what is shown, from groups_
     bool bends(const Kept& shape, const ShapeGroup& group);
-    bool list_bending(const Kept& shape, const ShapeGroup& group, Shown shown);
+    bool list_bending(const Kept& shape, const ShapeRun& group, Shown shown);
     // These return how many triangles that were. The first draws `things` of a group's from `from` on, the second those that are `wanted`, a call for each run of them.
     std::size_t draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things) const;
     std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift, const Wanted& wanted) const;
@@ -147,7 +156,7 @@ private:
     bool any(std::optional<bool> moving, bool holed) const;
 
     Shapes& all_;
-    std::vector<ShapeGroup> groups_;
+    std::vector<ShapeRun> groups_;
     std::vector<Shown> shown_;
     std::vector<Caster> casters_;
     std::uint64_t staying_ = 0;
