@@ -34,6 +34,8 @@ int main() {
     says({.smooth_over_time = true, .mirrors = true}, {.samples = 1, .smooth_over_time = true}, {"need the soft shade"});
     says({.samples = 3}, {.samples = 2}, {"3 samples were asked for and there are 2"});
     // The card refuses.
+    says({.samples = 8}, {.samples = 4}, {"8 samples were asked for and there are 4: the card"});
+    says({}, {.samples = 2}, {"4 samples were asked for and there are 2: the card"});
     says(all, none_done, {"with 4 samples: no room", "needs edges", "need edges"}, "no room");
     says(all, {.samples = 1, .smooth_over_time = true}, {"close together: no room", "need the soft shade"}, "no room");
     for (const auto& [asked, near] : {std::pair{-5, 1}, {0, 1}, {1, 1}, {2, 2}, {3, 2}, {4, 4}, {7, 4}, {8, 8}, {100, 8}}) {

@@ -24,6 +24,8 @@ constexpr Uint32 kLarge = 64U << 20;  // bytes of the buffers that hold many mes
 int large_left = -1;                  // how many of those the card has room for; below 0: any number
 bool meshes_refused = false;          // one of those was the call that was refused
 
+SDL_GPUSampleCount most_samples = SDL_GPU_SAMPLECOUNT_8;  // that the card can do for a pixel. To ask for it is no call that is counted
+
 bool refuse(const char* name) {
     if (std::this_thread::get_id() != drawing_thread) {
         ++watch_calls;
@@ -74,6 +76,7 @@ bool refuse_buffer(Uint32 bytes) {
         return refuse(#name) ? static_cast<Result>(0) : out;            \
     }
 
+REFUSE_IF(count > most_samples, bool, SDL_GPUTextureSupportsSampleCount, (SDL_GPUDevice * device, SDL_GPUTextureFormat format, SDL_GPUSampleCount count), (device, format, count))
 REFUSE_BEFORE(bool, SDL_InitSubSystem, (SDL_InitFlags flags), (flags))
 REFUSE_BEFORE(SDL_GPUDevice*, SDL_CreateGPUDeviceWithProperties, (SDL_PropertiesID wishes), (wishes))
 REFUSE_BEFORE(SDL_Window*, SDL_CreateWindow, (const char* title, int w, int h, SDL_WindowFlags flags), (title, w, h, flags))

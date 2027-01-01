@@ -114,6 +114,19 @@ int main() {
     CHECK(odd.pixels == play({.samples = 2}).pixels);
     CHECK(odd.warnings.size() == 1 && has(odd, "there are 2"));
 
+    // A card that can do fewer samples than the game wants.
+    const Played four = play({.samples = 4});
+    most_samples = SDL_GPU_SAMPLECOUNT_4;
+    const Played fewer = play({.samples = 8});
+    CHECK(fewer.pixels == four.pixels);
+    CHECK(fewer.warnings.size() == 1 && has(fewer, "8 samples were asked for and there are 4: the card"));
+    CHECK(play({.samples = 4}).warnings.empty() && play(everything).warnings.empty());
+    most_samples = SDL_GPU_SAMPLECOUNT_2;
+    const Played usual = play({}), rough = play(everything, plain.calls_before);  // the second: nor does it smooth over time
+    CHECK(usual.warnings.size() == 1 && has(usual, "4 samples were asked for and there are 2: the card"));
+    CHECK(rough.pixels == usual.pixels && has(rough, "not smoothed over time but with 2 samples"));
+    most_samples = SDL_GPU_SAMPLECOUNT_8;
+
     // The card refuses one thing that the smoothing or the shade needs. The game goes on without that and whatever needs it, and nothing else.
     int no_smoothing = 0, no_shade = 0;
     for (int at = plain.calls_before; at < all.calls_before; ++at) {

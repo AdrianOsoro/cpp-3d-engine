@@ -162,7 +162,11 @@ private:
         }
         const auto [at, is_new] = glows_.try_emplace(image);
         if (is_new) {
-            at->second = glow_of(picture_in(*image));
+            try {
+                at->second = glow_of(read_picture(file_of(*image)));  // not by picture_in(): it is dropped again at once, so it takes no room from those that stay
+            } catch (const std::runtime_error& error) {  // and nothing but the glow is lost without it
+                tell(true, "the picture of a surface's light of its own, so that it does not glow: " + std::string(error.what()));
+            }
         }
         for (std::size_t i = 0; i < 3; ++i) {
             tell(at->second.mixed[i] && to.glows[i] > 0, "which spots of a surface have light of its own: all of it glows as much as it does on average");

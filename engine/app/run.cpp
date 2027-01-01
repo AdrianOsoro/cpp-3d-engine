@@ -105,8 +105,9 @@ private:
                 return false;
             }
         };
-        Effects done{.samples = samples_near(asked.samples.value_or(kUsualSamples))};
+        Effects done;
         done.smooth_over_time = granted(asked.smooth_over_time, [&] { painter_.smooth_over_time(true); });
+        done.samples = painter_.samples();
         done.occlusion = granted(asked.occlusion && done.smooth_over_time, [&] { painter_.draw_occlusion(true); });
         done.mirrors = asked.mirrors && done.occlusion;
         painter_.draw_mirrors(done.mirrors);

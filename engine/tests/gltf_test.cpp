@@ -341,6 +341,42 @@ void test_masks() {
     refused("no triangles", with(with(plain, "[0.9,0.5,0.3,1]", "[0.9,0.5,0.3,0]"), R"("name":"copper",)", std::format(R"("name":"copper",{})", kMask)));
 }
 
+// A PNG of 8192 by 8192 black points, as large as a picture may be, in some 50 kilobytes: one point, and then always "the same 258 times more".
+Bytes large_png() {
+    constexpr std::uint32_t kEdge = 8192, kBytes = kEdge * (1 + kEdge / 8), kAtOnce = 258;  // a row is the number of its filter and a bit for each point
+    Bytes packed{0x78, 0x01};
+    std::uint32_t waiting = 0, many = 0;
+    const auto bits = [&](std::uint32_t value, std::uint32_t count) {  // the lowest first
+        for (waiting |= value << many, many += count; many >= 8; waiting >>= 8, many -= 8) {
+            packed.push_back(static_cast<std::uint8_t>(waiting));
+        }
+    };
+    bits(0b011, 3);          // the last block, with the codes that the format itself names
+    std::uint32_t left = kBytes;
+    for (; left % kAtOnce != 0 || left == kBytes; --left) {
+        bits(0b00001100, 8);  // a zero
+    }
+    for (; left > 0; left -= kAtOnce) {
+        bits(0b10100011, 8), bits(0, 5);  // 258 more of what was one before
+    }
+    bits(0, 7), bits(0, 7);  // the end, and the last byte filled up
+    packed.insert(packed.end(), 4, 0);  // a sum that the reader does not look at, like those below
+    Bytes out{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+    const auto number = [&](std::uint32_t value) {
+        for (const int shift : {24, 16, 8, 0}) {
+            out.push_back(static_cast<std::uint8_t>(value >> shift));
+        }
+    };
+    const auto piece = [&](std::string_view name, ByteView data) {
+        number(static_cast<std::uint32_t>(data.size()));
+        out.insert(out.end(), name.begin(), name.end()), out.insert(out.end(), data.begin(), data.end());
+        number(0);
+    };
+    piece("IHDR", Bytes{0, 0, kEdge >> 8, 0, 0, 0, kEdge >> 8, 0, 1, 0, 0, 0, 0});
+    piece("IDAT", packed), piece("IEND", {});
+    return out;
+}
+
 // A picture of light of its own. Our materials glow all alike, so each colour glows as its picture does on average, in light and not in the numbers of a screen.
 void test_glowing_pictures() {
     const auto got = [](const std::string& text) { return read(glb(text, square_data())); };
@@ -363,6 +399,25 @@ void test_glowing_pictures() {
     // One that cannot be read must not become a glow all over.
     const convert::Read unknown = got(with(glowing("black.png"), R"({"source":0})", "{}"));
     CHECK((unknown.model.materials[0].glows == std::array<float, 3>{}) && unknown.left_out.size() == 1 && unknown.left_out[0].contains("neither PNG nor JPEG"));
+    // Nor does one that is missing, damaged, too large or elsewhere cost the whole model: it is only averaged.
+    write_file(kFolder / "wide.png", kWidePng), write_file(kFolder / "half.png", ByteView(kScreenPng).first(50));
+    for (const std::string_view bad : {"missing.png", "half.png", "wide.png", "../a.png", "data:image/png;base64,iVBOR*w0KGgo="}) {
+        const convert::Read dark = got(glowing(bad));
+        CHECK((dark.model.materials[0].glows == std::array<float, 3>{}) && dark.model.parts.size() == 1 && dark.left_out.size() == 1 && dark.left_out[0].contains("light of its own"));
+    }
+    // Five of the largest are more than a model may keep, but none of them is kept.
+    write_file(kFolder / "large.png", large_png());
+    std::string many = glowing("large.png");
+    for (int i = 1; i < 5; ++i) {
+        many = with(many, R"("textures":[)", std::format(R"("textures":[{{"source":{}}},)", i));
+        many = with(many, R"("images":[)", R"("images":[{"uri":"large.png"},)");
+        many = with(many, R"("materials":[)", std::format(R"("materials":[{{"emissiveTexture":{{"index":{}}},"emissiveFactor":[1,1,1]}},)", i));
+    }
+    const convert::Read five = got(many);
+    CHECK(five.model.materials.size() == 5 && five.left_out.empty() && five.model.pictures.empty());
+    for (const ShapeMaterial& material : five.model.materials) {
+        CHECK((material.glows == std::array<float, 3>{}));
+    }
     const convert::Read shade = got(with(std::string(kSquare), R"("emissiveFactor")", R"("occlusionTexture":{"index":0},"emissiveFactor")").replace(0, 1, R"({"textures":[{}],)"));
     CHECK(shade.left_out.size() == 1 && shade.left_out[0].contains("shade") && !shade.left_out[0].contains("light"));
 }
