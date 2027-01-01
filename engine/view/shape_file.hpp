@@ -62,7 +62,16 @@ void let_through(Surface& surface, float through);
 struct ShapePart {
     Shape shape;
     std::uint32_t material = 0;
+    // Whoever draws without `maps` has the corners look as they did before these were there: here other numbers stand in ShapeCorner::along. In the order of the corners, and
+    // few or none. It goes when nobody draws that way any more.
+    struct Before {
+        std::uint32_t corner = 0;
+        std::array<float, 4> along{};
+        friend bool operator==(const Before&, const Before&) = default;
+    };
+    std::vector<Before> before{};
 };
+Shape without_maps(const ShapePart& part);  // its shape with `before` put in
 // A lamp of the original, in the units of glTF. Nobody lights it yet.
 struct ShapeLamp {
     std::string name;

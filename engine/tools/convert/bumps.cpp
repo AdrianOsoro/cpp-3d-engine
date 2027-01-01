@@ -66,13 +66,19 @@ Metal metal_of(const Image& picture) {
     return {static_cast<float>(sum / (255.0 * static_cast<double>(dots))), most - least > kAlike};
 }
 
-void lay_pictures(std::span<ShapeCorner> corners, std::span<const std::uint32_t> triangles) {
+namespace {
+
+// How far it is on the picture from the first corner of a triangle to the second, and to the third.
+std::array<float, 4> edges_of(const std::array<float, 2>& a, const std::array<float, 2>& b, const std::array<float, 2>& c) { return {b[0] - a[0], b[1] - a[1], c[0] - a[0], c[1] - a[1]}; }
+
+// `place`: gives that of a corner.
+void lay(std::span<ShapeCorner> corners, std::span<const std::uint32_t> triangles, const auto& place) {
     // On each triangle the picture's numbers grow in two directions. A corner takes the mean of its triangles, larger ones counting more.
     std::vector<Vec3> rights(corners.size()), downs(corners.size());
     for (std::size_t i = 0; i + 2 < triangles.size(); i += 3) {
         const ShapeCorner &a = corners[triangles[i]], &b = corners[triangles[i + 1]], &c = corners[triangles[i + 2]];
         const Vec3 one = b.at - a.at, two = c.at - a.at;
-        const float u1 = b.texture[0] - a.texture[0], v1 = b.texture[1] - a.texture[1], u2 = c.texture[0] - a.texture[0], v2 = c.texture[1] - a.texture[1];
+        const auto [u1, v1, u2, v2] = edges_of(place(triangles[i]), place(triangles[i + 1]), place(triangles[i + 2]));
         const float turned = u1 * v2 - u2 * v1 < 0 ? -1.0F : 1.0F;  // the picture may lie there with its back to us
         for (const std::size_t corner : {triangles[i], triangles[i + 1], triangles[i + 2]}) {
             rights[corner] = rights[corner] + (one * v2 - two * v1) * turned;
@@ -88,6 +94,41 @@ void lay_pictures(std::span<ShapeCorner> corners, std::span<const std::uint32_t>
             to.along = {right.x, right.y, right.z, dot(cross(to.normal, right), downs[i]) < 0 ? -1.0F : 1.0F};
         }
     }
+}
+
+}  // namespace
+
+void lay_pictures(std::span<ShapeCorner> corners, std::span<const std::uint32_t> triangles) {
+    lay(corners, triangles, [&](std::uint32_t corner) { return corners[corner].texture; });
+}
+void lay_pictures(std::span<ShapeCorner> corners, Places places, std::span<const std::uint32_t> triangles) {
+    lay(corners, triangles, [&](std::uint32_t corner) { return places[corner]; });
+}
+
+std::vector<std::uint32_t> split_mirrored(Places places, std::span<std::uint32_t> triangles) {
+    enum class Side : std::uint8_t { unknown, up, down };
+    std::vector<Side> first(places.size(), Side::unknown);
+    std::vector<std::uint32_t> second(places.size()), copies;  // second: 0, or the number of the copy
+    for (std::size_t i = 0; i + 2 < triangles.size(); i += 3) {
+        const auto [u1, v1, u2, v2] = edges_of(places[triangles[i]], places[triangles[i + 1]], places[triangles[i + 2]]);
+        const float size = u1 * v2 - u2 * v1;
+        if (size == 0 || !std::isfinite(size)) {
+            continue;  // all of it lies on one line of the picture, so it says nothing
+        }
+        const Side side = size > 0 ? Side::up : Side::down;
+        for (std::uint32_t& corner : triangles.subspan(i, 3)) {
+            if (first[corner] == Side::unknown) {
+                first[corner] = side;
+            } else if (first[corner] != side) {
+                if (second[corner] == 0) {
+                    second[corner] = static_cast<std::uint32_t>(places.size() + copies.size());
+                    copies.push_back(corner);
+                }
+                corner = second[corner];
+            }
+        }
+    }
+    return copies;
 }
 
 }  // namespace convert

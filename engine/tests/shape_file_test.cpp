@@ -53,6 +53,7 @@ ShapeModel whole() {
         const auto byte = static_cast<std::uint8_t>(i);
         out.parts[1].shape.extra.push_back({.texture = {static_cast<float>(i) * 0.1F, -2}, .colour = {byte, 1, 2, 3}});
     }
+    out.parts[0].before = {{2, {1, 0, 0, -1}}, {5, {0, 1, 0, 1}}};
     out.lamps = {{.name = "sun", .kind = ShapeLamp::Kind::sun, .colour = {1, 0.5F, 0.25F}, .strength = 90'000, .at = {1, 2, 3}, .way = {0, -1, 0}}, {.name = "spot", .kind = ShapeLamp::Kind::spot, .range = 4, .inner = 0.1F, .outer = 0.2F}};
     return out;
 }
@@ -121,7 +122,7 @@ void check_same(const ShapeModel& a, const ShapeModel& b) {
     CHECK(a.parts.size() == b.parts.size() && a.lamps.size() == b.lamps.size() && a.skeleton.bones.size() == b.skeleton.bones.size());
     for (std::size_t i = 0; i < a.parts.size(); ++i) {
         const Shape &one = a.parts[i].shape, &other = b.parts[i].shape;
-        CHECK(a.parts[i].material == b.parts[i].material && one.triangles == other.triangles && one.extra == other.extra && one.skin == other.skin && one.corners.size() == other.corners.size());
+        CHECK(a.parts[i].material == b.parts[i].material && one.triangles == other.triangles && one.extra == other.extra && a.parts[i].before == b.parts[i].before && one.skin == other.skin && one.corners.size() == other.corners.size());
         CHECK(std::ranges::equal(one.corners, other.corners, [](const ShapeCorner& x, const ShapeCorner& y) { return x.at.x == y.at.x && x.normal.z == y.normal.z && x.texture == y.texture && x.along == y.along; }));
     }
     for (std::size_t i = 0; i < a.lamps.size(); ++i) {
@@ -252,9 +253,20 @@ void test_what_does_not_fit() {
     refused([](ShapeModel& m) { m.numbers[0].kind = static_cast<NumberImage::Kind>(2); });
     refused([](ShapeModel& m) { m.parts[1].shape.extra.pop_back(); });
     refused([&](ShapeModel& m) { m.parts[1].shape.extra[0].texture[1] = none; });
+    refused([](ShapeModel& m) { m.parts[0].before[1].corner = 2; });
+    refused([](ShapeModel& m) { m.parts[0].before[1].corner = 100'000; });
+    refused([&](ShapeModel& m) { m.parts[0].before[1].along[2] = none; });
     refused([&](ShapeModel& m) { m.lamps[0].strength = none; });
     refused([&](ShapeModel& m) { m.lamps[0].at.y = endless; });
     refused([](ShapeModel& m) { m.lamps[0].kind = static_cast<ShapeLamp::Kind>(3); });
+}
+
+void test_before() {
+    const ShapePart part = whole().parts[0];
+    const Shape before = without_maps(part);
+    for (std::size_t i = 0; i < before.corners.size(); ++i) {
+        CHECK(before.corners[i].along == (i == 2 ? std::array<float, 4>{1, 0, 0, -1} : i == 5 ? std::array<float, 4>{0, 1, 0, 1} : part.shape.corners[i].along));
+    }
 }
 
 // Clear as light passes through, and not as it is see-through because little of it is there.
@@ -285,7 +297,7 @@ void test_damage() {
     // Few bytes of it are corners, so that the damage hits what says how much there is of something.
     ShapeModel small = bent();
     for (ShapePart& part : small.parts) {
-        part.shape.corners.resize(3), part.shape.triangles = {0, 1, 2}, part.shape.skin.resize(3), part.shape.extra.resize(part.shape.extra.empty() ? 0 : 3);
+        part.shape.corners.resize(3), part.shape.triangles = {0, 1, 2}, part.shape.skin.resize(3), part.before.resize(part.before.empty() ? 0 : 1), part.shape.extra.resize(part.shape.extra.empty() ? 0 : 3);
     }
     const Bytes ours = packed(small);
     Dice dice;
@@ -315,6 +327,7 @@ int main() {
     test_pictures();
     test_from_before();
     test_what_does_not_fit();
+    test_before();
     test_surfaces();
     test_damage();
 }

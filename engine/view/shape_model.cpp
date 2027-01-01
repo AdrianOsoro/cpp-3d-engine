@@ -121,6 +121,12 @@ void must_fit(const ShapeModel& model) {
             throw std::invalid_argument("a part of a model has no material");
         }
         must_fit(part.shape);
+        for (std::uint64_t least = 0; const ShapePart::Before& one : part.before) {
+            if (one.corner < least || one.corner >= part.shape.corners.size() || !std::ranges::all_of(one.along, [](float number) { return std::isfinite(number); })) {
+                throw std::invalid_argument("a part of a model says how a corner was that is not there, or was nowhere");
+            }
+            least = std::uint64_t{one.corner} + 1;
+        }
         if (part.shape.skin.empty() == !model.skeleton.bones.empty() && !part.shape.corners.empty()) {
             throw std::invalid_argument("a part of a model has a skin and no bones, or bones and no skin");
         }
@@ -140,6 +146,12 @@ void must_fit(const ShapeModel& model) {
 
 Surface surface_of(const ShapeMaterial& m) {
     return {.red = m.colour[0], .green = m.colour[1], .blue = m.colour[2], .rough = m.rough, .shines = m.glows, .metal = m.metal, .clear = m.clear, .varnish = m.varnish, .varnish_rough = m.varnish_rough, .holes = m.holes};
+}
+
+Shape without_maps(const ShapePart& part) {
+    Shape out = part.shape;
+    std::ranges::for_each(part.before, [&](const ShapePart::Before& one) { out.corners[one.corner].along = one.along; });
+    return out;
 }
 
 void let_through(Surface& s, float through) {

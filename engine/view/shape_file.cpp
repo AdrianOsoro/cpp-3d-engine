@@ -24,6 +24,7 @@ constexpr std::string_view kMaterials = "MATE", kParts = "PART";  // the numbers
 constexpr std::string_view kPictures = "PICT", kReliefs = "RELI", kNumbers = "NUMB";
 constexpr std::string_view kMaps = "MAPS", kOriginals = "ORIG";  // of those materials that have them, each with the number of its material
 constexpr std::string_view kExtras = "EXTR";                     // second places on pictures and colours, of those parts that have them, each with the number of its part
+constexpr std::string_view kBefore = "BEFO";                     // ShapePart::before, in the same way
 constexpr std::string_view kSkins = "SKIN", kBones = "BONE", kClips = "CLIP";  // the first has no count: a skin for each corner of each part
 constexpr std::string_view kLamps = "LAMP";
 
@@ -208,6 +209,12 @@ Bytes packed(const ShapeModel& model) {
             put(to, corner.texture), to.bytes(corner.colour);
         }
     });
+    some(kBefore, model.parts, [](const ShapePart& one) { return !one.before.empty(); }, [&](ByteWriter& to, const ShapePart& one) {
+        many(to, one.before.size());
+        for (const ShapePart::Before& corner : one.before) {
+            to.number(corner.corner), put(to, corner.along);
+        }
+    });
     const bool bends = !model.skeleton.bones.empty();
     section(kSkins, bends, [&](ByteWriter& to) {
         for (const ShapePart& part : model.parts) {
@@ -343,6 +350,12 @@ ShapeModel model_of(Sections& sections) {
     });
     some(kExtras, model.parts, [](ByteReader& from, ShapePart& one) {
         take_corners(from, one.shape.corners.size(), one.shape.extra, [&](ShapeExtra& corner) { take(from, corner.texture), take(from, corner.colour); });
+    });
+    some(kBefore, model.parts, [](ByteReader& from, ShapePart& one) {
+        one.before.resize(count(from, sizeof(ShapePart::Before)));
+        for (ShapePart::Before& corner : one.before) {
+            take(from, corner.corner), take(from, corner.along);
+        }
     });
     sections.take(kSkins, [&](ByteReader& from) {
         for (ShapePart& part : model.parts) {
