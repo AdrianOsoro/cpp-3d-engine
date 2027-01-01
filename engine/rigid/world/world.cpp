@@ -384,9 +384,11 @@ void World::bounce(Contact& c) {
         Body &a = bodies_[c.a], &b = bodies_[c.b];
         const Vec3 ra = p.arm_a, rb = p.arm_b;
         const float speed = dot(b.velocity + cross(b.spin, rb) - a.velocity - cross(a.spin, ra), c.away);
-        const float now = std::max(0.0f, p.push - p.per_push * (speed + c.bounce * p.coming)), by = now - p.push;
-        p.push = now;
-        const Vec3 push = c.away * by;
+        // Of several that meet at once each changes the speed of the others, and what makes up for that came from nowhere. So no point throws back with more
+        // than its share of what it took to stop them (Poisson's law): for two that meet alone that is the same.
+        const float stops = p.per_push * std::max(0.0f, -speed), most = stops + c.bounce * (std::max(0.0f, dot(p.given, c.away)) + stops);
+        const float by = std::min(std::max(0.0f, p.push - p.per_push * (speed + c.bounce * p.coming)) - p.push, most);
+        const Vec3 push = c.away * by;  // not kept for the next step, which would begin with a blow: what bounces has gone by then
         p.given = p.given + push;
         change(a, push * -1, cross(ra, push) * -1);
         change(b, push, cross(rb, push));
