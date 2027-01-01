@@ -275,13 +275,15 @@ void World::turn_on(Body& b, float part) {
         if (b.solid.shape == Shape::ball) {
             b.where.turn = turn(from, b.spin, some);
         } else {
-            const Vec3 m = momentum(from, b.spin);
+            const Vec3 m = momentum(from, b.spin), before = spin_of(from, m);
             Vec3 spin = b.spin;
             for (int guess = 0; guess < guesses; ++guess) {
                 spin = spin_of(turn(from, spin, some / 2), m);
             }
             b.where.turn = turn(from, spin, some);
-            b.spin = spin_of(b.where.turn, m);
+            // Only what changes is added. To and from the momentum the spin is rounded each time, always the same way: taken as it came out, a plank that
+            // turned about its middle axis had 2 % more energy after 13 s at 960 steps a second.
+            b.spin = b.spin + (spin_of(b.where.turn, m) - before);
         }
     }
     b.turned = evened(b.where.turn * back(was) * b.turned);

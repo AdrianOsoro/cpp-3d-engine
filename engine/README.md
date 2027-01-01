@@ -954,7 +954,7 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **A body may spin as fast as it likes, up to a limit that the world tells.** More than an eighth of a round at once cannot be turned rightly, so until now
   everything was slowed to 188 radians a second, in secret. What is faster is now turned in up to 16 goes, which is enough for 3016; `World::slowed()` counts whom
   the last step had to slow even so. Two faults came to light that the limit had hidden. A tumbling plank with 100 radians a second took energy from nowhere:
-  now it keeps it to 0.2 % in ten seconds, up to 2900. What has joints is slowed from 754 on, with eight parts a step: joints are solved once in a part, and what
+  now it keeps it to 0.002 % in ten seconds, up to 2900. What has joints is slowed from 754 on, with eight parts a step: joints are solved once in a part, and what
   turns farther meanwhile drove them (`engine_rigid_scenes_test`, scene 13). And fast balls whirled each other ever faster from 2 m away (`engine_rigid_forces_test`).
 - **A force wakes what sleeps, but not for ever.** `World::carry` on a sleeping body used to do nothing, and said so only in a comment. Now it wakes the body, and
   one that its friction holds falls asleep again after half a second. From then on the same force in every step, to 0.1 m/s2, lets it sleep: what changes less would
