@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-#include "engine/platform/screen.hpp"
+#include "engine/platform/painter.hpp"
 #include "engine/view/shape_file.hpp"
 
 namespace engine {
