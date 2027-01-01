@@ -7,6 +7,8 @@
 #include <string>
 #include <utility>
 
+#include "engine/things/family.hpp"
+
 namespace engine {
 
 namespace {
@@ -193,7 +195,33 @@ void Prefabs::Reader::end_prefab() {
             name.number = static_cast<std::uint32_t>(there - prefab_->parts.begin());
         }
     }
+    must_hang_well();
     line_ = line;
+}
+
+// What hang() would refuse is no prefab either, or make() would stop half way.
+void Prefabs::Reader::must_hang_well() const {
+    const std::vector<Part>& parts = prefab_->parts;
+    const auto carrier = [&](const Part& part) -> const Part* {
+        const auto on = std::ranges::find_if(part.names, [](const Name& name) { return name.what->kind == things_detail::kind_of<Hangs>(); });
+        return on != part.names.end() ? &parts[on->number] : nullptr;
+    };
+    for (const Part& part : parts) {
+        std::size_t above = 0;
+        for (const Part* up = carrier(part); up != nullptr; up = carrier(*up)) {
+            if (++above > parts.size()) {
+                wrong(std::format("{} of {} hangs on itself, if only by way of others", part.name, prefab_->name));
+            }
+            const auto size = std::ranges::find(up->data, things_detail::kind_of<Sized>(), [](const Data& data) { return data.what->kind; });
+            Sized by;
+            if (size != up->data.end()) {
+                std::memcpy(&by, size->bytes.data(), sizeof by);
+            }
+            if (!is_even(by)) {
+                wrong(std::format("{} of {} carries {}, but {}", up->name, prefab_->name, part.name, kSkewed));
+            }
+        }
+    }
 }
 
 }  // namespace engine
