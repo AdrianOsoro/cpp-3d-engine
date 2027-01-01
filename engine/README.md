@@ -168,7 +168,7 @@ a person. Colours with their pictures (PNG or JPEG), metal, roughness, bumps and
 as its picture says on average; pictures of light and shade are not there yet.
 `tests/models/lamp.gltf`, `crate.gltf`, `chair.glb`, `chest.glb` and `person.glb` are five to try; Blender made the last three, by the scripts beside them. A `.shape` from before 1 January 2027 has to be converted anew.
 Glass comes along too (glTF's transmission, or a colour that is partly clear), and clear varnish as on a car. Panes are drawn from far to near, each as a whole, throw no shadow, and mirror as brightly as anything else.
-Hair, leaves and fences are pictures with holes (glTF's alpha mode MASK, `Surface::holes` in a game): both sides are seen, the shadow has the holes too, and what is thin stays as thick as it is at any
+Hair, leaves and fences are pictures with holes (glTF's alpha mode MASK, `Surface::holes` in a game; the colour's own alpha counts too, and what it leaves nothing of is not taken along): both sides are seen, the shadow has the holes too, and what is thin stays as thick as it is at any
 distance. A fence of which a quarter is bars hides 25, 26 and 24 of 100 points from 12, 25 and 50 m; with the usual fixed limit it was 35, 38 and nothing. (The
 way: Wyman and McGuire, [Hashed alpha testing](https://cwyman.org/papers/i3d17_hashedAlpha.pdf), 2017.)
 

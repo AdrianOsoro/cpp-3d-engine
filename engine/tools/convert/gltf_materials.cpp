@@ -58,6 +58,10 @@ std::array<float, 5> place_of(const cgltf_texture_view& view) {
 }
 bool same_place(const cgltf_texture_view& a, const cgltf_texture_view& b) { return place_of(a) == place_of(b); }
 
+// What has the alpha mode MASK is there where the colour's alpha times the picture's reaches this. Of anything else all is there.
+float cutoff_of(const cgltf_material& from) { return from.alpha_mode == cgltf_alpha_mode_mask ? from.alpha_cutoff : 0; }
+float alpha_of(const cgltf_material& from) { return from.has_pbr_metallic_roughness ? from.pbr_metallic_roughness.base_color_factor[3] : 1; }
+
 constexpr std::int64_t kMostPoints = std::int64_t{1} << 28;  // of all pictures together: a gigabyte
 
 class Materials {
@@ -117,7 +121,9 @@ private:
         to.varnish = from.has_clearcoat ? part(from.clearcoat.clearcoat_factor) : 0;
         to.varnish_rough = to.varnish > 0 ? part(from.clearcoat.clearcoat_roughness_factor) : ShapeMaterial{}.varnish_rough;
         if (from.alpha_mode == cgltf_alpha_mode_mask && to.picture != kNoPicture) {
-            to.holes = part(from.alpha_cutoff);
+            constexpr float kWhole = 254.5F / 255;  // above every point but the whole ones. At 1 itself the painter would keep only half of each of those
+            const float cutoff = cutoff_of(from);
+            to.holes = std::min(part(cutoff > 0 ? cutoff / alpha_of(from) : cutoff), kWhole);  // it asks the picture alone
             colour_holes(out_.model.pictures[to.picture]);
         }
     }
@@ -239,6 +245,8 @@ void add_materials(Read& out, std::span<const cgltf_material> materials, const s
         reader.add(material);
     }
 }
+
+bool is_nothing(const cgltf_material& material) { return alpha_of(material) < cutoff_of(material); }
 
 // The extension KHR_texture_transform. The matrix that its text prints turns the other way round than its own example; three.js and Blender follow the example.
 bool lay_as_told(const cgltf_material* material, std::vector<std::array<float, 2>>& textures) {
