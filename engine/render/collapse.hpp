@@ -14,6 +14,7 @@ namespace engine {
 
 struct Collapses {
     static constexpr std::uint32_t kNever = UINT32_MAX;
+    static constexpr double kRounding = 1e-28;  // the square of a distance, in parts of JoinedShapes::size, that is none: so much comes of counting in doubles, and a float holds a place a million times worse
     struct Step {
         double cost = 0;              // about the square of how far the surface moved, in parts of JoinedShapes::size
         std::uint32_t triangles = 0;  // that are left after it

@@ -123,7 +123,7 @@ float Simplifying::error_after(std::size_t steps) {
     });
     constexpr float kMost = std::numeric_limits<float>::max();
     const double metres = std::sqrt(worst) * all_.size;
-    return metres >= static_cast<double>(kMost) ? kMost : worst > 0 ? std::nextafter(static_cast<float>(metres), kMost) : 0;
+    return metres >= static_cast<double>(kMost) ? kMost : worst > Collapses::kRounding ? std::nextafter(static_cast<float>(metres), kMost) : 0;
 }
 
 SimplerThing Simplifying::thing_after(std::size_t steps, float error) {

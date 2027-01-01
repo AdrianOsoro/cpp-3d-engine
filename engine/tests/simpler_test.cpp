@@ -80,6 +80,14 @@ void what_is_flat_needs_two() {
     must_come_from(made, old);
     std::println("a flat square of {} triangles: {}, off by {} mm", old.triangles.size() / 3, made.shape.triangles.size() / 3, static_cast<double>(made.error) * 1000);
     CHECK(made.shape.triangles.size() == 6 && made.error == 0 && std::abs(area(made.shape) - 1) < 1e-6 && turned_triangles(made.shape) == 0);
+    const SimplerShape exactly = simpler(old, {.error = 0});
+    must_come_from(exactly, old);
+    std::println("the same with no error at all: {}", exactly.shape.triangles.size() / 3);
+    CHECK(exactly.shape.triangles.size() == 6 && exactly.error == 0);
+    const Shape wall = net(200, 4, [](float u, float v) { return corner_at({u * 100, v * 4, 0}, {0, 0, 1}, {u * 25, v}); });  // a step along it may be as long as it is
+    const SimplerShape two = simpler(wall, {.error = 0.001F});
+    std::println("a flat wall of 100 m: {} triangles", two.shape.triangles.size() / 3);
+    CHECK(two.shape.triangles.size() == 6);
 }
 
 void hard_edges_stay() {

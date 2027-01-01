@@ -17,6 +17,7 @@ namespace {
 
 constexpr double kEdgeHolds = 3;         // so many times its length squared a border or a seam counts as a surface that stands upright on it
 constexpr double kNormals = 0.5, kPictures = 0.5, kBones = 0.5;  // how much a wrong normal, place on the picture or bone counts beside a wrong place
+constexpr double kCancels = 1e-14;       // what a quadric says of a place that is on all its planes may be as much as this, for it is the difference of large numbers
 constexpr double kShort = 1e-7;          // of two steps that cost the same the shorter one is better
 
 }  // namespace
@@ -149,7 +150,7 @@ Collapser::Choice Collapser::best(std::uint32_t point) {
     }
     std::ranges::sort(std::span(ways).first(count), [](const Way& a, const Way& b) { return a.cost != b.cost ? a.cost < b.cost : a.edge->first < b.edge->first; });
     for (const Way& way : std::span(ways).first(count)) {
-        if (way.cost >= out.key) {
+        if (way.cost >= out.key || way.cost > most_ + kCancels) {
             break;
         }
         const std::uint32_t onto = uses_[way.edge->first].other;
@@ -160,10 +161,10 @@ Collapser::Choice Collapser::best(std::uint32_t point) {
         const double away = missed(point, onto, looks);
         const Exact3 step = all_.points[onto] - all_.points[point];
         const double shorter = kShort * dot(step, step);
-        double cost = std::max(way.cost, away) + looks;
-        if (cost + shorter < out.key && may(point, onto)) {  // false too if it is no number
-            cost = std::max(way.cost, std::max(away, in_the_air(point, onto, out.key))) + looks;
-            if (cost + shorter < out.key) {
+        const double least = std::max(way.cost - kCancels, 0.0);
+        if (std::max(least, away) + looks <= most_ && std::max(way.cost, away) + looks + shorter < out.key && may(point, onto)) {  // false too if it is no number
+            const double off = std::max(away, in_the_air(point, onto, out.key)), cost = std::max(way.cost, off) + looks;
+            if (std::max(least, off) + looks <= most_ && cost + shorter < out.key) {
                 out = {cost, cost + shorter, onto, looks};
             }
         }
@@ -242,22 +243,19 @@ Collapses Collapser::run() {
     }
     const auto largest = static_cast<std::uint32_t>(std::ranges::max_element(all_.piece_size) - all_.piece_size.begin());  // without it nothing would be left
     for (std::uint32_t piece = 0; piece < all_.piece_size.size(); ++piece) {
-        if (piece != largest) {
-            wishes_.push({all_.piece_size[piece] * all_.piece_size[piece], points + piece, 0});
+        if (const double cost = all_.piece_size[piece] * all_.piece_size[piece]; piece != largest && cost <= most_) {
+            wishes_.push({cost, points + piece, 0});
         }
     }
     double most = 0;
     while (!wishes_.empty() && left_ > limits_.triangles) {
         const Wish top = wishes_.top();
-        if (top.cost > limits_.cost) {
-            break;
-        }
         wishes_.pop();
         if (top.who >= points) {
             const std::uint32_t piece = top.who - points;
             if (triangles_of_piece_[piece] > 0) {
                 drop_piece(piece);
-                most = std::max(most, top.cost);
+                most = std::max(most, top.key);
                 done_.steps.push_back({most, static_cast<std::uint32_t>(left_)});
             }
             continue;
@@ -271,7 +269,7 @@ Collapses Collapser::run() {
             numbers_[point] = 0;
             continue;
         }
-        if (choice.key > top.cost) {
+        if (choice.key > top.key) {
             wishes_.push({choice.key, point, ++numbers_[point]});
             continue;
         }

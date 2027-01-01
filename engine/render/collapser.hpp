@@ -20,7 +20,7 @@ namespace engine {
 
 class Collapser {
 public:
-    Collapser(std::span<const Shape* const> shapes, const JoinedShapes& all, const CollapseLimits& limits) : shapes_(shapes), all_(all), limits_(limits) {}
+    Collapser(std::span<const Shape* const> shapes, const JoinedShapes& all, const CollapseLimits& limits) : shapes_(shapes), all_(all), limits_(limits), most_(std::max(limits.cost, Collapses::kRounding)) {}
     Collapses run();
 
 private:
@@ -68,16 +68,16 @@ private:
         bool flat = false;
     };
     struct Wish {
-        double cost = 0;
+        double key = 0;         // as in Choice
         std::uint32_t who = 0;  // a point, or how many points there are and a piece on top
         std::uint32_t number = 0;
-        friend bool operator<(const Wish& a, const Wish& b) { return a.cost != b.cost ? a.cost > b.cost : a.who > b.who; }  // the queue gives the largest first
+        friend bool operator<(const Wish& a, const Wish& b) { return a.key != b.key ? a.key > b.key : a.who > b.who; }  // the queue gives the largest first
     };
     struct Partner {
         std::uint32_t own = 0, far = 0;  // a corner at the point, and the one that would take its place
     };
     struct Choice {
-        double cost = kFar, key = kFar;
+        double cost = kFar, key = kFar;  // what it costs; and by what it is chosen: of two that cost the same the shorter step goes first
         std::uint32_t onto = kNone;
         double looks = 0;
     };
@@ -111,6 +111,7 @@ private:
     std::span<const Shape* const> shapes_;
     const JoinedShapes& all_;
     const CollapseLimits& limits_;
+    const double most_;                              // that a step may cost
     Collapses done_;
     std::vector<Triangle> triangles_;                // as they are now
     std::vector<std::uint32_t> first_slot_;          // of each point the chain of its triangles
