@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <utility>
@@ -22,7 +23,7 @@
 
 namespace engine {
 
-class Shapes {
+class Shapes {  // all that are kept, and the programs that draw them
 public:
     struct Programs {
         CardPipeline ahead, cut;     // everything is drawn twice: first how near it is, whole or with holes,
@@ -32,13 +33,48 @@ public:
     };
     // Its pipelines are made at once, so that no frame has to wait for them. `over_time`: see make_scene_pipeline().
     static Programs programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time);
-    Shapes(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), programs_(programs(device, samples, false)), textures_(device), old_(device), skins_(device) {}
+    Shapes(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), programs_(programs(device, samples, false)), textures_(device), skin_program_(device) {}
     void change(Programs& programs) { std::swap(programs_, programs); }
 
     ShapeHandle keep(const Shape& shape);
     void forget(ShapeHandle shape);
     void change(ShapeHandle shape, std::span<const ShapeCorner> corners);  // see Painter::change_shape()
     Textures& textures() { return textures_; }
+    const Textures& textures() const { return textures_; }
+
+    using Corners = std::shared_ptr<const CardBuffer>;
+    struct Kept {
+        Corners corners;     // as they lie now
+        CardBuffer indices;
+        Skins::Kept skin;  // only of a shape that bends with bones
+        std::uint32_t count = 0;  // of indices
+        Caster around{};
+        // Only of a shape that changes:
+        std::vector<Corners> older;  // where its corners lay. A view holds those of its last picture; the others are free for the next change
+        CardTransfer way;
+        std::vector<ShapeCorner> next;  // that the card does not have yet
+        std::size_t many = 0;           // corners
+        std::uint64_t changes = 0;
+    };
+    const Kept* find(ShapeHandle shape) const { return kept_.find(shape); }
+    void send_changes(SDL_GPUCommandBuffer* buffer, ShapeHandle shape);  // the corners from change(), if the card does not have them yet
+    const Programs& programs() const { return programs_; }
+    const SkinProgram& skin_program() const { return skin_program_; }
+    bool tell_once() { return !std::exchange(told_, true); }  // of a shape without a skin
+
+private:
+    SDL_GPUDevice* device_;
+    Programs programs_;
+    Textures textures_;
+    SkinProgram skin_program_;
+    Handles<ShapeHandle, Kept> kept_;
+    bool told_ = false;
+};
+
+class ShapesInView {  // those that are placed in one view
+public:
+    ShapesInView(SDL_GPUDevice* device, Shapes& all) : device_(device), all_(all), old_(device), skins_(device) {}
+
     void place(std::span<const ShapeGroup> groups);  // the spans in them must stay until send()
 
     // For each picture, in this order. The world's FrameUniform is the first uniform of both stages, and what light.glsl reads is bound.
@@ -65,7 +101,7 @@ public:
     std::span<const Caster> casters() const { return casters_; }  // of this picture
     std::uint64_t content() const;                                // one number for all that was placed
 
-    void handed_in() { old_.handed_in(), skins_.handed_in(); }
+    void handed_in();
     const OldPlaces& old() const { return old_; }
 
     std::size_t triangles() const { return triangles_; }  // of the last picture
@@ -74,19 +110,7 @@ public:
     std::size_t ahead() const { return ahead_; }  // triangles that draw_ahead() drew
 
 private:
-    struct Kept {
-        CardBuffer corners, indices;
-        Skins::Kept skin;  // only of a shape that bends with bones
-        std::uint32_t count = 0;  // of indices
-        Caster around{};
-        // Only of a shape that changes:
-        CardBuffer corners_before;  // as they lay in the picture before
-        CardTransfer way;
-        std::vector<ShapeCorner> next;  // that the card does not have yet
-        std::size_t many = 0;           // corners
-        std::uint64_t changes = 0;
-        bool changed = false;  // since the picture before: only then those from before count
-    };
+    using Kept = Shapes::Kept;
     struct Shown {  // a group of this picture; or one thing alone, if it bends
         const Kept* shape;
         ShapeHandle handle;
@@ -101,8 +125,13 @@ private:
         std::uint32_t corners_at = 0;       // where they begin
         std::uint32_t corners_were_at = 0;  // and where in the picture before
         bool corners_were = false;          // if they were there
+        SDL_GPUBuffer* then = nullptr;      // of one that does not bend: its corners in the picture before
     };
-    void send_changes(SDL_GPUCommandBuffer* buffer);
+    struct Seen {
+        ShapeHandle shape;
+        Shapes::Corners corners;
+    };
+    SDL_GPUBuffer* corners_then(const Kept& shape, ShapeHandle handle);  // and remembers those of now for the next picture
     void list();  // what is shown, from groups_
     bool bends(const Kept& shape, const ShapeGroup& group);
     bool list_bending(const Kept& shape, const ShapeGroup& group, Shown shown);
@@ -117,9 +146,7 @@ private:
     std::size_t draw_with(const CardPipeline& pipeline, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::optional<bool> moving, bool holed, std::size_t& calls) const;  // how many triangles. `moving`: only those, or only the others, or all
     bool any(std::optional<bool> moving, bool holed) const;
 
-    Programs programs_;
-    Textures textures_;
-    Handles<ShapeHandle, Kept> kept_;
+    Shapes& all_;
     std::vector<ShapeGroup> groups_;
     std::vector<Shown> shown_;
     std::vector<Caster> casters_;
@@ -134,9 +161,9 @@ private:
     CardTransfer way_;
     OldPlaces old_;
     Skins skins_;
+    std::vector<Seen> seen_, seen_before_;  // shapes that say who they are and do not bend; the second by shape
     std::size_t room_ = 0;  // things
     std::size_t triangles_ = 0, calls_ = 0, ahead_ = 0, stiff_ = 0;
-    bool told_ = false;  // of a shape without a skin
 };
 
 }  // namespace engine

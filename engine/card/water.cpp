@@ -8,9 +8,7 @@
 #include <tuple>
 #include <utility>
 
-#include "engine/card/models.hpp"
-#include "engine/card/shadows.hpp"
-#include "engine/card/shapes.hpp"
+#include "engine/card/view_state.hpp"
 
 namespace engine {
 
@@ -125,15 +123,11 @@ CardTexture send_waves(SDL_GPUDevice* device) {
     return map;
 }
 
-CardTexture bed_picture(SDL_GPUDevice* device, PictureSize scene) {
-    return make_texture(device, "beds of the waters", kDepthFormat, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, scene.width, scene.height);
-}
-
 double gap(double low, double high) { return std::max({low, -high, 0.0}); }  // from 0 to the nearest point between the two
 
 }  // namespace
 
-Waters::Programs Waters::programs(SDL_GPUSampleCount samples, bool over_time) const {
+WaterPrograms Waters::programs(SDL_GPUSampleCount samples, bool over_time) const {
     if (!any()) {
         return {};
     }
@@ -142,7 +136,7 @@ Waters::Programs Waters::programs(SDL_GPUSampleCount samples, bool over_time) co
             water_pipeline(device_, "water surface", make_shader(device_, "water surface", kSurfaceVert, SDL_GPU_SHADERSTAGE_VERTEX, {.uniforms = 2}), fragment, samples, over_time)};
 }
 
-std::uint64_t Waters::content() const {
+std::uint64_t WatersInView::content() const {
     if (water_runs_.empty() && seen_.empty()) {
         return 0;
     }
@@ -160,62 +154,42 @@ std::uint64_t Waters::content() const {
     return sum;
 }
 
-void Waters::use(std::span<const Water> waters, SDL_GPUSampleCount samples, bool over_time, PictureSize scene) {
-    if (waters.size() > kMostWaters) {
-        throw std::invalid_argument("a painter can keep eight sorts of water");
-    }
-    if (waters.empty()) {
-        *this = Waters(device_);
-        return;
-    }
-    if (waters_.empty()) {
-        Waters made(device_);
-        made.waters_.assign(waters.begin(), waters.end());
-        made.programs_ = made.programs(samples, over_time);
-        const CardShader only_depths = make_shader(device_, "only depths", kNothingFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {});
-        const auto bed = [&](const char* name, std::span<const std::uint32_t> vertex, const ShaderReads& reads) { return make_pipeline(device_, name, as_the_land(make_shader(device_, name, vertex, SDL_GPU_SHADERSTAGE_VERTEX, reads), only_depths)); };
-        made.bed_ = bed("beds of the waters", kWorldVert, {.buffers = 3, .uniforms = 1});
-        made.bed_of_shapes_ = bed("shapes in the waters", kShapeVert, {.buffers = 2, .uniforms = 2});
-        made.bed_of_models_ = bed("models in the waters", kModelVert, {.buffers = 3, .uniforms = 2});
-        SDL_GPUSamplerCreateInfo info{};
-        info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-        made.nearest_ = make_sampler(device_, "beds of the waters", info);
-        info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
-        info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
-        info.max_lod = 16;
-        info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
-        info.enable_anisotropy = true;  // water is mostly seen from the side, where a pixel covers a long strip of it
-        info.max_anisotropy = 4;
-        made.repeating_ = make_sampler(device_, "waves", info);
-        made.wave_map_ = send_waves(device_);
-        made.beds_ = bed_picture(device_, scene);
-        made.laid_ = std::move(laid_);
-        made.seconds_ = seconds_;
-        *this = std::move(made);
-    }
-    waters_.assign(waters.begin(), waters.end());
+Waters::Waters(SDL_GPUDevice* device, std::span<const Water> waters, SDL_GPUSampleCount samples, bool over_time) : device_(device), waters_(waters.begin(), waters.end()), programs_(programs(samples, over_time)) {
+    const CardShader only_depths = make_shader(device_, "only depths", kNothingFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {});
+    const auto bed = [&](const char* name, std::span<const std::uint32_t> vertex, const ShaderReads& reads) { return make_pipeline(device_, name, as_the_land(make_shader(device_, name, vertex, SDL_GPU_SHADERSTAGE_VERTEX, reads), only_depths)); };
+    bed_ = bed("beds of the waters", kWorldVert, {.buffers = 3, .uniforms = 1});
+    bed_of_shapes_ = bed("shapes in the waters", kShapeVert, {.buffers = 2, .uniforms = 2});
+    bed_of_models_ = bed("models in the waters", kModelVert, {.buffers = 3, .uniforms = 2});
+    SDL_GPUSamplerCreateInfo info{};
+    info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    nearest_ = make_sampler(device_, "beds of the waters", info);
+    info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
+    info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+    info.max_lod = 16;
+    info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+    info.enable_anisotropy = true;  // water is mostly seen from the side, where a pixel covers a long strip of it
+    info.max_anisotropy = 4;
+    repeating_ = make_sampler(device_, "waves", info);
+    wave_map_ = send_waves(device_);
 }
 
-void Waters::resize(PictureSize scene) {
-    if (any()) {
-        beds_.reset();  // first, as all pictures of the old size
-        beds_ = bed_picture(device_, scene);
-    }
+CardTexture Waters::bed_picture(PictureSize scene) const {
+    return make_texture(device_, "beds of the waters", kDepthFormat, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, scene.width, scene.height);
 }
 
-void Waters::lay(std::span<const WaterSurface> surfaces, double seconds) {
+void WatersInView::lay(std::span<const WaterSurface> surfaces, double seconds) {
     laid_.assign(surfaces.begin(), surfaces.end());
     seconds_ = seconds;
 }
 
-void Waters::list(const CardPainter::Parts& parts, const Camera& camera, std::span<const DrawItem> items) {
+void WatersInView::list(const CardPainter::Parts& parts, const Camera& camera, std::span<const DrawItem> items) {
     commands_.clear();
     water_runs_.clear();
     bed_runs_.clear();
     with_bed_.clear();
     seen_.clear();
     beds_end_ = kNever;
-    if (!any()) {
+    if (!parts.waters->any()) {
         return;
     }
     std::ranges::copy_if(laid_, std::back_inserter(seen_), [&](const WaterSurface& one) {
@@ -273,7 +247,7 @@ void Waters::list(const CardPainter::Parts& parts, const Camera& camera, std::sp
 }
 
 // What may lie behind the water, as far as one can see into it. `whole`: metres along a section of the finest water.
-void Waters::find_beds(const CardPainter::Parts& parts, std::span<const DrawItem> items, double whole) {
+void WatersInView::find_beds(const CardPainter::Parts& parts, std::span<const DrawItem> items, double whole) {
     if (with_bed_.empty() && seen_.empty()) {
         return;
     }
@@ -315,17 +289,17 @@ void Waters::find_beds(const CardPainter::Parts& parts, std::span<const DrawItem
     }
 }
 
-void Waters::run(SDL_GPURenderPass* pass, const CardPainter::Parts& parts, std::span<const Run> runs) const {
+void WatersInView::run(SDL_GPURenderPass* pass, const CardPainter::Parts& parts, const CardPainter::ViewState& view, std::span<const Run> runs) const {
     for (const Run& one : runs) {
-        const std::array<SDL_GPUBuffer*, 3> read{parts.blocks[one.block].buffer.get(), parts.places.get(), parts.materials.get()};
+        const std::array<SDL_GPUBuffer*, 3> read{parts.blocks[one.block].buffer.get(), view.places.get(), parts.materials.get()};
         SDL_BindGPUVertexStorageBuffers(pass, 0, read.data(), 3);
-        SDL_DrawGPUIndexedPrimitivesIndirect(pass, parts.commands.get(), (first_command_ + one.first) * static_cast<std::uint32_t>(sizeof(Command)), one.count);
+        SDL_DrawGPUIndexedPrimitivesIndirect(pass, view.commands.get(), (first_command_ + one.first) * static_cast<std::uint32_t>(sizeof(Command)), one.count);
     }
 }
 
-void Waters::draw_beds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, std::uint32_t first_command) {
+void WatersInView::draw_beds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const CardPainter::ViewState& view, std::uint32_t first_command) {
     first_command_ = first_command;
-    const bool shapes = parts.shapes->any_in_view(), models = parts.models->any_in_view(), water = !water_runs_.empty() || !seen_.empty();
+    const bool shapes = view.shapes.any_in_view(), models = view.models.any_in_view(), water = !water_runs_.empty() || !seen_.empty();
     bed_seen_ = water && (!bed_runs_.empty() || shapes || models);
     if (!bed_seen_) {
         return;
@@ -341,22 +315,22 @@ void Waters::draw_beds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& p
     const RenderPass pass(buffer, "beds of the waters", target);
     const SDL_GPUBufferBinding corners{parts.indices.get(), 0};
     SDL_BindGPUIndexBuffer(pass.get(), &corners, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-    SDL_BindGPUGraphicsPipeline(pass.get(), bed_.get());
-    run(pass.get(), parts, bed_runs_);
+    SDL_BindGPUGraphicsPipeline(pass.get(), parts.waters->bed_.get());
+    run(pass.get(), parts, view, bed_runs_);
     if (shapes) {
-        SDL_BindGPUGraphicsPipeline(pass.get(), bed_of_shapes_.get());
-        parts.shapes->draw_depths(buffer, pass.get());
+        SDL_BindGPUGraphicsPipeline(pass.get(), parts.waters->bed_of_shapes_.get());
+        view.shapes.draw_depths(buffer, pass.get());
     }
     if (models) {
-        SDL_BindGPUGraphicsPipeline(pass.get(), bed_of_models_.get());
-        parts.models->draw_depths(buffer, pass.get());
+        SDL_BindGPUGraphicsPipeline(pass.get(), parts.waters->bed_of_models_.get());
+        view.models.draw_depths(buffer, pass.get());
     }
 }
 
-void Waters::tell(SDL_GPUCommandBuffer* buffer, Place eye, float ends_at) const {
+void WatersInView::tell(SDL_GPUCommandBuffer* buffer, const Waters& all, Place eye, float ends_at) const {
     WaterFrame frame{};
     for (std::size_t i = 0; i < frame.waters.size(); ++i) {
-        const Water& water = waters_[std::min(i, waters_.size() - 1)];
+        const Water& water = all.waters_[std::min(i, all.waters_.size() - 1)];
         WaterNumbers& to = frame.waters[i];
         to.colour = {water.red, water.green, water.blue, std::log(10.0F) / std::max(water.sees, 0.01F)};
         to.rough = {water.rough, 0, 0, 0};
@@ -366,28 +340,28 @@ void Waters::tell(SDL_GPUCommandBuffer* buffer, Place eye, float ends_at) const 
     SDL_PushGPUFragmentUniformData(buffer, 2, &frame, sizeof(frame));
 }
 
-std::size_t Waters::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, Place eye) {
+std::size_t WatersInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye) {
     if (water_runs_.empty() && seen_.empty()) {
         return 0;
     }
     const NamedWork work(buffer, "water");
     const SDL_GPUTextureSamplerBinding of_sky{parts.sky_table.get(), parts.mixing.get()};
-    const std::array<SDL_GPUTextureSamplerBinding, 2> pictures{{{wave_map_.get(), repeating_.get()}, {beds_.get(), nearest_.get()}}};
+    const std::array<SDL_GPUTextureSamplerBinding, 2> pictures{{{parts.waters->wave_map_.get(), parts.waters->repeating_.get()}, {beds_.get(), parts.waters->nearest_.get()}}};
     const auto begin = [&](const CardPipeline& pipeline, float ends_at) {
         SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
         SDL_BindGPUFragmentSamplers(pass, 0, &of_sky, 1);
-        parts.shadows->bind(pass);
+        view.shadows.bind(pass);
         parts.bind_mirrored_clouds(pass, 3);
         SDL_BindGPUFragmentSamplers(pass, 4, pictures.data(), pictures.size());
-        parts.bind_mirror(pass, 6);
-        tell(buffer, eye, ends_at);
+        parts.bind_mirror(view, pass, 6);
+        tell(buffer, *parts.waters, eye, ends_at);
     };
     if (!water_runs_.empty()) {
-        begin(programs_.cells, beds_end_);
-        run(pass, parts, water_runs_);
+        begin(parts.waters->programs_.cells, beds_end_);
+        run(pass, parts, view, water_runs_);
     }
     if (!seen_.empty()) {
-        begin(programs_.surfaces, kNever);
+        begin(parts.waters->programs_.surfaces, kNever);
         for (const WaterSurface& one : seen_) {
             const SurfacePlace place{four(one.corner - eye, static_cast<float>(std::clamp<int>(one.water, 1, kMostWaters) - 1)), four(one.along, 0), four(one.across, 0)};
             SDL_PushGPUVertexUniformData(buffer, 1, &place, sizeof(place));

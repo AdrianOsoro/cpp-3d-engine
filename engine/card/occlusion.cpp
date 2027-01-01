@@ -25,11 +25,11 @@ constexpr std::size_t kTurns = 64;  // pictures until the same lines come again
 
 }  // namespace
 
-Occlusion::Occlusion(SDL_GPUDevice* device) : device_(device) {
+OcclusionPrograms::OcclusionPrograms(SDL_GPUDevice* device) {
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
-    shrinks_ = make_picture_pipeline(device, "depths, smaller", whole, make_shader(device, "depths, smaller", kDownFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), kSmallerFormat);
-    looks_ = make_picture_pipeline(device, "occlusion", whole, make_shader(device, "occlusion", kOcclusionFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 4, .uniforms = 1}), kOpenFormat);
-    darkens_ = make_picture_pipeline(device, "occlusion, applied", whole, make_shader(device, "occlusion, applied", kDarkenFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 4}), kLightFormat);
+    shrinks = make_picture_pipeline(device, "depths, smaller", whole, make_shader(device, "depths, smaller", kDownFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), kSmallerFormat);
+    looks = make_picture_pipeline(device, "occlusion", whole, make_shader(device, "occlusion", kOcclusionFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 4, .uniforms = 1}), kOpenFormat);
+    darkens = make_picture_pipeline(device, "occlusion, applied", whole, make_shader(device, "occlusion, applied", kDarkenFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 4}), kLightFormat);
 }
 
 void Occlusion::resize(PictureSize scene) {
@@ -50,7 +50,7 @@ void Occlusion::resize(PictureSize scene) {
     light_ = make_texture(device_, "light with occlusion", kLightFormat, kDrawnAndRead, scene.width, scene.height);
 }
 
-SDL_GPUTexture* Occlusion::run(SDL_GPUCommandBuffer* buffer, const Camera& camera, std::array<float, 2> shift, SDL_GPUTexture* light, SDL_GPUTexture* depth, const CardSampler& nearest) {
+SDL_GPUTexture* Occlusion::run(SDL_GPUCommandBuffer* buffer, const OcclusionPrograms& programs, const Camera& camera, std::array<float, 2> shift, SDL_GPUTexture* light, SDL_GPUTexture* depth, const CardSampler& nearest) {
     pictures_ = (pictures_ + 1) % kTurns;
     ran_ = true;
     const float turn = static_cast<float>(pictures_) * 0.61803399F;  // the golden part: however many follow each other, they lie evenly
@@ -60,7 +60,7 @@ SDL_GPUTexture* Occlusion::run(SDL_GPUCommandBuffer* buffer, const Camera& camer
     std::array<SDL_GPUTextureSamplerBinding, 5> depths{{{depth, nearest.get()}}};
     const Smaller& smaller = smaller_[at_];
     for (std::size_t i = 0; i < smaller.size(); ++i) {
-        draw_picture(buffer, "depths, smaller", shrinks_, depths[i].texture, nearest, smaller[i].get());
+        draw_picture(buffer, "depths, smaller", programs.shrinks, depths[i].texture, nearest, smaller[i].get());
         depths[i + 1] = {smaller[i].get(), nearest.get()};
     }
     SDL_GPUColorTargetInfo target{};
@@ -70,24 +70,24 @@ SDL_GPUTexture* Occlusion::run(SDL_GPUCommandBuffer* buffer, const Camera& camer
     {
         target.texture = open_.get();
         const RenderPass pass(buffer, "occlusion", target);
-        SDL_BindGPUGraphicsPipeline(pass.get(), looks_.get());
+        SDL_BindGPUGraphicsPipeline(pass.get(), programs.looks.get());
         SDL_PushGPUFragmentUniformData(buffer, 0, looks.data(), sizeof(looks));
         SDL_BindGPUFragmentSamplers(pass.get(), 0, depths.data() + 1, depths.size() - 1);
         SDL_DrawGPUPrimitives(pass.get(), 3, 1, 0, 0);
     }
     target.texture = light_.get();
     const RenderPass pass(buffer, "occlusion, applied", target);
-    SDL_BindGPUGraphicsPipeline(pass.get(), darkens_.get());
+    SDL_BindGPUGraphicsPipeline(pass.get(), programs.darkens.get());
     const std::array<SDL_GPUTextureSamplerBinding, 4> read{{{light, nearest.get()}, {depth, nearest.get()}, {open_.get(), nearest.get()}, {smaller[0].get(), nearest.get()}}};
     SDL_BindGPUFragmentSamplers(pass.get(), 0, read.data(), read.size());
     SDL_DrawGPUPrimitives(pass.get(), 3, 1, 0, 0);
     return light_.get();
 }
 
-void Occlusion::look_again(SDL_GPUCommandBuffer* buffer, SDL_GPUTexture* depth, const CardSampler& nearest) {
+void Occlusion::look_again(SDL_GPUCommandBuffer* buffer, const OcclusionPrograms& programs, SDL_GPUTexture* depth, const CardSampler& nearest) {
     constexpr std::size_t kMirrored = 3;  // mirrors read the first and the third
     for (std::size_t i = 0; i < kMirrored; ++i) {
-        draw_picture(buffer, "depths, smaller, with water", shrinks_, i == 0 ? depth : smaller_[at_][i - 1].get(), nearest, smaller_[at_][i].get());
+        draw_picture(buffer, "depths, smaller, with water", programs.shrinks, i == 0 ? depth : smaller_[at_][i - 1].get(), nearest, smaller_[at_][i].get());
     }
 }
 

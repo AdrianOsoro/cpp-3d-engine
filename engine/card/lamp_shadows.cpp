@@ -6,9 +6,7 @@
 #include <cmath>
 #include <tuple>
 
-#include "engine/card/models.hpp"
-#include "engine/card/shadows.hpp"
-#include "engine/card/shapes.hpp"
+#include "engine/card/view_state.hpp"
 
 namespace engine {
 
@@ -124,8 +122,8 @@ std::span<const float> Shadows::light_lamps(std::span<const Lamp> lamps, Place e
     return marks_;
 }
 
-void Shadows::list_lamps(const CardPainter::Parts& parts, Place eye) {
-    const std::array<std::span<const Caster>, 2> models{parts.models->casters(), parts.shapes->casters()};
+void Shadows::list_lamps(const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye) {
+    const std::array<std::span<const Caster>, 2> models{view.models.casters(), view.shapes.casters()};
     const float field = std::floor(static_cast<float>(moving_rules_.texels) / 3), wide = field / (field - 2 * kFieldRim);
     for (LampSheet& sheet : lamp_sheets_) {
         sheet.draws = false;
@@ -175,7 +173,7 @@ void Shadows::list_lamps(const CardPainter::Parts& parts, Place eye) {
     }
 }
 
-std::size_t Shadows::draw_lamp(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, std::size_t number, Place eye) const {
+std::size_t Shadows::draw_lamp(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const CardPainter::ViewState& view, std::size_t number, Place eye) const {
     const LampSheet& sheet = lamp_sheets_[number];
     SDL_GPUDepthStencilTargetInfo target{};
     target.texture = moving_maps_.get();
@@ -195,9 +193,9 @@ std::size_t Shadows::draw_lamp(SDL_GPUCommandBuffer* buffer, const CardPainter::
     for (std::size_t i = 0; i < sheet.fields.size(); ++i) {
         const Field& one = sheet.fields[i];
         const int left = static_cast<int>(i % 3) * field, top = static_cast<int>(i / 3) * field;
-        const SDL_GPUViewport view{static_cast<float>(left), static_cast<float>(top), static_cast<float>(field), static_cast<float>(field), 0, 1};
+        const SDL_GPUViewport sixth{static_cast<float>(left), static_cast<float>(top), static_cast<float>(field), static_cast<float>(field), 0, 1};
         const SDL_Rect only{left, top, field, field};
-        SDL_SetGPUViewport(pass, &view);
+        SDL_SetGPUViewport(pass, &sixth);
         SDL_SetGPUScissor(pass, &only);
         const FieldAxes axes = axes_of_field(i);
         const FrameUniform frame{four(axes.right, wide),
@@ -210,9 +208,9 @@ std::size_t Shadows::draw_lamp(SDL_GPUCommandBuffer* buffer, const CardPainter::
         SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
         draw_runs(pass, parts, one.runs_from, one.runs_to, true);
         if (one.models) {
-            SDL_BindGPUGraphicsPipeline(pass, of_lamps_.models.get());
-            triangles += parts.models->draw_shadows(buffer, pass, eye - sheet.at);
-            triangles += parts.shapes->draw_shadows(buffer, pass, of_lamps_, eye - sheet.at, Shapes::Which::all, [&](const Caster& ball) {
+            SDL_BindGPUGraphicsPipeline(pass, parts.shadow_programs->of_lamps.models.get());
+            triangles += view.models.draw_shadows(buffer, pass, eye - sheet.at);
+            triangles += view.shapes.draw_shadows(buffer, pass, parts.shadow_programs->of_lamps, eye - sheet.at, ShapesInView::Which::all, [&](const Caster& ball) {
                 const Vec3 middle = eye - sheet.at + ball.middle, edge{ball.radius, ball.radius, ball.radius};
                 const Around box{middle - edge, middle + edge};
                 return reaches(box, sheet.reach) && on_field(box, axes, wide);

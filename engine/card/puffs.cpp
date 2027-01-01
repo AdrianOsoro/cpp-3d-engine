@@ -6,7 +6,7 @@
 #include <functional>
 
 #include "engine/base/profiler.hpp"
-#include "engine/card/shadows.hpp"
+#include "engine/card/view_state.hpp"
 
 namespace engine {
 
@@ -46,12 +46,19 @@ CardTexture send_noise(SDL_GPUDevice* device) {
 
 }  // namespace
 
-void Puffs::make_pipeline_for(SDL_GPUSampleCount samples, bool over_time) {
-    if (pipeline_ && samples == made_for_ && over_time == made_over_time_) {
+void PuffPrograms::make_ready(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time) {
+    if (!noise) {
+        SDL_GPUSamplerCreateInfo info{};
+        info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
+        info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+        repeating = make_sampler(device, "shape of smoke", info);
+        noise = send_noise(device);
+    }
+    if (pipeline && samples == made_for && over_time == made_over_time) {
         return;
     }
-    const CardShader vertex = make_shader(device_, "smoke", kPuffVert, SDL_GPU_SHADERSTAGE_VERTEX, {.samplers = 2, .buffers = 1, .uniforms = 3});
-    const CardShader fragment = make_shader(device_, "smoke", kPuffFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .buffers = 1, .uniforms = 2});
+    const CardShader vertex = make_shader(device, "smoke", kPuffVert, SDL_GPU_SHADERSTAGE_VERTEX, {.samplers = 2, .buffers = 1, .uniforms = 3});
+    const CardShader fragment = make_shader(device, "smoke", kPuffFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .buffers = 1, .uniforms = 2});
     SDL_GPUGraphicsPipelineCreateInfo info{};
     info.vertex_shader = vertex.get();
     info.fragment_shader = fragment.get();
@@ -75,12 +82,12 @@ void Puffs::make_pipeline_for(SDL_GPUSampleCount samples, bool over_time) {
         info.depth_stencil_state.enable_depth_test = true;
         info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER;
     }
-    pipeline_ = make_pipeline(device_, "smoke", info);
-    made_for_ = samples;
-    made_over_time_ = over_time;
+    pipeline = make_pipeline(device, "smoke", info);
+    made_for = samples;
+    made_over_time = over_time;
 }
 
-void Puffs::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, SDL_GPUSampleCount samples, bool over_time) {
+void Puffs::send(SDL_GPUCommandBuffer* buffer, PuffPrograms& programs, const Camera& camera, SDL_GPUSampleCount samples, bool over_time) {
     seen_.clear();
     order_.clear();
     for (std::uint32_t i = 0; i < given_.size(); ++i) {
@@ -96,14 +103,7 @@ void Puffs::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, SDL_GPUSamp
         return;
     }
     const Timed timed("smoke");
-    make_pipeline_for(samples, over_time);
-    if (!noise_) {
-        SDL_GPUSamplerCreateInfo info{};
-        info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
-        info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
-        repeating_ = make_sampler(device_, "shape of smoke", info);
-        noise_ = send_noise(device_);
-    }
+    programs.make_ready(device_, samples, over_time);
     std::ranges::sort(order_, std::greater{});
     for (const auto& [far, i] : order_) {
         const Puff& puff = given_[i];
@@ -127,16 +127,16 @@ void Puffs::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, SDL_GPUSamp
 
 std::uint64_t Puffs::content() const { return seen_.empty() ? 0 : mixed_bytes(seen_.size(), std::as_bytes(std::span(seen_))); }
 
-void Puffs::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, Place eye, SDL_GPUTexture* depths) const {
-    const std::array<float, 4> how{depths != nullptr ? 1.0F : 0.0F, 1.2F * straight_.right[3] / static_cast<float>(parts.scene.width), 0, 0};  // y: a little more than half a pixel, one metre away
+void Puffs::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye, SDL_GPUTexture* depths) const {
+    const std::array<float, 4> how{depths != nullptr ? 1.0F : 0.0F, 1.2F * straight_.right[3] / static_cast<float>(view.scene.width), 0, 0};  // y: a little more than half a pixel, one metre away
     SDL_PushGPUVertexUniformData(buffer, 0, &leaning_, sizeof(leaning_));
     SDL_PushGPUVertexUniformData(buffer, 2, how.data(), sizeof(how));
     SDL_PushGPUFragmentUniformData(buffer, 0, &straight_, sizeof(straight_));
     SDL_PushGPUFragmentUniformData(buffer, 1, how.data(), sizeof(how));
-    SDL_BindGPUGraphicsPipeline(pass, pipeline_.get());
-    parts.shadows->tell_corners_where(buffer, eye);
-    parts.shadows->bind_for_corners(pass);
-    const std::array<SDL_GPUTextureSamplerBinding, 3> read_by_pixels{{{parts.sky_table.get(), parts.mixing.get()}, {depths != nullptr ? depths : parts.sky_table.get(), parts.nearest.get()}, {noise_.get(), repeating_.get()}}};
+    SDL_BindGPUGraphicsPipeline(pass, parts.puff_programs->pipeline.get());
+    view.shadows.tell_corners_where(buffer, eye);
+    view.shadows.bind_for_corners(pass);
+    const std::array<SDL_GPUTextureSamplerBinding, 3> read_by_pixels{{{parts.sky_table.get(), parts.mixing.get()}, {depths != nullptr ? depths : parts.sky_table.get(), parts.nearest.get()}, {parts.puff_programs->noise.get(), parts.puff_programs->repeating.get()}}};
     SDL_BindGPUFragmentSamplers(pass, 0, read_by_pixels.data(), read_by_pixels.size());
     SDL_GPUBuffer* const read = buffer_.get();
     SDL_BindGPUVertexStorageBuffers(pass, 0, &read, 1);
@@ -144,14 +144,14 @@ void Puffs::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Ca
     SDL_DrawGPUPrimitives(pass, 6, static_cast<Uint32>(seen_.size()), 0, 0);
 }
 
-void Puffs::draw_in_scene(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, Place eye) const {
+void Puffs::draw_in_scene(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye) const {
     if (!seen_.empty()) {
         const NamedWork work(buffer, "smoke");
-        draw(buffer, pass, parts, eye, nullptr);
+        draw(buffer, pass, parts, view, eye, nullptr);
     }
 }
 
-void Puffs::draw_after(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, Place eye, SDL_GPUTexture* light) const {
+void Puffs::draw_after(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye, SDL_GPUTexture* light) const {
     if (seen_.empty()) {
         return;
     }
@@ -160,7 +160,7 @@ void Puffs::draw_after(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& p
     target.load_op = SDL_GPU_LOADOP_LOAD;
     target.store_op = SDL_GPU_STOREOP_STORE;
     const RenderPass pass(buffer, "smoke", target);
-    draw(buffer, pass.get(), parts, eye, parts.depth.get());
+    draw(buffer, pass.get(), parts, view, eye, view.depth.get());
 }
 
 }  // namespace engine

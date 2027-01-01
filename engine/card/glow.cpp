@@ -21,10 +21,10 @@ constexpr auto kGlowFormat = SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT;  // half as
 
 }  // namespace
 
-Glow::Glow(SDL_GPUDevice* device) : device_(device) {
+GlowPrograms::GlowPrograms(SDL_GPUDevice* device) {
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
-    down_ = make_picture_pipeline(device, "glow, smaller", whole, make_shader(device, "glow, smaller", kDownFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), kGlowFormat);
-    up_ = make_picture_pipeline(device, "glow, larger", whole, make_shader(device, "glow, larger", kUpFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), kGlowFormat, true);
+    down = make_picture_pipeline(device, "glow, smaller", whole, make_shader(device, "glow, smaller", kDownFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), kGlowFormat);
+    up = make_picture_pipeline(device, "glow, larger", whole, make_shader(device, "glow, larger", kUpFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), kGlowFormat, true);
 }
 
 void Glow::use(bool wanted, bool measured, PictureSize scene) {
@@ -41,21 +41,21 @@ void Glow::use(bool wanted, bool measured, PictureSize scene) {
     steps_ = std::move(made);
 }
 
-void Glow::shrink(SDL_GPUCommandBuffer* buffer, SDL_GPUTexture* light, const CardSampler& mixing) {
+void Glow::shrink(SDL_GPUCommandBuffer* buffer, const GlowPrograms& programs, SDL_GPUTexture* light, const CardSampler& mixing) {
     if (!steps_[0]) {
         return;
     }
     for (std::size_t i = 0; i < kSteps; ++i) {
-        draw_picture(buffer, "glow, smaller", down_, i == 0 ? light : steps_[i - 1].get(), mixing, steps_[i].get());
+        draw_picture(buffer, "glow, smaller", programs.down, i == 0 ? light : steps_[i - 1].get(), mixing, steps_[i].get());
     }
 }
 
-void Glow::spread(SDL_GPUCommandBuffer* buffer, const CardSampler& mixing) {
+void Glow::spread(SDL_GPUCommandBuffer* buffer, const GlowPrograms& programs, const CardSampler& mixing) {
     if (picture() == nullptr) {
         return;
     }
     for (std::size_t i = kSteps - 1; i > 0; --i) {
-        draw_picture(buffer, "glow, larger", up_, steps_[i].get(), mixing, steps_[i - 1].get(), true);
+        draw_picture(buffer, "glow, larger", programs.up, steps_[i].get(), mixing, steps_[i - 1].get(), true);
     }
 }
 

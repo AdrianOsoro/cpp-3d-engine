@@ -140,8 +140,9 @@ private:
     friend class SdlWindow;  // puts the picture on the screen
     friend class Puffs;
     friend class Shadows;
-    friend class Waters;
-    struct Parts;
+    friend class WatersInView;
+    struct Parts;      // painter_parts.hpp: what all views have in common
+    struct ViewState;  // view_state.hpp: what belongs to one of them
     std::unique_ptr<Parts> parts_;
 };
 

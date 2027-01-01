@@ -36,14 +36,14 @@ float evenly(std::size_t index, std::size_t base) {
 
 }  // namespace
 
-TimeSmoother::TimeSmoother(SDL_GPUDevice* device) : device_(device) {
+SmoothPrograms::SmoothPrograms(SDL_GPUDevice* device) {
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
-    pipeline_ = make_picture_pipeline(device, "smooth over time", whole, make_shader(device, "smooth over time", kSmoothFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 4, .uniforms = 1}), kLightFormat, false, 2);
+    pipeline = make_picture_pipeline(device, "smooth over time", whole, make_shader(device, "smooth over time", kSmoothFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 4, .uniforms = 1}), kLightFormat, false, 2);
     SDL_GPUSamplerCreateInfo info{};
     info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-    nearest_ = make_sampler(device, "single pixels", info);
+    nearest = make_sampler(device, "single pixels", info);
     info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
-    mixing_ = make_sampler(device, "mixing four", info);
+    mixing = make_sampler(device, "mixing four", info);
 }
 
 void TimeSmoother::resize(PictureSize scene) {
@@ -80,7 +80,7 @@ void TimeSmoother::begin(const Camera& camera, std::uint64_t content) {
 
 bool TimeSmoother::rests() const { return now_.unchanged > kReady; }
 
-SDL_GPUTexture* TimeSmoother::run(SDL_GPUCommandBuffer* buffer, SDL_GPUTexture* light, SDL_GPUTexture* depth, SDL_GPUTexture* moved) {
+SDL_GPUTexture* TimeSmoother::run(SDL_GPUCommandBuffer* buffer, const SmoothPrograms& programs, SDL_GPUTexture* light, SDL_GPUTexture* depth, SDL_GPUTexture* moved) {
     if (rests()) {
         return light_.get();
     }
@@ -103,8 +103,8 @@ SDL_GPUTexture* TimeSmoother::run(SDL_GPUCommandBuffer* buffer, SDL_GPUTexture* 
         one.store_op = SDL_GPU_STOREOP_STORE;
     }
     const RenderPass whole(buffer, "smooth over time", targets);
-    SDL_BindGPUGraphicsPipeline(whole.get(), pipeline_.get());
-    const std::array<SDL_GPUTextureSamplerBinding, 4> read{{{light, nearest_.get()}, {depth, nearest_.get()}, {kept_[newest_].get(), mixing_.get()}, {moved, nearest_.get()}}};
+    SDL_BindGPUGraphicsPipeline(whole.get(), programs.pipeline.get());
+    const std::array<SDL_GPUTextureSamplerBinding, 4> read{{{light, programs.nearest.get()}, {depth, programs.nearest.get()}, {kept_[newest_].get(), programs.mixing.get()}, {moved, programs.nearest.get()}}};
     SDL_BindGPUFragmentSamplers(whole.get(), 0, read.data(), 4);
     SDL_DrawGPUPrimitives(whole.get(), 3, 1, 0, 0);
     return light_.get();

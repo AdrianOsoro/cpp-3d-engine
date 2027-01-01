@@ -24,7 +24,7 @@ static_assert(kMostCorners * sizeof(ShapeCorner) <= 0xffffffffU && kMostBones * 
 
 }  // namespace
 
-Skins::Skins(SDL_GPUDevice* device) : device_(device) {
+SkinProgram::SkinProgram(SDL_GPUDevice* device) {
     SDL_GPUComputePipelineCreateInfo info{};
     info.code = reinterpret_cast<const Uint8*>(kSkinComp);
     info.code_size = sizeof(kSkinComp);
@@ -34,15 +34,15 @@ Skins::Skins(SDL_GPUDevice* device) : device_(device) {
     info.num_readwrite_storage_buffers = 1;
     info.num_uniform_buffers = 1;
     info.threadcount_x = kAtOnce, info.threadcount_y = info.threadcount_z = 1;
-    program_ = make_computer(device, "corners that follow bones", info);
+    bends = make_computer(device, "corners that follow bones", info);
 }
 
-Skins::Kept Skins::keep(const Shape& shape) const {
+Skins::Kept Skins::keep(SDL_GPUDevice* device, const Shape& shape) {
     if (shape.corners.size() > kMostGroups * kAtOnce) {
         throw std::invalid_argument("a shape that bends with bones has " + std::to_string(shape.corners.size()) + " corners, and the graphics card can move " + std::to_string(kMostGroups * kAtOnce));
     }
     Kept kept;
-    kept.corners = filled(device_, "skin of a shape", SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ, std::as_bytes(std::span(shape.skin)));
+    kept.corners = filled(device, "skin of a shape", SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ, std::as_bytes(std::span(shape.skin)));
     std::vector<std::pair<Vec3, Vec3>> boxes;
     const auto each = [&](auto what) {
         for (std::size_t i = 0; i < shape.skin.size(); ++i) {
@@ -112,7 +112,7 @@ std::optional<std::uint32_t> Skins::add(const Kept& kept, SDL_GPUBuffer* corners
     return to;
 }
 
-void Skins::send(SDL_GPUCommandBuffer* buffer) {
+void Skins::send(SDL_GPUCommandBuffer* buffer, const SkinProgram& program) {
     if (jobs_.empty()) {
         return;
     }
@@ -141,7 +141,7 @@ void Skins::send(SDL_GPUCommandBuffer* buffer) {
         SDL_UploadToGPUBuffer(pass.get(), &from, &to, true);
     }
     const ComputePass pass(buffer, "move corners with their bones", bent_[at_].get());
-    SDL_BindGPUComputePipeline(pass.get(), program_.get());
+    SDL_BindGPUComputePipeline(pass.get(), program.bends.get());
     for (const Job& job : jobs_) {
         const std::array<SDL_GPUBuffer*, 3> read{job.corners, job.skin, bones_there_.get()};
         SDL_BindGPUComputeStorageBuffers(pass.get(), 0, read.data(), static_cast<Uint32>(read.size()));
