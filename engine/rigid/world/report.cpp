@@ -30,7 +30,8 @@ std::string Report::text() const {
     std::string all;
     for (std::size_t i = 0; i < told_.size(); ++i) {
         if (const Told& t = told_[i]; t.all > 0) {
-            all += std::format("{}: {} times, {} in the last step, at most {:.4g} (body {}), together {:.4g}\n", kNames[i], t.all, t.last, t.most, t.body.slot, t.sum);
+            const std::string whose = t.body == BodyId{} ? "" : std::format(" (body {})", t.body.slot);
+            all += std::format("{}: {} times, {} in the last step, at most {:.4g}{}, together {:.4g}\n", kNames[i], t.all, t.last, t.most, whose, t.sum);
         }
     }
     return all;
@@ -51,7 +52,7 @@ void Report::tell(Limit limit, double value, BodyId body) {
 }
 
 LimitHit::LimitHit(Limit hit, const Report& all)
-    : std::runtime_error(std::format("the world is no longer exact: body {} {}, {:.4g}", all.of(hit).body.slot, name_of(hit), all.of(hit).most)), limit(hit), report(all) {}
+    : std::runtime_error(std::format("the world is no longer exact: {}{}, {:.4g}", all.of(hit).body == BodyId{} ? "" : std::format("body {} ", all.of(hit).body.slot), name_of(hit), all.of(hit).most)), limit(hit), report(all) {}
 
 void World::tell(Limit limit, double value, BodyId body) {
     if (!rules_.exact) {

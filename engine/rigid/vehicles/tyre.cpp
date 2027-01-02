@@ -48,7 +48,8 @@ Pull tyre_pull(const Tread& tread, float most, float rolls) {
         }
     }
     const Pull still = left(slack);
-    return {still.along / slack, still.across / slack, looks < kLooks ? 0 : std::abs(now) / slack};
+    const float wrong = !std::isfinite(still.along) || !std::isfinite(still.across) ? 1 : looks < kLooks ? 0 : std::abs(now) / slack;  // of numbers that are none all is wrong
+    return {still.along / slack, still.across / slack, wrong};
 }
 
 }  // namespace engine::rigid

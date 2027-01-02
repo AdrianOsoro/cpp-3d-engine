@@ -228,7 +228,9 @@ bool Breakable::holds(const World& world, Clump& clump) {
         clump.changed = clump.stress->left_over() > kLeft;
         clump.solved = clump.loads;
         if (clump.stress->left_over() > kGoodEnough) {
-            unsure_ = std::max(unsure_, clump.stress->left_over());
+            if (clump.stress->left_over() > unsure_) {
+                unsure_ = clump.stress->left_over(), unsure_of_ = clump.body;
+            }
             return true;
         }
         float worst = 0;
@@ -371,7 +373,7 @@ void Breakable::act(World& world) {
         fall_apart(world, static_cast<std::size_t>(found - clumps_.begin()));
     }
     if (unsure_ > 0) {
-        world.tell(Limit::breaking, static_cast<double>(unsure_), {});
+        world.tell(Limit::breaking, static_cast<double>(unsure_), unsure_of_);
     }
 }
 
