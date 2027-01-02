@@ -35,9 +35,9 @@ void Measured::note(const Frame& frame, const LoadState& state, const FrameParts
 
 void Measured::print(const PictureNumbers& drawn, const LoadState& state) {
     std::ranges::sort(frames);
-    std::println("{} frames of {} x {}, {:.2f} ms each, one in a hundred longer than {:.2f} ms, longest {:.2f} ms; {} triangles, {} commands in {} calls; {:.0f} MB on the card", frames.size(),
+    std::println("{} frames of {} x {}, {:.2f} ms each, one in a hundred longer than {:.2f} ms, longest {:.2f} ms; {} triangles, {} commands in {} calls; {:.0f} MB on the card for the meshes of the land, {:.0f} MB for shadow maps", frames.size(),
                  drawn.width, drawn.height, seconds * 1000 / static_cast<double>(frames.size()), frames[frames.size() * 99 / 100] * 1000, frames.back() * 1000, drawn.triangles,
-                 drawn.commands, drawn.calls, static_cast<double>(drawn.reserved_bytes) / 1e6);
+                 drawn.commands, drawn.calls, static_cast<double>(drawn.reserved_bytes) / 1e6, static_cast<double>(drawn.shadow_bytes) / 1e6);
     std::println("the card was done {:.2f} ms after the last picture was handed in", drawn.seconds_until_done * 1000);
     if (ENGINE_PROFILER != 0) {
         const double each = static_cast<double>(profiler::scopes() - scopes) / static_cast<double>(frames.size()), cost = profiler::seconds_of_a_scope();

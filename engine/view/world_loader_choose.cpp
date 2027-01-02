@@ -18,7 +18,15 @@ void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
     const Timed timed("choose what to draw");
     drawn_from_ = camera.eye;
     state_.gaps = state_.late = 0;
+    const float level = std::hypot(camera.forward.x, camera.forward.z);
+    looks_ = level > 0.01F ? Vec3{camera.forward.x / level, 0, camera.forward.z / level} : Vec3{};
     drawn_.clear();
+    if (!has_patterns_) {
+        items.clear();
+        skirts_.clear();
+        state_.gaps = 1;
+        return;
+    }
     each_root(camera.eye, rules_.view, [&](const Key& key) {
         if (ready(key)) {
             walk(key, camera);
@@ -26,8 +34,6 @@ void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
             state_.gaps += in_view(key, camera) ? 1 : 0;  // only a whole region: finer ones are looked at when all are ready
         }
     });
-    const float level = std::hypot(camera.forward.x, camera.forward.z);
-    looks_ = level > 0.01F ? Vec3{camera.forward.x / level, 0, camera.forward.z / level} : Vec3{};
     std::ranges::sort(drawn_);
     find_skirts();
     found_.clear();

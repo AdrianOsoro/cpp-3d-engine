@@ -226,7 +226,7 @@ void take_rim(const SectionBlock& block, std::vector<RimCell>& rim) {
         if (block[i] == nullptr || std::abs(step.x) + std::abs(step.y) + std::abs(step.z) < 2) {
             continue;
         }
-        const SectionReader reader(*block[i]);
+        CellsInOrder cells(*block[i]);
         const auto first = [](int way) { return way < 0 ? -1 : way > 0 ? kSectionEdge : 0; };
         const Int3 low{first(step.x), first(step.y), first(step.z)};
         const Int3 along{step.x == 0 ? 1 : 0, step.y == 0 ? 1 : 0, step.z == 0 ? 1 : 0};
@@ -234,7 +234,7 @@ void take_rim(const SectionBlock& block, std::vector<RimCell>& rim) {
         for (int n = 0; n < count; ++n) {
             const Int3 p = low + along * n;
             constexpr int kLast = kSectionEdge - 1;
-            rim.push_back({p, reader.at(cell_index(p.x & kLast, p.y & kLast, p.z & kLast))});
+            rim.push_back({p, cells.at(cell_index(p.x & kLast, p.y & kLast, p.z & kLast))});
         }
     }
 }
@@ -258,8 +258,7 @@ Mesh mesh_section(const LookTable& looks, const SectionBlock& block) {
     std::array<const Borders*, 6> beyond{};
     for (std::size_t side = 0; side < 6; ++side) {
         if (around[side] != nullptr) {
-            around[side]->unpack(cells);
-            borders[side] = Borders::of(*around[side], cells);
+            borders[side] = Borders::of_side(*around[side], opposite(static_cast<Side>(side)));
             beyond[side] = &borders[side];
         }
     }

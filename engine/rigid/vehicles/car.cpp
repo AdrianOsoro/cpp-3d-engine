@@ -196,6 +196,7 @@ void Car::drive(World& world, const Controls& controls, float seconds) {
     if (world.asleep(body_)) {
         const bool gone = std::ranges::any_of(wheels_, [&](const Wheel& w) { return w.stands && !world.alive(w.on); });  // the bridge below it, say
         if (controls.gas == 0 && !gone) {
+            world.carry_awake(held_up_);
             return;
         }
         world.wake(body_);
@@ -222,10 +223,11 @@ void Car::drive(World& world, const Controls& controls, float seconds) {
             changes = std::max({changes, push_up(car, h), push_along(car, h, controls, seconds)});
         }
     }
-    world.carry_awake(body_, car.force * (1 / seconds) + air, car.turning * (1 / seconds));
+    held_up_.assign(1, {body_, car.force * (1 / seconds) + air, car.turning * (1 / seconds)});
     for (const Hold& h : holds) {
         press_on_road(world, car, h, seconds);
     }
+    world.carry_awake(held_up_);
     for (std::size_t i = 0; i < wheels_.size(); ++i) {
         Wheel& w = wheels_[i];
         if (!w.stands) {
@@ -343,7 +345,7 @@ void Car::press_on_road(World& world, const Moving& car, const Hold& h, float se
     if (world.mass(w.on) > 0) {
         const Vec3 back = (h.forward * h.along + h.side * h.across - h.out * h.up) * (1 / seconds);
         world.lean(body_, w.on);
-        world.carry_awake(w.on, back, cross(w.at - world.where(w.on).at, back));
+        held_up_.push_back({w.on, back, cross(w.at - world.where(w.on).at, back)});
     }
 }
 
