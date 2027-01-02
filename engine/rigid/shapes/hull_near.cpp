@@ -173,7 +173,8 @@ Touch touch_hull_capsule(const Hull& hull, Quat turn, Vec3 world_line, float ski
     const Inside in = inside_of(hull, middle, line, 0);
     Vec3 away = hull.out(highest);
     float on = dot(away, line) > 0 ? -1.0f : 1.0f;  // where on the line it is nearest, or deepest
-    if (std::max(in.from, -1.0f) > std::min(in.to, 1.0f)) {  // the line passes the hull: with an end, or with an edge that looks towards it
+    bool in_it = std::max(in.from, -1.0f) <= std::min(in.to, 1.0f);
+    if (!in_it) {  // the line passes the hull: with an end, or with an edge that looks towards it
         float far = std::numeric_limits<float>::infinity();
         for (const float end : {-1.0f, 1.0f}) {
             if (const NearHull near = nearest_on(hull, middle + line * end); near.far < far) {
@@ -189,14 +190,18 @@ Touch touch_hull_capsule(const Hull& hull, Quat turn, Vec3 world_line, float ski
             const Nearest n = nearest_of_lines(half, line, middle - hull.corner(e.from) - half);
             if (const float is = std::sqrt(dot(n.between, n.between)); is < far - kNothing * fine.by) {
                 far = is, on = n.on_second;
-                away = is > kNothing * fine.by ? n.between * (1 / is) : away;
+                away = is > 0 ? n.between * (1 / is) : away;
             }
         }
         if (far - skin > reach) {
             return result;
         }
-    } else {  // the line itself is in the hull: out through a face or across an edge, whichever is the shortest way
+        in_it = far <= kUnsure * hull.reach();
+    }
+    if (in_it) {  // the line itself is in the hull: out through a face or across an edge, whichever is the shortest way
+        // Or it only touches it: then it is no distance that says in which direction, but the same question, whose answer is a way out of no length.
         float most = above[at(highest)];
+        away = hull.out(highest), on = dot(away, line) > 0 ? -1.0f : 1.0f;
         for (int i = 0; i < hull.edges(); ++i) {
             const Hull::Edge e = hull.edge(i);
             const Vec3 left = hull.out(e.left), right = hull.out(e.right);

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "engine/rigid/shapes/hull_touch.hpp"
 #include "engine/rigid/shapes/weight.hpp"
 #include "engine/rigid/world/world_parts.hpp"
 
@@ -12,7 +13,11 @@ Solid solid_in(const Setup& s) {
     if (!s.hull && s.solid.shape == Shape::hull) {
         throw std::invalid_argument("a body keeps its hull: give it as Setup::hull, not as its solid");
     }
-    return s.hull ? solid_of(*s.hull) : s.solid;
+    if (s.hull) {
+        ready_for_hulls();
+        return solid_of(*s.hull);
+    }
+    return s.solid;
 }
 
 Heavy weight_in(const Setup& s) {

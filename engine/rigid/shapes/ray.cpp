@@ -127,7 +127,8 @@ float enters(const Solid& solid, Quat turn, Vec3 from, Vec3 way, Vec3* out) {
 
 float enters_thick(const Solid& solid, float thicker, Quat turn, Vec3 from, Vec3 way, Vec3* out) {
     if (solid.shape == Shape::hull) {
-        const float at = enters_hull(*solid.hull, turned(back(turn), from), turned(back(turn), way), thicker, out);
+        from = turned(back(turn), from), way = turned(back(turn), way);  // round its edges: faces that only moved outwards would meet far in front of a sharp one
+        const float at = thicker > 0 ? ball_enters_hull(*solid.hull, from, way, thicker, out) : enters_hull(*solid.hull, from, way, 0, out);
         return turned_out(turn, at, out);
     }
     Solid grown = solid;

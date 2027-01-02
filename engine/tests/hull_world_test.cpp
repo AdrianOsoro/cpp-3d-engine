@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "engine/base/jobs.hpp"
+#include "engine/measure/heap_count.hpp"
 #include "engine/rigid/world/world.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
@@ -246,6 +247,46 @@ void test_fast() {
     }
 }
 
+// Past the edge of a blade and the point of a needle, so near that only what grew a spike there could be in the way.
+void test_passes_by() {
+    double off = 0;
+    for (const bool needle : {false, true}) {
+        for (const float half_angle : {0.03f, 0.087f, 0.2f}) {
+            const float wide = 2 * std::tan(half_angle);  // at its back, 2 m behind the edge
+            std::vector<Vec3> p{{2, 0, needle ? 0 : -1.0f}};
+            if (!needle) {
+                p.push_back({2, 0, 1});
+            }
+            for (const float z : {-1.0f, 1.0f}) {
+                p.push_back({0, -wide, needle ? z * wide : z}), p.push_back({0, wide, needle ? z * wide : z});
+            }
+            const auto hull = std::make_shared<const Hull>(p);
+            const Vec3 middle = hull->lies().at;
+            World world{{.gravity = {}}};
+            world.add({.where = {{-static_cast<double>(middle.x), -static_cast<double>(middle.y), -static_cast<double>(middle.z)}, back(hull->lies().turn)}, .density = 0, .hull = hull});
+            const Place tip = world.where(BodyId{0, 0}).at + turned(back(hull->lies().turn), hull->lies().put({2, 0, 0}));
+            const BodyId ball = world.add({.solid = {.shape = Shape::ball, .half = {0.5f, 0, 0}}, .where = {tip + Vec3{0.8f, -3, 0}, {}}, .velocity = {0, 30, 0}});
+            for (int i = 0; i < 12; ++i) {
+                world.step(kStep);
+            }
+            off = std::max(off, static_cast<double>(length(world.where(ball).at - (tip + Vec3{0.8f, 3, 0}))));
+        }
+    }
+    std::println("a ball that passes 30 cm in front of a blade or a needle at 30 m/s: {:.2g} m off its way", off);
+    CHECK(off < 1e-3);
+}
+
+// What a box needs to be asked as a hull is there before the first step: within a step nobody asks for memory.
+void test_no_memory() {
+    World world;
+    const Shared hull = box_hull({0.5f, 0.5f, 0.5f});
+    world.add({.density = 500, .hull = hull});
+    heap::Meter meter;
+    const Touch t = touch(Solid{}, {}, solid_of(*hull), {}, {0, 0.9f, 0}, 0);
+    const heap::Count asked = meter.next_frame();
+    CHECK(t.count > 0 && asked.asked == 0);
+}
+
 // Lines, balls and shapes that ask the world find hulls; a whole may have them as limbs; and who gives a hull that nobody keeps is told so.
 void test_asked() {
     World world;
@@ -303,7 +344,9 @@ int main(int argc, char** argv) {
         bench();
         return 0;
     }
+    test_no_memory();  // the first of all, for it is about what happens the first time
     test_as_box();
+    test_passes_by();
     test_asked();
     test_stack();
     test_fast();

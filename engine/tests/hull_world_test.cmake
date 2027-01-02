@@ -1,1 +1,1 @@
-engine_test(hull_world_test LINK engine_rigid)
+engine_test(hull_world_test LINK engine_measure engine_rigid)

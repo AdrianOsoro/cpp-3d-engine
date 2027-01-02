@@ -208,14 +208,15 @@ void face_points(const Side& flat, std::size_t face, float deep, const Side& oth
         put(c.at, faces | static_cast<std::uint32_t>(c.in) << 7 | c.out);
     }
     if (std::none_of(found.begin(), found.begin() + points, [&](const TouchPoint& p) { return p.gap < deep + fine.of(0.001f); })) {
-        // Its deepest corner belongs to another face. It counts if it is over this one. If nothing else is, then also beside it if the two are in each other, or fast:
-        // of what comes near within a step, and would be past in the next, all else would hear nothing.
+        // Its deepest corner belongs to another face. It counts if it is over this one. Beside it only if the two are in each other and no point is about as
+        // deep, or if there is none and they are fast: of what comes near within a step, and would be past in the next, all else would hear nothing.
         std::size_t deepest = 0;
         for (std::size_t c = 1; c < at(other.how->corners()); ++c) {
             deepest = dot(out, other.corner.of(c)) < dot(out, other.corner.of(deepest)) ? c : deepest;
         }
         const Vec3 corner = other.corner.of(deepest);
-        bool over = points == 0 && (deep < 0 || reach > fine.of(0.05f));
+        const auto says_so = [&](const TouchPoint& p) { return p.gap < deep + fine.of(0.005f); };  // nearly: of a blade the rest may lie centimetres higher
+        bool over = deep < 0 ? std::none_of(found.begin(), found.begin() + points, says_so) : points == 0 && reach > fine.of(0.05f);
         for (std::size_t i = 0; i < round.size() && !over; ++i) {
             const Vec3 from = flat.corner.of(round[i]), side = cross(flat.corner.of(round[i + 1 == round.size() ? 0 : i + 1]) - from, out);
             if (dot(side, corner - from) > 0) {
@@ -340,6 +341,8 @@ Touch touch_sides(const Side& a, const Side& b, Vec3 middle, std::uint8_t covere
 }
 
 }  // namespace
+
+void ready_for_hulls() { (void)cube(); }
 
 Touch touch_hull(const Solid& a, Quat turn_a, const Solid& hull, Quat turn, Vec3 offset, float reach, Fine fine) {
     if (a.shape == Shape::ball || a.shape == Shape::capsule) {  // these are asked as the hull sees them

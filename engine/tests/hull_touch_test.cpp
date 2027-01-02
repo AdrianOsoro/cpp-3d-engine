@@ -11,6 +11,7 @@
 
 #include "engine/rigid/shapes/hull.hpp"
 #include "engine/rigid/shapes/hull_near.hpp"
+#include "engine/rigid/shapes/hull_touch.hpp"
 #include "engine/rigid/shapes/on_way.hpp"
 #include "engine/rigid/shapes/ray.hpp"
 #include "engine/rigid/shapes/touch.hpp"
@@ -60,6 +61,29 @@ Hull stone(Chance& chance, int most) {
     }
     return Hull(p, most);
 }
+
+// Thin and sharp: a wedge like the blade of an axe, a needle with a point, and a crate whose upper edges are off by a tenth of a millimetre.
+Hull sharp(Chance& chance, int kind) {
+    std::vector<Vec3> p;
+    if (kind == 0) {
+        const float wide = chance.some(0.05f, 0.15f);
+        p = {{-0.5f, -wide, -0.4f}, {-0.5f, wide, -0.4f}, {-0.5f, -wide, 0.4f}, {-0.5f, wide, 0.4f}, {0.5f, 0, -0.4f}, {0.5f, 0, 0.4f}};
+    } else if (kind == 1) {
+        for (int i = 0; i < 6; ++i) {
+            p.push_back(turned(turn_about({1, 0, 0}, 1.0471976f * static_cast<float>(i)), {-0.4f, chance.some(0.04f, 0.1f), 0}));
+        }
+        p.push_back({0.8f, 0, 0});
+    } else {
+        constexpr float kOff = 1e-4f;
+        for (const float x : {-0.5f, 0.5f}) {
+            for (const float z : {-0.5f, 0.5f}) {
+                p.push_back({x, -0.5f, z}), p.push_back({x, 0.5f - kOff, z}), p.push_back({x > 0 ? x - kOff : x + kOff, 0.5f, z > 0 ? z - kOff : z + kOff});
+            }
+        }
+    }
+    return Hull(p);
+}
+Hull any_hull(Chance& chance, int i) { return i % 2 == 0 ? stone(chance, 8 + static_cast<int>(chance.dice.next(25))) : sharp(chance, static_cast<int>(chance.dice.next(3))); }
 
 float least_gap(const Touch& t) {
     float least = std::numeric_limits<float>::infinity();
@@ -174,10 +198,10 @@ void test_as_box() {
 
 void test_two_hulls() {
     Chance chance;
-    double deep = 0, late = 0;
+    double deep = 0, late = 0, over = 0;
     int in = 0, out = 0, edges = 0, pairs = 0, beside = 0;
-    for (int i = 0; i < (kWatched ? 60 : 800); ++i) {
-        const Hull a = stone(chance, 8 + static_cast<int>(chance.dice.next(25))), b = stone(chance, 8 + static_cast<int>(chance.dice.next(25)));
+    for (int i = 0; i < (kWatched ? 90 : 1600); ++i) {
+        const Hull a = any_hull(chance, i), b = any_hull(chance, i / 2);
         const Quat ta = chance.any_turn(), tb = chance.any_turn();
         const Cloud ca = cloud_of(a, ta, {});
         const Vec3 way = chance.on_ball();
@@ -207,7 +231,12 @@ void test_two_hulls() {
             const float least = least_gap(t);
             if (most < 0 && wide(least) - says > 0.002) {  // its deepest corner is not over the face that leads out
                 ++beside;
-                late = std::max(late, most > -0.05 ? wide(least) - says : 0);
+            }
+            late = std::max(late, most < 0 ? wide(least) - says : 0);
+            CHECK(most > 0 || wide(least) - says < 0.0051);
+            if ((t.point[0].name >> 31) != 0) {  // it has measured between two edges, and no corner may stand out farther than those
+                over = std::max(over, wide(t.point[0].gap) - says);
+                CHECK(wide(t.point[0].gap) - says < 1e-5);
             }
             for (int k = 0; k < t.count; ++k) {
                 const TouchPoint& p = t.point[static_cast<std::size_t>(k)];
@@ -221,7 +250,7 @@ void test_two_hulls() {
             CHECK(back_to.count > 0 && std::abs(gap_along(ca, cb, widened(Vec3{} - back_to.away)) - says) < wide(kFaceIsBetter + 2 * kStay) + 1e-5);
         }
     }
-    std::println("two hulls of 8 to 32 corners: {} pairs, {} in reach, {} by edges, {} apart; the way out is longer than the shortest by at most {:.2g} m, {} times the deepest corner is beside the face, which takes at most {:.2g} m off an overlap of up to 5 cm", pairs, in, edges, out, deep, beside, late);
+    std::println("two hulls of 8 to 32 corners: {} pairs, {} in reach, {} by edges, {} apart; the way out is longer than the shortest by at most {:.2g} m, {} times the deepest corner is beside the face, and no overlap is told smaller than it is by more than {:.2g} m, by edges {:.2g}", pairs, in, edges, out, deep, beside, late, over);
     CHECK(in > pairs / 10 && out > pairs / 10 && edges > 10);
 }
 
@@ -298,6 +327,18 @@ void test_capsules() {
             CHECK(best - is < kFaceIsBetter + 1e-5f && std::abs(says - is) < 6e-4f);
         }
     }
+    // A line that only just touches an edge, from every side: no direction can be told from no distance, and yet the way out is short.
+    const Hull cube(corners_of({0.5f, 0.5f, 0.5f}));
+    for (int i = 0; i < 2000; ++i) {
+        const float off = std::array{0.0f, 3e-8f, 3e-7f, 1e-6f, 5e-6f}[static_cast<std::size_t>(i % 5)], steep = chance.some(0.01f, 1.56f), on = chance.some(-1, 1);
+        const Vec3 along{-std::cos(steep), std::sin(steep), chance.some(-1, 1)}, line = unit(along) * 0.4f, at = Vec3{0.5f + off, 0.5f + off, chance.some(-0.4f, 0.4f)} - line * on;
+        const Quat lies = back(cube.lies().turn);
+        const Touch t = touch_hull_capsule(cube, lies, line, 0.1f, at, 0.02f, {});
+        CHECK(t.count > 0 && t.away.x > -1e-3f && t.away.y > -1e-3f);
+        const float ends = std::max(dot(t.away, at + line), dot(t.away, at - line)) - 2 * std::abs(dot(t.away, line)), high = (t.away.x + t.away.y + std::abs(t.away.z)) * 0.5f;
+        CHECK(ends - high > -kFaceIsBetter - 1e-5f);
+        CHECK(std::abs(least_gap(t) + 0.1f) < kFaceIsBetter + 1e-4f);
+    }
     std::println("capsules: {} beside the hull, off by at most {:.2g} m; {} with their line in it, the way out longer than the shortest by at most {:.2g} m; {} with two points", beside, wrong, in, longer, two);
     CHECK(in > 100 / (kWatched ? 20 : 1) && beside > 100 / (kWatched ? 2 : 1) && two > 10);
 }
@@ -324,7 +365,7 @@ void test_flying() {
         }
         off = std::max(off, wide(std::abs(a - b) * length(way)));
         CHECK(std::abs(a - b) * length(way) < 1e-3f && (a == 1 || dot(out_a, out_b) > 0.999f || radius == 0));
-        CHECK(std::abs(enters_thick(box, thicker, turn, from, way) - enters_thick(solid_of(hull), thicker, of_hull, from, way)) * length(way) < 1e-4f);
+        CHECK(std::abs(ball_enters(box, turn, from, way, thicker) - enters_thick(solid_of(hull), thicker, of_hull, from, way)) * length(way) < 1e-4f);
         const Vec3 in_box = nearest_in(box, turn, from), in_hull = nearest_in(solid_of(hull), of_hull, from);
         CHECK(length(in_box - in_hull) < 2e-3f && std::abs(length(from - in_box) - length(from - in_hull)) < 2e-6f);
 

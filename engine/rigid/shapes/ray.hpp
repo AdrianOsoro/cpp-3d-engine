@@ -11,7 +11,8 @@ namespace engine::rigid {
 // faces there, of length 1, if the line meets it.
 float enters(const Solid& solid, Quat turn, Vec3 from, Vec3 way, Vec3* out = nullptr);
 
-// The same for the solid made thicker: each face of a box or a hull `thicker` metres farther out, and so the skin of what is round.
+// The same for the solid made thicker: each face of a box `thicker` metres farther out, and so the skin of what is round; a hull as if a ball
+// of that radius rolled all over it, for at a sharp edge its faces would meet far outside.
 float enters_thick(const Solid& solid, float thicker, Quat turn, Vec3 from, Vec3 way, Vec3* out = nullptr);
 
 // The same for a ball whose middle flies that way: after which part does it touch? `out` points from there to the ball's middle.
