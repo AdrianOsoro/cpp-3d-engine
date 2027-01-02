@@ -23,6 +23,7 @@ enum class Stuff : std::uint8_t {
     // what stands in the street
     steel, dark_steel, pole_concrete, wire, bin_green, lamp_glass, bark, leaves, leaves_pale, dead_leaves, cover_iron, stud_yellow, screen, sign_blue, sign_white, sign_red, sign_green, sign_yellow, hoarding, red_light, green_light, black,
     tram_white, tram_green, tram_yellow, tram_glass, tram_roof, head_light, board_letters, pigeon_grey, dirt,
+    palette,  // all that are plain together, see palette.hpp
     count
 };
 inline constexpr std::size_t kStuffs = static_cast<std::size_t>(Stuff::count);

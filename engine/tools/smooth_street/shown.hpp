@@ -29,7 +29,8 @@ public:
     StreetShow& operator=(const StreetShow&) = delete;
 
     void set(double hour, bool wet);  // in Melbourne, in autumn or spring
-    void fill(engine::Snapshot& into, engine::Place eye, double seconds = 0);
+    enum class Only : std::uint8_t { all, built, stamps, cars, people };  // to find out what each of them costs
+    void fill(engine::Snapshot& into, engine::Place eye, double seconds = 0, Only only = Only::all);
     const Counts& counts() const { return counts_; }
 
 private:

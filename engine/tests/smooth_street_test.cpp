@@ -10,6 +10,8 @@
 #include "engine/tests/check.hpp"
 #include "engine/tools/smooth_street/land.hpp"
 #include "engine/tools/smooth_street/letters.hpp"
+#include "engine/tools/smooth_street/one_piece.hpp"
+#include "engine/tools/smooth_street/palette.hpp"
 #include "engine/tools/smooth_street/town.hpp"
 #include "engine/tools/smooth_street/trim.hpp"
 
@@ -216,6 +218,40 @@ void test_town() {
     CHECK(through == 0);
 }
 
+// A model of three parts as one: its triangles, its levels and its pictures' colours are still there, each in a square that no other touches.
+void test_one_piece() {
+    const Shape ball = engine::ball(8), box = engine::rounded_box({1, 1, 1}, 0.1F, 8);
+    engine::ShapeLevels half{.triangles = {ball.triangles.begin(), ball.triangles.begin() + 30}, .levels = {{.first = 0, .count = 30}}};
+    const std::array patches{Patch{.shape = &ball, .levels = &half, .edge = 8}, Patch{.shape = &box, .edge = 0}, Patch{.shape = &ball, .levels = &half, .edge = 32}};
+    const OnePiece all = in_one_piece(patches);
+    CHECK(all.shape.corners.size() == 2 * ball.corners.size() + box.corners.size() && all.shape.triangles.size() == 2 * ball.triangles.size() + box.triangles.size());
+    CHECK(all.levels.levels.size() == 1 && all.levels.levels[0].count == 60 + box.triangles.size());  // what has no simpler ones stays whole
+    CHECK(std::ranges::max(all.levels.triangles) < all.shape.corners.size());
+    for (std::size_t i = 0; i < all.squares.size(); ++i) {
+        for (std::size_t k = 0; k < i; ++k) {
+            const Square &a = all.squares[i], &b = all.squares[k];
+            CHECK(a.x + a.edge <= b.x || b.x + b.edge <= a.x || a.y + a.edge <= b.y || b.y + b.edge <= a.y);
+        }
+        CHECK(all.squares[i].x + all.squares[i].edge <= all.edge && all.squares[i].y + all.squares[i].edge <= all.edge);
+    }
+    engine::Image image{all.edge, all.edge, std::vector<std::uint8_t>(static_cast<std::size_t>(all.edge * all.edge) * 4, 0)};
+    paint(image, all.squares[1], {}, {1, 0, 0});
+    const auto& at = all.shape.corners[ball.corners.size()].texture;
+    const auto point = static_cast<std::size_t>(static_cast<int>(at[1] * static_cast<float>(all.edge)) * all.edge + static_cast<int>(at[0] * static_cast<float>(all.edge))) * 4;
+    CHECK(image.rgba[point] == 255 && image.rgba[point + 1] == 0 && image.rgba[point + 3] == 255);
+}
+void test_palette() {
+    Solid two;
+    box(two, Stuff::steel, standing(0, 0, 0), {0, 0, 0}, {1, 1, 1}), box(two, Stuff::black, standing(0, 0, 0), {1, 0, 0}, {2, 1, 1}), box(two, Stuff::bark, standing(0, 0, 0), {2, 0, 0}, {3, 1, 1});
+    const Solid one = with_palette(two);
+    CHECK(one.triangles() == two.triangles() && one.shapes[static_cast<std::size_t>(Stuff::steel)].triangles.empty() && !one.shapes[static_cast<std::size_t>(Stuff::bark)].triangles.empty());
+    const PalettePictures pictures = palette_for({});
+    const auto& first = one.shapes[static_cast<std::size_t>(Stuff::palette)].corners.front().texture;
+    const auto wide = static_cast<float>(pictures.rough_metal.width);
+    const auto point = static_cast<std::size_t>(static_cast<int>(first[1] * wide) * pictures.rough_metal.width + static_cast<int>(first[0] * wide)) * 4;
+    CHECK(pictures.rough_metal.rgba[point + 2] == 255);  // steel comes first of the two, and is metal
+}
+
 }  // namespace
 
 int main() {
@@ -224,4 +260,6 @@ int main() {
     test_land();
     test_under();
     test_town();
+    test_one_piece();
+    test_palette();
 }

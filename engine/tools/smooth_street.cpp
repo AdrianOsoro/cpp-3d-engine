@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <exception>
 #include <format>
 #include <functional>
@@ -76,34 +77,68 @@ void tell_heaviest(const Town& town) {
         std::println("{:24} {:7} {:7} {:10} {:10}", name, sum.things, sum.meshes, sum.kept, sum.shown);
     }
 }
+// The same picture with one kind of things alone, each time without what stands before it: so the numbers are a little above their share.
+void tell_shares(CardRenderer& renderer, StreetShow& shown, const Options& options) {
+    using Only = StreetShow::Only;
+    constexpr std::array<std::pair<Only, const char*>, 5> kKinds{{{Only::built, "once where it is"}, {Only::stamps, "set many times"}, {Only::cars, "cars"}, {Only::people, "people"}, {Only::all, "all"}}};
+    for (const auto& [only, name] : kKinds) {
+        Snapshot snapshot;
+        shown.fill(snapshot, options.look.from, 0, only);
+        const View view = view_of(options.look, options.width, options.height);
+        renderer.draw(snapshot, {&view, 1});
+        const CardNumbers& last = renderer.numbers(view.id);
+        std::println("{:18} {:5} calls, {:8} triangles", name, last.calls, last.triangles);
+    }
+}
 // What half of them stay under, and what 99 of 100 do.
 std::string told(std::vector<double> took) {
     std::ranges::sort(took);
     return std::format("{:.2f} and {:.2f} ms", took[took.size() / 2], took[took.size() * 99 / 100]);
 }
-// The eye walks a little from picture to picture, as in a game, and edges are smoothed over time as there. Each waits for the card, so the last number is the whole time of a picture.
+// The eye walks a little from picture to picture, as in a game, and edges are smoothed over time as there. First each waits for the card, so that the whole time of every picture is known;
+// then the card is asked for the next ones while it still draws, as when a game runs: only how long all took together says anything there.
 void time_pictures(Card& card, CardRenderer& renderer, StreetShow& shown, const Options& options) {
     renderer.smooth_over_time(true);
     Snapshot snapshot;
     std::vector<double> filled, handed_in, whole;
-    constexpr int kFirst = 60;  // the card's clock and the maps of what stands still have settled by then
-    for (int i = 0; i < options.times + kFirst; ++i) {
+    int number = 0;
+    const auto draw = [&] {
         const Stopwatch watch;
         Look look = options.look;
-        look.from.x += 0.002 * i;
+        look.from.x += 0.002 * number;
         snapshot.clear();
-        snapshot.seconds = i / 60.0;
+        snapshot.seconds = number++ / 60.0;
         shown.fill(snapshot, look.from, snapshot.seconds);
-        const double full = watch.milliseconds();
+        filled.push_back(watch.milliseconds());
         const View view = view_of(look, options.width, options.height);
         renderer.draw(snapshot, {&view, 1});
-        const double given = watch.milliseconds();
-        card.wait();
-        if (i >= kFirst) {
-            filled.push_back(full), handed_in.push_back(given - full), whole.push_back(watch.milliseconds());
-        }
+        handed_in.push_back(watch.milliseconds() - filled.back());
+    };
+    constexpr int kFirst = 60;  // the card's clock and the maps of what stands still have settled by then
+    for (int i = 0; i < kFirst; ++i) {
+        draw(), card.wait();
+    }
+    std::println("the pictures begin"), std::fflush(stdout);  // for whoever wants to look at them alone
+    filled.clear(), handed_in.clear();
+    for (int i = 0; i < options.times; ++i) {
+        const Stopwatch watch;
+        draw(), card.wait();
+        whole.push_back(watch.milliseconds());
     }
     std::println("{} pictures of {} x {}, half and 99 of 100 stay under: {}; of that the processor fills the snapshot in {} and draws it in {}", options.times, options.width, options.height, told(whole), told(filled), told(handed_in));
+    filled.clear(), handed_in.clear(), whole.clear();
+    constexpr int kAhead = 3, kRounds = 20;  // more than three at once would only ask for more memory
+    for (int i = 0; i < options.times / (kAhead * kRounds) * kRounds; ++i) {
+        const Stopwatch watch;
+        for (int k = 0; k < kAhead; ++k) {
+            draw();
+        }
+        card.wait();
+        whole.push_back(watch.milliseconds() / kAhead);
+    }
+    if (!whole.empty()) {
+        std::println("three at once without waiting between them: each {}; of that the processor fills in {} and draws in {}", told(whole), told(filled), told(handed_in));
+    }
 }
 
 // Where one looks from the eye, as two angles.
@@ -209,6 +244,7 @@ int run(const Options& options) {
     if (options.count) {
         tell_heaviest(town);
         tell_numbers(renderer, shown);
+        tell_shares(renderer, shown, options);
     }
     if (options.times > 0) {
         time_pictures(*card, renderer, shown, options);

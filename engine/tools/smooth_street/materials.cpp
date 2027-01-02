@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "engine/tools/smooth_street/looks.hpp"
+#include "engine/tools/smooth_street/palette.hpp"
 
 namespace street {
 
@@ -116,6 +117,7 @@ Looks::Looks(engine::Renderer& renderer, const Weather& weather, const Scans& sc
         }
     }
     puddles_ = renderer_.keep(make_puddles());
+    paint_palette(weather);
     for (std::size_t i = 0; i < kStuffs; ++i) {
         materials_[i] = renderer_.keep(whole(static_cast<Stuff>(i), weather));
     }
@@ -141,7 +143,7 @@ Looks::~Looks() {
         std::ranges::for_each(tile.materials, [&](const auto& one) { renderer_.forget(one.second); });
         forget(tile.colour), forget(tile.arm);
     }
-    forget(puddles_);
+    forget(puddles_), forget(palette_.colour), forget(palette_.glow), forget(palette_.arm);
 }
 
 engine::MaterialId Looks::material(Stuff stuff, int tile) const {
@@ -153,7 +155,14 @@ engine::MaterialId Looks::material(Stuff stuff, int tile) const {
     return material(stuff);
 }
 
+void Looks::paint_palette(const Weather& weather) {
+    const PalettePictures made = palette_for(weather);
+    palette_.colour = renderer_.keep(made.colours), palette_.glow = renderer_.keep(made.glow), palette_.arm = renderer_.keep(made.rough_metal), palette_glows_ = made.glows;
+}
+
 void Looks::set(const Weather& weather) {
+    const Papers old = palette_;
+    paint_palette(weather);
     for (std::size_t i = 0; i < kStuffs; ++i) {
         renderer_.change(materials_[i], whole(static_cast<Stuff>(i), weather));
     }
@@ -162,9 +171,18 @@ void Looks::set(const Weather& weather) {
             renderer_.change(material, whole(stuff, weather, number, tile));
         }
     }
+    for (const engine::TextureId id : {old.colour, old.glow, old.arm}) {
+        renderer_.forget(id);
+    }
 }
 
 engine::SurfaceMaterial Looks::whole(Stuff stuff, const Weather& weather) const {
+    if (stuff == Stuff::palette) {
+        engine::SurfaceMaterial all;
+        engine::SurfaceMaps<engine::TextureId>& maps = all.maps.emplace();
+        maps.colour.picture = palette_.colour, maps.rough_metal.picture = palette_.arm, maps.glow.picture = palette_.glow, maps.glows = {palette_glows_, palette_glows_, palette_glows_};
+        return all;
+    }
     const StuffLook& look = look_of(stuff);
     const Papers& papers = papers_[static_cast<std::size_t>(look.cover)];
     engine::SurfaceMaterial out{.surface = surface_of(stuff, weather), .colour = papers.colour, .relief = papers.relief};

@@ -32,6 +32,8 @@ private:
     struct Person {
         const Passer* passer = nullptr;
         Figure* figure = nullptr;
+        engine::MaterialId from_afar{};  // of all of the figure together
+        engine::TextureId picture{};     // and what that wears
         std::vector<engine::MaterialId> wears;  // for each part of the figure, and then for each thing carried
         std::array<bool, kCarriedKinds> has{};
         engine::Vec3 size{1, 1, 1};
@@ -39,6 +41,7 @@ private:
         std::vector<engine::Placement> bones;
     };
     void dress(Person& one);
+    void dye_from_afar(Person& one, std::span<const std::array<float, 3>> tones);
     engine::Renderer& renderer_;
     std::vector<std::unique_ptr<Figure>> figures_;
     std::vector<Person> people_;

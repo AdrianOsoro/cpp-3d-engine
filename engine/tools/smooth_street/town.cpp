@@ -1,5 +1,6 @@
 #include "engine/tools/smooth_street/town.hpp"
 
+#include <algorithm>
 #include <format>
 
 #include "engine/tools/smooth_street/road_things.hpp"
@@ -23,6 +24,30 @@ void light_station(Town& to) {
     }
     for (const double v : {3.0, 9.0, 15.0}) {  // the hall behind the arch
         to.lamps.push_back({.at = engine::Place{} + spot(-29.5 - v * 0.7, 9.5 + v * 0.7, 13.6), .light = Vec3{1.0F, 0.85F, 0.58F} * 3, .reach = 11});
+    }
+}
+
+// The Yarra at its usual height: flat squares, each where there is water in the map, for a card that has any water before it has to look for its bed. The banks hide the rest of a square.
+void lay_river(Town& to, const MapCut& cut) {
+    constexpr double kWide = 100, kFine = 10;
+    const auto has_water = [&](double u, double v) {
+        for (double x = 0; x <= kWide; x += kFine) {
+            for (double z = 0; z <= kWide; z += kFine) {
+                const Point at = in_grid(u + x, v + z);
+                if (std::ranges::any_of(cut.things, [&](const Thing& one) { return one.closed && one.word("natural") == "water" && is_in(one.line, at); })) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    for (double v = 0; v < kOuterSouth; v += kWide) {
+        for (double u = kOuterWest; u < kOuterEast; u += kWide) {
+            if (has_water(u, v)) {
+                const Vec3 corner = spot(u, v, kRiverHigh);
+                to.river.push_back({.corner = engine::Place{} + corner, .along = spot(u, v + kWide, kRiverHigh) - corner, .across = spot(u + kWide, v, kRiverHigh) - corner});
+            }
+        }
     }
 }
 
@@ -51,10 +76,7 @@ Town build_town(const MapCut& cut, const Scans* scans) {
     constexpr int kPeople = 150;
     out.people = find_passers(out, cut, land, kPeople);
     build_pigeons(out, land);
-    // The Yarra: one flat piece at its usual height, which the banks and all that is higher hide where it does not belong.
-    constexpr double kWest = kOuterWest, kEast = kOuterEast, kNorth = 20, kSouth = kOuterSouth;
-    const Vec3 corner = spot(kWest, kNorth, kRiverHigh);
-    out.river.push_back({.corner = engine::Place{} + corner, .along = spot(kWest, kSouth, kRiverHigh) - corner, .across = spot(kEast, kNorth, kRiverHigh) - corner});
+    lay_river(out, cut);
     return out;
 }
 

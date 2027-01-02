@@ -10,6 +10,7 @@
 #include "engine/animation/pace.hpp"
 #include "engine/tools/convert/gltf.hpp"
 #include "engine/tools/smooth_street/kept_model.hpp"
+#include "engine/tools/smooth_street/one_piece.hpp"
 #include "engine/tools/smooth_street/sight.hpp"
 
 namespace street {
@@ -55,9 +56,11 @@ struct Folk::Figure {
         walk = clip("walk"), idle = clip("idle"), wave = clip("wave");
         const std::array soles{model.skeleton.bone("left foot"), model.skeleton.bone("left toes"), model.skeleton.bone("right foot"), model.skeleton.bone("right toes")};
         pace = engine::pace_of(model.skeleton, *walk, soles);
+        join();
         model.pictures.clear(), model.packed_pictures.clear(), model.packed_numbers.clear(), model.numbers.clear();  // the renderer has them
     }
     ~Figure() {
+        renderer.forget(joined);
         std::ranges::for_each(things, [&](engine::MeshId id) {
             if (id != engine::MeshId{}) {
                 renderer.forget(id);
@@ -66,6 +69,26 @@ struct Folk::Figure {
     }
     Figure(const Figure&) = delete;
     Figure& operator=(const Figure&) = delete;
+
+    // For when one does not see an eye any more: all parts as one, and the pictures of each small enough for its square on the one that each person has.
+    void join() {
+        constexpr int kLarge = 128, kSmall = 64;
+        std::vector<Patch> patches;
+        for (const engine::ShapePart& part : model.parts) {
+            const engine::ShapeMaterial& stuff = model.materials[part.material];
+            const engine::PictureUse<engine::ShapePicture> use = stuff.maps ? stuff.maps->colour : engine::PictureUse<engine::ShapePicture>{.picture = {stuff.picture}};
+            if (is_small(stuff.name)) {
+                continue;
+            }
+            const int edge = stuff.name.contains("body") || is_cloth(stuff.name) ? kLarge : kSmall;
+            patches.push_back({.shape = &part.shape, .levels = &part.levels, .places = use, .edge = edge});
+            pictures.push_back(small_picture(model, use.picture, edge));
+            holed.push_back(stuff.holes > 0 || (stuff.maps && stuff.maps->alpha != engine::SurfaceAlpha::solid));
+        }
+        whole = in_one_piece(patches);
+        joined = renderer.keep(whole.shape, whole.levels);
+        whole.shape = {}, whole.levels = {};
+    }
 
     engine::MeshId thing(Carried what) {  // made when somebody first has it
         engine::MeshId& out = things[static_cast<std::size_t>(what)];
@@ -79,6 +102,10 @@ struct Folk::Figure {
     engine::ShapeModel model;
     KeptModel kept;
     Poser poser;
+    OnePiece whole;  // its squares alone
+    engine::MeshId joined{};
+    std::vector<engine::Image> pictures;  // for each square
+    std::vector<bool> holed;
     std::array<engine::MeshId, kCarriedKinds> things{};
     std::vector<engine::BonePose> stance, stood;
     const engine::Clip* walk = nullptr;
@@ -122,6 +149,7 @@ Folk::Folk(engine::Renderer& renderer, const std::filesystem::path& folder, std:
 Folk::~Folk() {
     for (const Person& one : people_) {
         std::ranges::for_each(one.wears, [&](engine::MaterialId id) { renderer_.forget(id); });
+        renderer_.forget(one.from_afar), renderer_.forget(one.picture);
     }
 }
 
@@ -135,10 +163,11 @@ void Folk::dress(Person& one) {
     has(Carried::phone) = doing == Doing::reads || doing == Doing::calls, has(Carried::cup) = doing == Doing::drinks, has(Carried::tote) = doing == Doing::carries;
     has(Carried::backpack) = lot(8) < 0.24F;
     std::uint32_t piece = 0;
+    std::vector<std::array<float, 3>> tones;  // of what is seen from afar
     bool big_hair = false;
     const auto keep = [&](engine::SurfaceMaterial look, const std::array<float, 3>& by) {
         look.surface.red *= by[0], look.surface.green *= by[1], look.surface.blue *= by[2];
-        one.wears.push_back(renderer_.keep(look));
+        one.wears.push_back(renderer_.keep(look)), tones.push_back({look.surface.red, look.surface.green, look.surface.blue});
     };
     const auto shade = [&](const std::array<float, 3>& of, float by) { return std::array{of[0] * by, of[1] * by, of[2] * by}; };
     for (const KeptModel::Part& part : one.figure->kept.parts()) {
@@ -161,7 +190,11 @@ void Folk::dress(Person& one) {
         } else {
             keep(part.look, is_small(part.stuff) ? std::array{1.0F, 1.0F, 1.0F} : shade({1, 1, 1}, 0.5F + 0.7F * lot(14)));
         }
+        if (is_small(part.stuff)) {
+            tones.pop_back();
+        }
     }
+    dye_from_afar(one, tones);
     has(Carried::cap) = !big_hair && lot(15) < 0.20F, has(Carried::beanie) = !big_hair && lot(15) > 0.90F;
     for (std::size_t i = 0; i < kCarriedKinds; ++i) {
         if (!one.has[i]) {
@@ -182,6 +215,22 @@ void Folk::dress(Person& one) {
         }
         keep(look, colour);
     }
+}
+
+void Folk::dye_from_afar(Person& one, std::span<const std::array<float, 3>> tones) {
+    const Figure& figure = *one.figure;
+    const int edge = figure.whole.edge;
+    engine::Image all{edge, edge, std::vector<std::uint8_t>(static_cast<std::size_t>(edge) * static_cast<std::size_t>(edge) * 4, 255)};
+    for (std::size_t i = 0; i < figure.whole.squares.size(); ++i) {
+        paint(all, figure.whole.squares[i], figure.pictures[i], tones[i], figure.holed[i]);
+    }
+    one.picture = renderer_.keep(all);
+    engine::SurfaceMaterial look{.surface = {.rough = 0.75F}, .colour = one.picture};
+    if (std::ranges::contains(figure.holed, true)) {  // hair
+        engine::SurfaceMaps<engine::TextureId>& maps = look.maps.emplace();
+        maps.colour.picture = one.picture, maps.rough = look.surface.rough, maps.metal = 0, maps.alpha = engine::SurfaceAlpha::cut, maps.both_sides = true;
+    }
+    one.from_afar = renderer_.keep(look);
 }
 
 void Folk::fill(engine::Snapshot& into, double seconds, std::uint64_t first_id, engine::Place eye) {
@@ -205,11 +254,15 @@ void Folk::fill(engine::Snapshot& into, double seconds, std::uint64_t first_id, 
         skin(figure.model.skeleton, figure.stood, one.bones);
         const float away = length(engine::Place{} + where.at - eye);
         engine::Instance part{.at = engine::Place{} + where.at, .turn = engine::turn_about({0, 1, 0}, where.turn), .size = one.size, .id = engine::InstanceId{first_id + i}, .bones = one.bones};
-        for (const KeptModel::Part& piece : figure.kept.parts()) {
+        if (away >= kSeesEyes) {
+            constexpr std::uint32_t kAll = 99;  // no part has this number
+            part.part = kAll, part.mesh = figure.joined, part.material = one.from_afar;
+            into.add(part);
+            part.part = static_cast<std::uint32_t>(figure.kept.parts().size());
+        }
+        for (const KeptModel::Part& piece : away < kSeesEyes ? std::span(figure.kept.parts()) : std::span<const KeptModel::Part>{}) {
             part.mesh = piece.mesh, part.material = one.wears[part.part], part.no_shadow = is_small(piece.stuff);
-            if (away < kSeesEyes || !part.no_shadow) {
-                into.add(part);
-            }
+            into.add(part);
             ++part.part;
         }
         part.no_shadow = false;

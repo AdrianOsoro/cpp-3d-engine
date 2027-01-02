@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "engine/tools/smooth_street/kept_model.hpp"
+#include "engine/tools/smooth_street/one_piece.hpp"
 
 namespace street {
 
@@ -26,6 +27,7 @@ bool is_paint(std::string stuff) {
 
 // The plates of three of the models can be read, and one bears its maker's name. Nobody's number belongs in this street: each is a plain one.
 bool is_plate(const std::string& stuff) { return stuff == "metal_white" || stuff == "Plate" || stuff == "Material_361" || stuff == "Material #361"; }
+bool is_glass(const engine::ShapeMaterial& stuff) { return stuff.clear > 0.3F || (stuff.maps && stuff.maps->alpha == engine::SurfaceAlpha::mixed && stuff.maps->opacity < 0.7F); }
 engine::SurfaceMaterial plain_plate() {
     engine::SurfaceMaterial plain;
     plain.surface.red = 0.62F, plain.surface.green = 0.62F, plain.surface.blue = 0.60F, plain.surface.rough = 0.45F;
@@ -34,12 +36,68 @@ engine::SurfaceMaterial plain_plate() {
 
 }  // namespace
 
+// All of one file but its paint as one shape: one look for body and wheels of a kind would need one picture for both, so each has its own.
+struct FromAfar {
+    FromAfar(engine::Renderer& to, const engine::ShapeModel& model) : renderer(to) {
+        constexpr int kLarge = 256, kSmall = 64;
+        constexpr std::size_t kMuch = 20'000;  // triangles: the one that has most of the car
+        std::vector<Patch> patches;
+        std::vector<const engine::ShapeMaterial*> stuffs;
+        for (const engine::ShapePart& part : model.parts) {
+            const engine::ShapeMaterial& stuff = model.materials[part.material];
+            if (!is_paint(stuff.name)) {
+                const auto use = stuff.maps ? stuff.maps->colour : engine::PictureUse<engine::ShapePicture>{.picture = {stuff.picture}};
+                const bool has_picture = use.picture.number != engine::kNoPicture && !is_plate(stuff.name) && !is_glass(stuff);
+                patches.push_back({.shape = &part.shape, .levels = &part.levels, .places = use, .edge = !has_picture ? 0 : part.shape.triangles.size() / 3 > kMuch ? kLarge : kSmall});
+                stuffs.push_back(&stuff);
+            }
+        }
+        if (patches.empty()) {
+            return;
+        }
+        const OnePiece all = in_one_piece(patches);
+        const std::vector<std::uint8_t> white(static_cast<std::size_t>(all.edge) * static_cast<std::size_t>(all.edge) * 4, 255);
+        engine::Image seen{all.edge, all.edge, white};
+        engine::NumberImage numbers{.width = all.edge, .height = all.edge, .rgba = white};
+        for (std::size_t i = 0; i < patches.size(); ++i) {
+            const engine::ShapeMaterial& stuff = *stuffs[i];
+            const int edge = std::max(patches[i].edge, kSmall);
+            if (is_glass(stuff)) {  // what one sees through it from afar is a dark room
+                paint(seen, all.squares[i], {}, {0.012F, 0.014F, 0.016F}), paint_numbers(numbers, all.squares[i], {}, {1, 0.05F, 0});
+            } else if (is_plate(stuff.name)) {
+                const engine::Surface plain = plain_plate().surface;
+                paint(seen, all.squares[i], {}, {plain.red, plain.green, plain.blue}), paint_numbers(numbers, all.squares[i], {}, {1, plain.rough, 0});
+            } else {
+                paint(seen, all.squares[i], small_picture(model, patches[i].places.picture, edge), stuff.colour);
+                paint_numbers(numbers, all.squares[i], stuff.maps ? small_numbers(model, stuff.maps->rough_metal.picture, edge) : engine::Image{}, {1, stuff.maps ? stuff.maps->rough : stuff.rough, stuff.maps ? stuff.maps->metal : stuff.metal});
+            }
+        }
+        colours = renderer.keep(seen), rough_metal = renderer.keep(numbers), mesh = renderer.keep(all.shape, all.levels);
+        engine::SurfaceMaterial one;
+        one.maps.emplace().colour.picture = colours, one.maps->rough_metal.picture = rough_metal;
+        look = renderer.keep(one);
+    }
+    ~FromAfar() {
+        if (mesh != engine::MeshId{}) {
+            renderer.forget(mesh), renderer.forget(look), renderer.forget(colours), renderer.forget(rough_metal);
+        }
+    }
+    FromAfar(const FromAfar&) = delete;
+    FromAfar& operator=(const FromAfar&) = delete;
+    engine::Renderer& renderer;
+    engine::MeshId mesh{};
+    engine::MaterialId look{};
+    engine::TextureId colours{}, rough_metal{};
+};
+
 struct ParkedCars::Model {
     struct Wheel {
         std::unique_ptr<KeptModel> kept;
+        std::unique_ptr<FromAfar> from_afar;
         Vec3 at;
     };
     std::unique_ptr<KeptModel> body;
+    std::unique_ptr<FromAfar> from_afar;
     std::vector<Wheel> wheels;
     std::vector<engine::MaterialId> body_looks, wheel_looks;  // one for each part; of the body none where the paint goes
     std::size_t triangles = 0;
@@ -51,11 +109,12 @@ ParkedCars::ParkedCars(engine::Renderer& renderer, const std::filesystem::path& 
         paint.surface.red = red, paint.surface.green = green, paint.surface.blue = blue, paint.surface.rough = 0.35F, paint.surface.varnish = 1;
         paints_.push_back(renderer.keep(paint));
     }
-    const auto load = [&](Model& to, const std::filesystem::path& file) {
+    const auto load = [&](Model& to, const std::filesystem::path& file, std::unique_ptr<FromAfar>& from_afar) {
         const engine::ShapeModel model = engine::load_shape_model(file.string());
         for (const engine::ShapePart& part : model.parts) {
             to.triangles += part.shape.triangles.size() / 3;
         }
+        from_afar = std::make_unique<FromAfar>(renderer, model);
         return std::make_unique<KeptModel>(renderer, model);
     };
     const auto keep_looks = [&](const KeptModel& of, std::vector<engine::MaterialId>& to) {
@@ -72,14 +131,15 @@ ParkedCars::ParkedCars(engine::Renderer& renderer, const std::filesystem::path& 
         Model& model = *made;
         // Each has simpler levels of its own for afar. Made coarser beforehand, the patrol is torn at its bumpers and the camry's doors are dented.
         const bool whole = std::string_view(kind) == "patrol" || std::string_view(kind) == "camry";
-        model.body = load(model, here / (whole ? "body.shape" : "body_far.shape"));
+        model.body = load(model, here / (whole ? "body.shape" : "body_far.shape"), model.from_afar);
         keep_looks(*model.body, model.body_looks);
         std::ifstream words(here / "car.txt");
         int wheel = 0;
         for (std::string line; std::getline(words, line);) {
             Vec3 at;
             if (std::string word; std::istringstream(line) >> word >> at.x >> at.y >> at.z && word == "wheel") {
-                model.wheels.push_back({load(model, here / std::format("wheel_{}_far.shape", wheel++)), at});
+                Model::Wheel& one = model.wheels.emplace_back();
+                one.at = at, one.kept = load(model, here / std::format("wheel_{}_far.shape", wheel++), one.from_afar);
                 keep_looks(*model.wheels.back().kept, model.wheel_looks);
             }
         }
@@ -105,15 +165,32 @@ ParkedCars::~ParkedCars() {
     std::ranges::for_each(paints_, forget);
 }
 
-void ParkedCars::fill(engine::Snapshot& into, std::uint64_t first_id) const {
+void ParkedCars::fill(engine::Snapshot& into, engine::Place eye, std::uint64_t first_id) const {
+    constexpr float kSeesInside = 25;  // metres
     for (std::size_t i = 0; i < cars_.size(); ++i) {
         const Stands& car = cars_[i];
         std::uint32_t number = 0;
         const auto add = [&](const KeptModel::Part& part, engine::MaterialId look, Vec3 off) {
             into.add(engine::Instance{.at = car.at + engine::turned(car.turn, off), .turn = car.turn, .mesh = part.mesh, .material = look == engine::MaterialId{} ? paints_[car.paint] : look, .id = engine::InstanceId{first_id + i}, .part = number++, .stays = 1});
         };
+        const bool far = length(car.at - eye) > kSeesInside;
+        const auto add_from_afar = [&](const FromAfar& one, Vec3 off) {
+            if (one.mesh != engine::MeshId{}) {
+                add({.mesh = one.mesh, .stuff = {}, .look = {}}, one.look, off);
+            }
+        };
         for (std::size_t k = 0; k < car.model->body->parts().size(); ++k) {
+            if (far && car.model->body_looks[k] != engine::MaterialId{}) {
+                ++number;
+                continue;
+            }
             add(car.model->body->parts()[k], car.model->body_looks[k], {});
+        }
+        if (far) {
+            number = 1000;  // no part has this one
+            add_from_afar(*car.model->from_afar, {});
+            std::ranges::for_each(car.model->wheels, [&](const Model::Wheel& wheel) { add_from_afar(*wheel.from_afar, wheel.at); });
+            continue;
         }
         std::size_t look = 0;
         for (const Model::Wheel& wheel : car.model->wheels) {

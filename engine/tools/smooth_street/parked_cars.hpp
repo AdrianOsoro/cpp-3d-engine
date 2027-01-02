@@ -18,7 +18,7 @@ public:
     ~ParkedCars();
     ParkedCars(const ParkedCars&) = delete;
     ParkedCars& operator=(const ParkedCars&) = delete;
-    void fill(engine::Snapshot& into, std::uint64_t first_id) const;
+    void fill(engine::Snapshot& into, engine::Place eye, std::uint64_t first_id) const;
     std::size_t triangles() const { return triangles_; }
 
 private:

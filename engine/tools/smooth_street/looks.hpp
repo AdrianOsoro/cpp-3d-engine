@@ -55,12 +55,15 @@ private:
     };
     void keep_scanned(Papers& to, Cover cover, const engine::Covering* made, const Scans& scans);
     engine::SurfaceMaterial whole(Stuff stuff, const Weather& weather) const;
+    void paint_palette(const Weather& weather);
     engine::SurfaceMaterial whole(Stuff stuff, const Weather& weather, int number, const Tile& tile) const;
 
     engine::Renderer& renderer_;
     std::array<Papers, kCovers> papers_{};
     std::map<int, Tile> tiles_;
     engine::TextureId puddles_{};
+    Papers palette_;
+    float palette_glows_ = 0;
     std::array<engine::MaterialId, kStuffs> materials_{};
 };
 
