@@ -33,7 +33,7 @@ Daylight only(const Light& light) {
 }
 
 struct Stage {
-    explicit Stage(Card& card) : painter(card, kEdge, kEdge, 1), round(painter.keep_shape(ball(64))) {
+    explicit Stage(Card& card, int samples = 1) : painter(card, kEdge, kEdge, samples), round(painter.keep_shape(ball(64))) {
         painter.draw_shadows(ShadowQuality::off), painter.draw_film(false);
     }
     // A dull ball of one metre round (0, 2, 0), from the south and a little above.
@@ -197,14 +197,14 @@ void test_as_reckoned(Card& card, double along, bool walled) {
     }
     const Daylight day = only({});
     double worst = 0;
-    for (const auto& [x, y] : {std::pair{100, 100}, {75, 100}, {125, 100}, {100, 78}, {100, 122}, {80, 85}}) {
+    for (const auto& [x, y] : {std::pair{100, 100}, {75, 100}, {125, 100}, {100, 78}, {100, 122}, {80, 79}, {80, 92}}) {  // none within a pixel of a wall: there the eye's side counts
         // Where the look through that point meets the ball.
         const Vec3 forward = unit({0, -0.6F, -2.6F}), up = unit({0, 2.6F, -0.6F}), from{0, 0.6F, 2.6F};
         const float right = (2 * (static_cast<float>(x) + 0.5F) / kEdge - 1) * 0.4F, high = (1 - 2 * (static_cast<float>(y) + 0.5F) / kEdge) * 0.4F;
         const Vec3 way = unit(forward + Vec3{right, 0, 0} + up * high);
         const float half = dot(from, way), far = -half - std::sqrt(half * half - dot(from, from) + 1);
         const Vec3 normal = from + way * far;
-        const Vec3 light = light_on(all, day, Place{0, 2, 0} + normal, normal, way * -1);
+        const Vec3 light = light_on(all, day, Place{0, 2, 0} + normal, normal);
         const auto is = at(shown, x, y);
         const auto shows = [&](int value, std::size_t colour) {
             const auto next = std::ranges::find_if(scale, [&](const auto& one) { return at(one.second, x, y)[colour] >= value; });
@@ -253,9 +253,10 @@ void test_handed_on(Card& card) {
 }
 
 // A closed room under a bright sky, from within. Its faces go on a hair past each other, as those of cells do: where two walls meet, a point of one may lie on the plane of the
-// other or just behind it, and there it would be lit from outside. Whoever looks along the corners would see a dotted line.
-void test_corners_of_a_dark_room(Card& card) {
-    Stage stage(card);
+// other or just behind it, and there it would be lit from outside. With more samples than one a face that touches only the edge of a pixel is even asked for the light at the middle
+// of that pixel, which may lie far beyond the face. Whoever looks along the corners would see a dotted line.
+void test_corners_of_a_dark_room(Card& card, int samples) {
+    Stage stage(card, samples);
     Jobs jobs;
     constexpr float kHair = 0.002F, kThick = 0.5F;
     const auto room = [](Vec3 half, bool inwards) {
@@ -307,7 +308,7 @@ void test_corners_of_a_dark_room(Card& card) {
             }
         }
     }
-    std::println("in a closed room under a bright sky {} points of {} are lit, the brightest by {} of 255", lit, 36 * kEdge * kEdge, most);
+    std::println("in a closed room under a bright sky, with {} samples, {} points of {} are lit, the brightest by {} of 255", samples, lit, 36 * kEdge * kEdge, most);
     CHECK(lit == 0);
     stage.painter.forget_shape(shown);
 }
@@ -326,7 +327,8 @@ int main() {
     test_cells_do_not_darken_twice(*card);
     test_cells_beyond_the_fine_grid(*card);
     test_handed_on(*card);
-    test_corners_of_a_dark_room(*card);
+    test_corners_of_a_dark_room(*card, 1);
+    test_corners_of_a_dark_room(*card, 8);
     for (const double along : {0.0, 4.5, 30.0}) {  // within the fine grid, between both, and only in the coarse one
         test_as_reckoned(*card, along, false);
         test_as_reckoned(*card, along, true);

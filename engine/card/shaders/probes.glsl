@@ -34,6 +34,13 @@ float held_by(uint corners, vec3 part) {
     return mix(up.x, up.y, part.z);
 }
 
+// With several samples in a pixel, a face that touches only the edge of one is asked for the light at the pixel's middle, and that lies beyond the face: the flatter one looks, the further. Where two walls
+// meet, such a point of one lies behind the other, and would be lit from there. But what the eye sees has the eye's side of every wall before it. So for all that is decided about a point, which
+// cube it is in and on which side of a wall, half a pixel counts for the side of the eye. Where the light itself is looked up does not change.
+const float kHalfPixel = 0.71 / 0.04;  // from the middle to a corner, for each hair that a rectangle grows (kGrow in card/draw_world.cpp)
+const float kFurthestOff = 0.5;        // steps of the grid
+const float kRounding = 0.002;         // too, and there is always so much
+
 // In one grid. `low`, `size`: as `frame` has them; `first`: of its pictures; `cubes`: of those that say how each cube of eight probes is read; `slowly`: there is
 // another grid round it.
 // What they say is a place in the stack, and as the fourth number what lies there. 0: read the grid itself. 2: a small grid, two points each way, for this
@@ -42,17 +49,17 @@ float held_by(uint corners, vec3 part) {
 // for what lies before it, with that for what lies behind it next; or the end, which is such a place again, with 1000 more. What lies behind the point of the fourth number
 // says for each corner of the cube whether it holds on beyond the grid (holding_corners() in view/light_probes.hpp).
 InStack in_grid(vec3 from_eye, vec3 side, vec4 low, vec3 grid, float first, float cubes, bool slowly) {
-    const vec3 there = (from_eye - low.xyz) * low.w, at = there + side * 0.3, last = grid - 1.0, beyond = max(-at, at - last), held = clamp(at, vec3(0.0), last);
+    const vec3 there = (from_eye - low.xyz) * low.w, at = there + side * 0.3, last = grid - 1.0, beyond = max(-at, at - last), on_grid = clamp(at, vec3(0.0), last);
+    const float towards = dot(from_eye, side), leans = abs(towards) < 1e-6 ? 1e-6 : towards, slips = dot(from_eye, frame.forward.xyz) * frame.eye_rest.w * kHalfPixel * low.w;
     const vec2 steps = slowly ? clamp(last.xz * 0.6, 1.0, 16.0) : vec2(1.0), holds = (0.5 + steps - beyond.xz) / steps, size = vec2(textureSize(probes, 0).xy);
-    const vec3 cube = min(floor(held), last - 1.0);
+    const vec3 along = from_eye - side * leans, sure = there - along * min(slips / abs(leans), kFurthestOff / max(length(along), 1e-6)), cube = min(floor(clamp(sure + side * 0.3, vec3(0.0), last)), last - 1.0);
+    const vec3 held = clamp(on_grid, cube, cube + 1.0);
     InStack it = InStack((held.xz + 0.5) / size, first + cube.y, grid.y, held.y - cube.y, clamp(min(1.5 - beyond.y, min(holds.x, holds.y)), 0.0, 1.0));
     if (it.counts == 0.0) {
         return it;
     }
     vec4 to = texelFetch(probes, ivec3(cube.xz, cubes + cube.y), 0);
-    // On which side of a wall the point is, is asked a little before its face, and a little nearer to the eye: where two walls meet, a point of one lies on the plane of the other, or by
-    // rounding behind it, and would be lit from there. What the eye sees has the eye's side of every wall before it.
-    const vec3 asked = there + (side - normalize(from_eye)) * 0.015, outside = max(-asked, asked - last);
+    const vec3 asked = sure + side * 0.015, outside = max(-asked, asked - last);
     const float out_by = clamp(max(outside.x, max(outside.y, outside.z)) * 2.0 - 1.0, 0.0, 1.0);  // further out nobody has looked which side of a wall a point is on
     if (out_by > 0.0) {
         it.counts *= 1.0 - out_by * (1.0 - held_by(uint(fract(to.w) * 256.0 + 0.5), held - cube));
@@ -62,7 +69,8 @@ InStack in_grid(vec3 from_eye, vec3 side, vec4 low, vec3 grid, float first, floa
         const ivec3 tree = ivec3(to.xyz);
         to = texelFetch(probes, tree, 0);
         for (int i = 0; i < 8 && to.w < 900.0; ++i) {
-            const int next = int(length(to.xyz) + 0.5) + (dot(asked - cube, to.xyz) > to.w ? 0 : 1);
+            const float far = length(to.xyz), seen = dot(from_eye, to.xyz), doubt = min(length(to.xyz - side * (seen / leans)) * slips, kFurthestOff * far) + kRounding * far;
+            const int next = int(far + 0.5) + (dot(asked - cube, to.xyz) - to.w > (seen < 0.0 ? -doubt : doubt) ? 0 : 1);
             to = texelFetch(probes, tree + ivec3(next & 15, next >> 4, 0), 0);
         }
         to.w -= 1000.0;

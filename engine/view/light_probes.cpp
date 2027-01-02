@@ -8,7 +8,7 @@ namespace engine {
 namespace {
 
 constexpr float kAside = 0.3F;      // of the way between two probes: so far before a surface its light is looked up, or probes behind it would count
-constexpr float kBeside = 0.015F;   // of the way between two probes: so far before a surface, and so far towards the eye, it is asked on which side of a wall that is
+constexpr float kBeside = 0.015F;   // of the way between two probes: so far before a surface it is asked on which side of a wall that is
 constexpr float kAtLeast = 0.02F;   // for so much what all probes say together counts, or the only one that sees a point would count for nothing if it is far
 
 Vec3 on_side(const std::array<Vec3, 6>& light, Vec3 n) {  // as sky_light_on()
@@ -41,7 +41,7 @@ struct Found {
 };
 
 // `at`: from the box's low corner, in metres. `slowly`: there is something round this grid, and not only the sky.
-Found look_up(const ProbeBox& box, std::span<const Probe> probes, const ProbeWalls* walls, std::span<const std::uint8_t> holds_of, bool slowly, Vec3 at, Vec3 normal, Vec3 to_eye) {
+Found look_up(const ProbeBox& box, std::span<const Probe> probes, const ProbeWalls* walls, std::span<const std::uint8_t> holds_of, bool slowly, Vec3 at, Vec3 normal) {
     const Vec3 in = (at + normal * (kAside * box.apart)) * (1 / box.apart);
     const Vec3 last{static_cast<float>(box.counts.x - 1), static_cast<float>(box.counts.y - 1), static_cast<float>(box.counts.z - 1)};
     const auto beyond = [](float x, float end) { return std::max(-x, x - end); };
@@ -57,7 +57,7 @@ Found look_up(const ProbeBox& box, std::span<const Probe> probes, const ProbeWal
     const auto cell = [](float x, float end) { return std::min(static_cast<std::int32_t>(x), static_cast<std::int32_t>(end) - 1); };
     const Int3 low{cell(held.x, last.x), cell(held.y, last.y), cell(held.z, last.z)};
     const Vec3 part = held - Vec3{static_cast<float>(low.x), static_cast<float>(low.y), static_cast<float>(low.z)};
-    const Vec3 before = at * (1 / box.apart) + (normal + to_eye) * kBeside;
+    const Vec3 before = at * (1 / box.apart) + normal * kBeside;
     const ProbeShares* const seen = walls == nullptr || walls->empty() ? nullptr : walls->shares(low, before - (held - part));
     const Seen those = sees(box, probes, low, seen);
     if (!those.any) {
@@ -154,16 +154,16 @@ std::optional<std::array<Probe, 8>> as_seen(const ProbeBox& box, std::span<const
     return eight;
 }
 
-Vec3 light_within(const LightProbes& all, const Daylight& day, Vec3 at, Vec3 normal, Vec3 to_eye) {
-    const Found fine = all.probes.empty() ? Found{} : look_up(all.box, all.probes, all.walls, all.holds, !all.wide_probes.empty(), at, normal, to_eye);
+Vec3 light_within(const LightProbes& all, const Daylight& day, Vec3 at, Vec3 normal) {
+    const Found fine = all.probes.empty() ? Found{} : look_up(all.box, all.probes, all.walls, all.holds, !all.wide_probes.empty(), at, normal);
     if (fine.known == 1) {
         return fine.light;
     }
-    const Found wide = all.wide_probes.empty() ? Found{} : look_up(all.wide, all.wide_probes, nullptr, {}, true, at - (all.wide.low - all.box.low), normal, to_eye);
+    const Found wide = all.wide_probes.empty() ? Found{} : look_up(all.wide, all.wide_probes, nullptr, {}, true, at - (all.wide.low - all.box.low), normal);
     return over(fine, over(wide, sky_light_on(day, normal)));
 }
-Vec3 light_on(const LightProbes& all, const Daylight& day, Place point, Vec3 normal, Vec3 to_eye) {
-    return light_within(all, day, point - all.box.low, normal, to_eye);
+Vec3 light_on(const LightProbes& all, const Daylight& day, Place point, Vec3 normal) {
+    return light_within(all, day, point - all.box.low, normal);
 }
 
 }  // namespace engine
