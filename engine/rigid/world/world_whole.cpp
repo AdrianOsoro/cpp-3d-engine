@@ -8,13 +8,21 @@
 
 namespace engine::rigid {
 
+Solid solid_in(const Setup& s) {
+    if (!s.hull && s.solid.shape == Shape::hull) {
+        throw std::invalid_argument("a body keeps its hull: give it as Setup::hull, not as its solid");
+    }
+    return s.hull ? solid_of(*s.hull) : s.solid;
+}
+
 Heavy weight_in(const Setup& s) {
     if (!s.weight) {
-        return {weight_of(s.solid, s.density), {}};
+        return {weight_of(solid_in(s), s.density), {}};
     }
     if (s.ground) {
         throw std::invalid_argument("ground never moves, so it cannot have a weight of its own");
     }
+    (void)solid_in(s);
     return checked(*s.weight);
 }
 
@@ -26,7 +34,7 @@ BodyId World::add_whole(std::span<const Setup> parts, Vec3 velocity, Vec3 spin) 
     const bool moves = std::ranges::all_of(parts, [](const Setup& s) { return s.density > 0 || s.weight; });
     std::vector<Heavy> heavy;
     for (const Setup& s : parts) {
-        const Heavy own = moves || s.weight ? weight_in(s) : Heavy{weight_of(s.solid, 1), {}};
+        const Heavy own = moves || s.weight ? weight_in(s) : Heavy{weight_of(solid_in(s), 1), {}};
         heavy.push_back({own.weight, Local{s.where.at - from, evened(s.where.turn)} * own.at});
     }
     const Together all = together(heavy);

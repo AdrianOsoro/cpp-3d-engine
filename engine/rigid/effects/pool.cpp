@@ -112,6 +112,7 @@ Under under(const Solid& solid, Quat turn, float level) {
     switch (solid.shape) {
         case Shape::ball: return under_ball(solid.half.x, level);
         case Shape::capsule: return under_capsule(solid.half, turn, level);
+        case Shape::hull:  // as the box round it, for now
         case Shape::box: break;
     }
     return under_box(solid.half, turn, level);

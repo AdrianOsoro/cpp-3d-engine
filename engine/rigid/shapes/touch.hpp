@@ -9,7 +9,9 @@
 
 namespace engine::rigid {
 
-enum class Shape : std::uint8_t { box, ball, capsule };
+class Hull;
+
+enum class Shape : std::uint8_t { box, ball, capsule, hull };
 
 // The faces of a box: the side it looks to, along x, y, z.
 enum Face : std::uint8_t { kEast = 1, kWest = 2, kUp = 4, kDown = 8, kSouth = 16, kNorth = 32 };
@@ -20,7 +22,8 @@ struct Solid {
     // pushed that way. Without this a crate that slides over a floor of blocks catches on seams that nobody can see.
     std::uint8_t covered = 0;
     Vec3 half{0.5f, 0.5f, 0.5f};  // half of each edge; of a ball x is the radius. A capsule is a line along its y with a skin all
-                                 // round: y is half the line, and x how thick the skin is
+                                 // round: y is half the line, and x how thick the skin is. Of a hull as solid_of() says: the box round it
+    const Hull* hull = nullptr;  // of Shape::hull, see hull.hpp. Who made it keeps it for as long as anybody has this; a body does, see Setup::hull
 };
 
 struct TouchPoint {

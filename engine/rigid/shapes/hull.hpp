@@ -82,4 +82,6 @@ private:
     bool thinned_ = false;
 };
 
+Solid solid_of(const Hull& hull);  // that looks at it, and does not keep it
+
 }  // namespace engine::rigid

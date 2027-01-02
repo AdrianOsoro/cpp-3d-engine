@@ -118,6 +118,8 @@ Vec3 turned_by(const std::array<Spread, 3>& rows, Spread v) { return {static_cas
 
 }  // namespace
 
+Solid solid_of(const Hull& hull) { return {.shape = Shape::hull, .half = hull.outside(), .hull = &hull}; }
+
 Hull::Hull(std::span<const Vec3> points, int most) {
     if (most < 4 || most > kMostCorners) {
         refuse(std::format("it may have 4 to {} corners, not {}", kMostCorners, most));

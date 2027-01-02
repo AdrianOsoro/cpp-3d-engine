@@ -61,7 +61,7 @@ void World::remember(Contact& c, const Contact& was) {
 World::Bound World::just_round(std::uint32_t slot) const {
     const Body& b = bodies_[slot];
     Vec3 wide{b.reach, b.reach, b.reach}, middle;
-    if (b.ground || b.solid.shape == Shape::box) {
+    if (b.ground || b.solid.shape == Shape::box || b.solid.shape == Shape::hull) {
         const Mat3 r = matrix(b.where.turn);
         const auto across = [&](Vec3 row) { return std::abs(row.x) * b.solid.half.x + std::abs(row.y) * b.solid.half.y + std::abs(row.z) * b.solid.half.z; };
         wide = {across(r.row[0]), across(r.row[1]), across(r.row[2])};

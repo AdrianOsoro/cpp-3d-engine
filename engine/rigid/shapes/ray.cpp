@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "engine/rigid/shapes/hull_near.hpp"
+
 namespace engine::rigid {
 
 namespace {
@@ -32,6 +34,13 @@ float enters_box(Vec3 from, Vec3 way, Vec3 half) {
     return outside && in <= out ? in : 1;
 }
 
+float turned_out(Quat turn, float at, Vec3* out) {
+    if (out != nullptr && at < 1) {
+        *out = turned(turn, *out);
+    }
+    return at;
+}
+
 // Which way the surface faces at a point on it.
 Vec3 faces(const Solid& solid, Vec3 at) {
     if (solid.shape != Shape::box) {
@@ -58,6 +67,10 @@ float enters_thick_box(Vec3 from, Vec3 way, Vec3 half, float radius) {
 }
 
 Vec3 nearest_in(const Solid& solid, Vec3 at) {
+    if (solid.shape == Shape::hull) {
+        const NearHull near = nearest_on(*solid.hull, at);
+        return near.far > 0 ? near.at : at;
+    }
     const Vec3 h = solid.half;
     if (solid.shape == Shape::box) {
         return {std::clamp(at.x, -h.x, h.x), std::clamp(at.y, -h.y, h.y), std::clamp(at.z, -h.z, h.z)};
@@ -101,6 +114,10 @@ Vec3 nearest_in(const Solid& solid, Quat turn, Vec3 at) { return turned(turn, ne
 
 float enters(const Solid& solid, Quat turn, Vec3 from, Vec3 way, Vec3* out) {
     from = turned(back(turn), from), way = turned(back(turn), way);
+    if (solid.shape == Shape::hull) {
+        const float at = enters_hull(*solid.hull, from, way, 0, out);
+        return turned_out(turn, at, out);
+    }
     const float at = solid.shape == Shape::ball ? enters_ball(from, way, solid.half.x) : solid.shape == Shape::capsule ? enters_rod({0, solid.half.y, 0}, solid.half.x, from, way) : enters_box(from, way, solid.half);
     if (out != nullptr && at < 1) {
         *out = turned(turn, faces(solid, from + way * at));
@@ -108,7 +125,21 @@ float enters(const Solid& solid, Quat turn, Vec3 from, Vec3 way, Vec3* out) {
     return at;
 }
 
+float enters_thick(const Solid& solid, float thicker, Quat turn, Vec3 from, Vec3 way, Vec3* out) {
+    if (solid.shape == Shape::hull) {
+        const float at = enters_hull(*solid.hull, turned(back(turn), from), turned(back(turn), way), thicker, out);
+        return turned_out(turn, at, out);
+    }
+    Solid grown = solid;
+    grown.half = grown.half + (grown.shape == Shape::box ? Vec3{thicker, thicker, thicker} : Vec3{thicker, 0, 0});
+    return enters(grown, turn, from, way, out);
+}
+
 float ball_enters(const Solid& solid, Quat turn, Vec3 from, Vec3 way, float radius, Vec3* out) {
+    if (solid.shape == Shape::hull) {
+        const float at = ball_enters_hull(*solid.hull, turned(back(turn), from), turned(back(turn), way), radius, out);
+        return turned_out(turn, at, out);
+    }
     if (solid.shape != Shape::box) {
         Solid grown = solid;
         grown.half.x += radius;

@@ -22,9 +22,7 @@ float free_part(const Solid& solid, const Ground* ground, Quat turn, Vec3 start,
             out = enter < 1 ? turned(turn, out) : out;
             return enter == 0 ? 1.0f : enter;
         }
-        Solid grown = solid;
-        grown.half = grown.half + (grown.shape == Shape::box ? Vec3{thicker, thicker, thicker} : Vec3{thicker, 0, 0});
-        return enters(grown, turn, start, by, &out);
+        return enters_thick(solid, thicker, turn, start, by, &out);
     };
     if (const float enter = until(core, way); enter < 1) {
         return enter;

@@ -93,7 +93,7 @@ Sum press(const Explosion& e, const Standing& body, const std::vector<Standing>&
         }
     }
     std::vector<Patch> patches;
-    if (body.solid.shape == Shape::box) {
+    if (body.solid.shape == Shape::box || body.solid.shape == Shape::hull) {  // a hull as the box round it, for now
         cut_box(body.solid.half, patches);
     } else {
         cut_round(body.solid.half.x, body.solid.shape == Shape::capsule ? body.solid.half.y : 0, patches);

@@ -9,6 +9,7 @@
 #include <string>
 
 #include "engine/base/trig.hpp"
+#include "engine/rigid/shapes/hull.hpp"
 
 namespace engine::rigid {
 
@@ -57,6 +58,9 @@ Weight weight_of(const Solid& solid, float density) {
         const float rr = h.x * h.x, middle = density * 2 * kPi * rr * h.y, ends = density * 4 / 3 * kPi * rr * h.x, mass = middle + ends;
         const float tumble = middle * (rr / 4 + h.y * h.y / 3) + ends * (0.4f * rr + h.y * h.y + 0.75f * h.x * h.y), roll = middle * rr / 2 + ends * 0.4f * rr;
         return {mass, {tumble, roll, tumble}};
+    }
+    if (solid.shape == Shape::hull) {
+        return solid.hull->weight(density);
     }
     const float mass = density * 8 * h.x * h.y * h.z;
     return {mass, Vec3{h.y * h.y + h.z * h.z, h.x * h.x + h.z * h.z, h.x * h.x + h.y * h.y} * (mass / 3)};

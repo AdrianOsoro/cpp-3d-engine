@@ -44,11 +44,11 @@ std::uint32_t World::take_slot() {
 // All but its weight and its speed.
 void World::dress(Body& b, const Setup& s) {
     b.where = {s.where.at, evened(s.where.turn)};
-    b.solid = s.solid;
+    b.solid = solid_in(s), b.hull = s.hull;
     b.layers = s.layers, b.sleeps = s.sleeps;
-    b.friction = s.friction, b.bounce = s.bounce, b.rolling = s.solid.shape == Shape::box ? 0 : s.rolling * s.solid.half.x;
-    b.size = std::clamp(2 * thinnest(s.solid), rules_.finest, rules_.coarsest);
-    b.reach = s.solid.shape == Shape::ball ? s.solid.half.x : s.solid.shape == Shape::capsule ? s.solid.half.x + s.solid.half.y : length(s.solid.half);
+    b.friction = s.friction, b.bounce = s.bounce, b.rolling = b.solid.shape == Shape::ball || b.solid.shape == Shape::capsule ? s.rolling * b.solid.half.x : 0;
+    b.size = std::clamp(2 * thinnest(b.solid), rules_.finest, rules_.coarsest);
+    b.reach = b.hull ? b.hull->reach() : b.solid.shape == Shape::ball ? b.solid.half.x : b.solid.shape == Shape::capsule ? b.solid.half.x + b.solid.half.y : length(b.solid.half);
     if (s.ground) {
         b.ground = s.ground;
         b.solid = {.half = (s.ground->high() - s.ground->low()) * 0.5f};
@@ -104,7 +104,7 @@ bool World::remove(BodyId id) {
         }
         bodies_[slot].alive = false;
         ++bodies_[slot].round;
-        bodies_[slot].ground.reset();
+        bodies_[slot].ground.reset(), bodies_[slot].hull.reset();
         free_.push_back(slot);
     }
     --alive_;

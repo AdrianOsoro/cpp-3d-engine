@@ -8,6 +8,9 @@
 #include <utility>
 
 #include "engine/rigid/shapes/capsule.hpp"
+#include "engine/rigid/shapes/hull.hpp"
+#include "engine/rigid/shapes/hull_touch.hpp"
+#include "engine/rigid/shapes/keep_four.hpp"
 #include "engine/rigid/shapes/outline.hpp"
 
 namespace engine::rigid {
@@ -22,29 +25,6 @@ struct Box {
 };
 
 Box box_of(const Solid& s, Quat turn, Vec3 middle) { return {middle, flipped(matrix(turn)).row, s.half, s.covered}; }
-
-// Four points carry as well as eight: the deepest, the one farthest from it, and the farthest to each side of the line between.
-void keep_four(std::array<TouchPoint, 8>& p, int& count, Vec3 away) {
-    if (count <= 4) {
-        return;
-    }
-    const auto best = [&](int from, auto&& worth) {
-        int at = from;
-        float most = -std::numeric_limits<float>::infinity();
-        for (int i = from; i < count; ++i) {
-            if (const float w = worth(p[static_cast<std::size_t>(i)]); w > most) {
-                most = w, at = i;
-            }
-        }
-        std::swap(p[static_cast<std::size_t>(from)], p[static_cast<std::size_t>(at)]);
-    };
-    best(0, [](const TouchPoint& t) { return -t.gap; });
-    best(1, [&](const TouchPoint& t) { const Vec3 d = t.on_a - p[0].on_a; return dot(d, d); });
-    const Vec3 side = cross(p[1].on_a - p[0].on_a, away);
-    best(2, [&](const TouchPoint& t) { return dot(t.on_a - p[0].on_a, side); });
-    best(3, [&](const TouchPoint& t) { return -dot(t.on_a - p[0].on_a, side); });
-    count = 4;
-}
 
 // `flat` gives the plane, with its face `i` that looks along `out`; the nearest face of the other box is cut to its outline.
 void face_points(const Box& flat, std::size_t i, Vec3 out, const Box& other, bool flat_is_b, Vec3 offset, float reach, Touch& result) {
@@ -233,6 +213,7 @@ float volume(const Solid& s) {
     switch (s.shape) {
         case Shape::ball: return 4 * kPi / 3 * s.half.x * s.half.x * s.half.x;
         case Shape::capsule: return kPi * s.half.x * s.half.x * (2 * s.half.y + 4 * s.half.x / 3);
+        case Shape::hull: return static_cast<float>(s.hull->volume());
         case Shape::box: break;
     }
     return 8 * s.half.x * s.half.y * s.half.z;
@@ -243,13 +224,14 @@ Vec3 outside(const Solid& solid) {
     switch (solid.shape) {
         case Shape::ball: return {h.x, h.x, h.x};
         case Shape::capsule: return {h.x, h.y + h.x, h.x};
+        case Shape::hull:
         case Shape::box: break;
     }
     return h;
 }
 
 Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offset, float reach, Fine fine) {
-    // Each pair is worked out one way round only: a box comes first, then a ball.
+    // Each pair is worked out one way round only: a box comes first, then a ball, a capsule and a hull.
     if (a.shape > b.shape) {
         Touch t = touch(b, turn_b, a, turn_a, Vec3{} - offset, reach, fine);
         t.away = Vec3{} - t.away;
@@ -257,6 +239,9 @@ Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offse
             std::swap(p.on_a, p.on_b);
         }
         return t;
+    }
+    if (b.shape == Shape::hull) {
+        return touch_hull(a, turn_a, b, turn_b, offset, reach, fine);
     }
     if (b.shape == Shape::capsule) {
         return touch_capsule(a, turn_a, b, turn_b, offset, reach, fine);

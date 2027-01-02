@@ -26,8 +26,8 @@
 #include "engine/base/jobs.hpp"
 #include "engine/base/rotation.hpp"
 #include "engine/rigid/shapes/ground.hpp"
+#include "engine/rigid/shapes/hull.hpp"
 #include "engine/rigid/shapes/touch.hpp"
-#include "engine/rigid/shapes/weight.hpp"
 #include "engine/rigid/world/box_row.hpp"
 #include "engine/rigid/world/box_tree.hpp"
 #include "engine/rigid/world/joint.hpp"
@@ -36,8 +36,8 @@
 namespace engine::rigid {
 
 struct Setup {
-    Solid solid;
-    Transform where;
+    Solid solid{};
+    Transform where{};
     Vec3 velocity{};           // metres a second
     Vec3 spin{};               // radians a second, about the axis it points along
     float density = 500;       // kg a cubic metre, as wood; 0: it never moves, like ground
@@ -47,6 +47,7 @@ struct Setup {
     float rolling = 0.05f;     // what slows a rolling ball: like friction, but far less. As a football on grass; steel on steel has 0.001
     bool sleeps = true;        // false: it never falls asleep, nor does what it touches or is joined to
     std::shared_ptr<const Ground> ground{};  // then it is this, not `solid`, and never moves, whatever its density. Many may share one
+    std::shared_ptr<const Hull> hull{};      // then it is this, not `solid`, and `where` is that of the hull's own middle and axes, see Hull::lies()
     std::optional<OwnWeight> weight{};  // what it weighs, and then `density` does not count. Its place and its speed are still those of the middle of the solid
 };
 
@@ -249,6 +250,7 @@ private:
         Mat3 loose;                  // 1 / inertia, as the world's axes see it
         Solid solid;
         std::shared_ptr<const Ground> ground;
+        std::shared_ptr<const Hull> hull;  // at which `solid` looks
         float friction = 0, bounce = 0, rolling = 0, reach = 0;  // reach: from the middle to the farthest corner
         float size = 1;              // how thick it is in half metres from its middle to its nearest side, within Rules::finest and coarsest
         std::uint32_t layers = 1;

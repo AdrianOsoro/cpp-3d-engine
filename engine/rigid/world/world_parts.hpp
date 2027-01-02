@@ -16,6 +16,7 @@ namespace engine::rigid {
 constexpr float kRoundedOff = 16 * 0x1p-23f;  // of how far off something is: a float is not to be trusted with less
 
 // What the setup says that it weighs, and where that lies as seen from its solid. Throws as checked() does.
+Solid solid_in(const Setup& s);  // throws std::invalid_argument for a hull that nobody keeps
 Heavy weight_in(const Setup& s);
 
 inline Soft soft(float hertz, float damping, float part) {

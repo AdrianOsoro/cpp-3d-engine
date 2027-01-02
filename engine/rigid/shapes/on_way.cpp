@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <span>
 
+#include "engine/rigid/shapes/hull.hpp"
+
 namespace engine::rigid {
 
 namespace {
@@ -25,7 +27,7 @@ Shares near_part(Vec3 to, Vec3 way, float reach) {
 
 }  // namespace
 
-float thinnest(const Solid& solid) { return solid.shape == Shape::box ? std::min({solid.half.x, solid.half.y, solid.half.z}) : solid.half.x; }
+float thinnest(const Solid& solid) { return solid.shape == Shape::hull ? solid.hull->thinnest() : solid.shape == Shape::box ? std::min({solid.half.x, solid.half.y, solid.half.z}) : solid.half.x; }
 
 bool touches(const Solid& a, const Transform& at, const Solid& b, const Transform& where, float reach) {
     const Touch t = touch(a, at.turn, b, where.turn, where.at - at.at, reach);

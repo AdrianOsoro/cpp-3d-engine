@@ -172,6 +172,7 @@ Touch touch_capsule(const Solid& a, Quat turn_a, const Solid& capsule, Quat turn
     switch (a.shape) {
         case Shape::ball: return ball_capsule(a, line, skin, offset, reach, fine);
         case Shape::capsule: return capsule_capsule(turned(turn_a, {0, a.half.y, 0}), a.half.x, line, skin, offset, reach, fine);
+        case Shape::hull:  // touch_hull() is for those
         case Shape::box: break;
     }
     return box_capsule(a, turn_a, line, skin, offset, reach, fine);
