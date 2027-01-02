@@ -110,7 +110,8 @@ public:
     struct Contact;
     explicit World(Rules rules = {}) : rules_(rules) {}
 
-    BodyId add(const Setup& setup);  // throws std::invalid_argument if nothing can have the weight that it was given
+    // Throws std::invalid_argument if nothing can have the weight that it was given. If that lies off the middle it gives back a limb: Contact::a and b are whole() of it.
+    BodyId add(const Setup& setup);
     bool remove(BodyId id);    // what lay on it wakes up, and its joints are gone. Not one limb alone: only the whole
     // Several solids that hold together for good, as one body: it moves only if each of them has weight. `velocity` is that of their common middle.
     // Each stays a body in the eyes of all who ask what is where, a limb; what is done to it is done to the whole.
@@ -420,7 +421,7 @@ private:
     void break_joints(float seconds);
     static float gapes(const Joint& j);
     void list_apart();
-    static Vec3 arm(const Body& b, Vec3 point);
+    static Vec3 arm(const Body& b, const Body& limb, Vec3 point);
     void find_arms(Contact& c) const;
     float begin(Contact& c, float part, float falls);  // returns the gap where it is least
     void push_again(Contact& c);

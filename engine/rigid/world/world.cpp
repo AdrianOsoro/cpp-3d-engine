@@ -112,24 +112,27 @@ bool World::remove(BodyId id) {
 }
 
 // Where a point of contact has got to since it was found. On a corner it turns with the body; under something round it stays where it is, and of a capsule
-// only the place along its line turns.
-Vec3 World::arm(const Body& b, Vec3 point) {
-    if (b.solid.shape == Shape::ball) {
+// only the place along its line turns. Of a round limb the middle turns with the whole.
+Vec3 World::arm(const Body& b, const Body& limb, Vec3 point) {
+    if (limb.solid.shape != Shape::ball && limb.solid.shape != Shape::capsule) {
+        return engine::turned(b.turned, point);
+    }
+    const bool alone = &b == &limb;
+    const Vec3 middle = alone ? Vec3{} : engine::turned(b.where.turn, limb.lies.at), was = alone ? Vec3{} : engine::turned(back(b.turned), middle);
+    point = point + (middle - was);
+    if (limb.solid.shape == Shape::ball) {
         return point;
     }
-    if (b.solid.shape == Shape::capsule) {
-        const Vec3 now = engine::turned(b.where.turn, {0, 1, 0}), then = engine::turned(back(b.turned), now);
-        const float along = std::clamp(dot(point, then), -b.solid.half.y, b.solid.half.y);
-        return point + (now - then) * along;
-    }
-    return engine::turned(b.turned, point);
+    const Vec3 now = engine::turned(alone ? b.where.turn : b.where.turn * limb.lies.turn, {0, 1, 0}), then = engine::turned(back(b.turned), now);
+    const float along = std::clamp(dot(point - middle, then), -limb.solid.half.y, limb.solid.half.y);
+    return point + (now - then) * along;
 }
 
 void World::find_arms(Contact& c) const {
     const Body &a = bodies_[c.a], &b = bodies_[c.b];
     for (int i = 0; i < c.count; ++i) {
         Contact::Point& p = c.point[static_cast<std::size_t>(i)];
-        p.arm_a = arm(a, p.on_a), p.arm_b = arm(b, p.on_b);
+        p.arm_a = arm(a, bodies_[c.limb_a], p.on_a), p.arm_b = arm(b, bodies_[c.limb_b], p.on_b);
     }
 }
 

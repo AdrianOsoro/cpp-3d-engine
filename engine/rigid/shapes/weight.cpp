@@ -124,7 +124,7 @@ Heavy checked(const OwnWeight& own) {
     const Vec3 main = all.weight.heavy;
     const float largest = std::max({main.x, main.y, main.z});
     for (const float one : {main.x, main.y, main.z}) {
-        if (!(one > 0) || !std::isfinite(1 / one)) {
+        if (!(one > 0) || !std::isfinite(one) || !std::isfinite(1 / one)) {
             refuse(std::format("its inertia about one of its own axes is {} kg m2", one));
         }
     }
