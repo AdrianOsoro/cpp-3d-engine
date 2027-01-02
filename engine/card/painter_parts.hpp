@@ -172,6 +172,8 @@ struct CardParts {
     void draw(CardView& view, const Camera& camera, std::span<const DrawItem> items, bool new_frame);
     void draw_share(CardView& view, double share, Enlarge how);
     void draw_mirrors(CardView& view, bool wanted);
+    void mirror_lamps(bool wanted);
+    bool lamps_mirrored = true;
     void draw_occlusion(CardView& view, bool wanted);
     void draw_glow(CardView& view, bool wanted);
     void adapt_eye(CardView& view, const std::optional<EyeRules>& rules);

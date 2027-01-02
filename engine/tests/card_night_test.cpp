@@ -101,6 +101,36 @@ void test_in_a_mirror(Card& card) {
     }
 }
 
+// What mirrors has an upper end for single bright points. By day that is what is white in the sun, and only when the sun is gone as much as a lamp may be.
+void test_upper_end(Card& card) {
+    Stage stage(card);
+    stage.painter.smooth_over_time(true), stage.painter.draw_occlusion(true), stage.painter.draw_mirrors(true);
+    stage.painter.draw_shadows(ShadowQuality::off);
+    struct Case {
+        float sun, most;  // times the exposure
+        bool lamps = true;  // or the switch is off: then it is the sun at any time
+    };
+    for (const auto& [sun, most, lamps] : {Case{1.25F, 1.25F}, {0.7F, 0.7F}, {0.01F, 4.0F}, {0.05F, 0.05F, false}}) {
+        stage.painter.mirror_lamps(lamps);
+        Daylight day = night();
+        day.to_sun = {0, -1, 0};  // it lights nothing here
+        day.sun_light = Vec3{1, 1, 1} * (sun / kExposure);
+        stage.painter.use_daylight(day);
+        const Camera camera = Camera::looking({0, 3, 5}, {0, 0.3, 0}, 60, kWidth, kHeight);
+        const std::array<ShapeThing, 1> floor{{{.at = sized(placement({{0, -0.05, 0}, {}}, camera.eye), {30, 0.05F, 30}), .surface = {.red = 0, .green = 0, .blue = 0, .rough = 1, .varnish = 1, .varnish_rough = 0.02F}}}};
+        const std::array<ShapeThing, 1> lamp{{{.at = sized(placement({{0, 1, 0}, {}}, camera.eye), {0.6F, 0.6F, 0.6F}), .surface = {.red = 0, .green = 0, .blue = 0, .shines = {5, 5, 5}}}}};
+        stage.painter.forget_pictures();
+        for (int i = 0; i < 60; ++i) {
+            stage.painter.place_shapes(std::array{ShapeGroup{.shape = stage.box, .things = floor}, ShapeGroup{.shape = stage.round, .things = lamp}});
+            stage.painter.draw(camera, {});
+        }
+        const Pixel image = seen_at(camera, {0, -1, 0});
+        const float once = back_from_around({.red = 0, .green = 0, .blue = 0, .rough = 0.02F}, -unit(Place{0, -1, 0} - camera.eye).y).mirrored.x, counts = stage.light_at(image.x, image.y) / once * kExposure;
+        std::println("white in the sun is {:.2f} times as bright as what the eye shows as white: a far brighter lamp counts in varnish as {:.2f}; it should be {:.2f}", sun, counts, most);
+        CHECK(std::abs(counts / most - 1) < (lamps ? 0.05F : 0.2F));  // the last is four steps of 255 dark
+    }
+}
+
 // The bright spot of a lamp on varnish over black, along a line through it. The same with a shadow thrown by nothing.
 void test_on_varnish(Card& card) {
     Stage stage(card);
@@ -170,6 +200,36 @@ void test_around(Card& card) {
     stage.painter.place_lamps({});
 }
 
+// A varnished wall behind the eye: the spot that a lamp makes on it is in the picture of the surroundings too.
+void test_varnish_around(Card& card) {
+    Stage stage(card);
+    stage.painter.smooth_over_time(false);
+    stage.painter.draw_shadows(ShadowQuality::off);
+    constexpr Place kFrom{-4, 2, 1}, kSpot{-4, 2, 7};  // straight behind the lamp
+    const Lamp lamp{.at = {-4, 2, 4}, .light = {0.05F, 0.05F, 0.05F}, .reach = 12};
+    std::array<float, 3> seen{};
+    for (std::size_t i = 0; i < 3; ++i) {
+        const bool varnish = i > 0;
+        stage.painter.mirror_lamps(i < 2);  // last with the switch off
+        const Camera camera = Camera::looking({0, 0, 3}, {0, 0, -4}, 80, kWidth, kHeight);
+        const auto at = [&](Place middle, Vec3 half) { return sized(placement({middle, {}}, camera.eye), half); };
+        const std::array<ShapeThing, 1> mirror{{{at({0, 0, -4.05}, {5, 3.5F, 0.05F}), {.red = 1, .green = 1, .blue = 1, .rough = 0.02F, .metal = 1}}}};
+        const std::array<ShapeThing, 1> back{{{at({0, 0, 7.05}, {6, 4, 0.05F}), {.red = 0.01F, .green = 0.01F, .blue = 0.01F, .varnish = varnish ? 1.0F : 0.0F, .varnish_rough = 0.3F}}}};
+        const std::array<ShapeGroup, 2> groups{{{.shape = stage.box, .things = mirror}, {.shape = stage.box, .things = back, .surrounds = true}}};
+        stage.painter.mirror_around({}), stage.painter.mirror_around(MirrorBox{.from = kFrom, .low = {-6, -4, -5}, .high = {6, 4, 7}});
+        stage.painter.place_shapes(groups);
+        stage.painter.place_lamps({&lamp, 1});
+        stage.painter.draw(camera, {});
+        const Pixel pixel = seen_at(camera, {kSpot.x, kSpot.y, -8 - kSpot.z});
+        seen[i] = stage.light_at(pixel.x, pixel.y, 1);
+    }
+    const Material clear{.red = 0, .green = 0, .blue = 0, .rough = 0.3F};
+    const float spot = lit_by(lamp, lamp.at - kFrom, clear, {0, 0, -1}, kSpot - kFrom).x;
+    std::println("a varnished wall behind the eye: a lamp adds {:.5f} to it in a mirror; straight on it should be {:.5f}", seen[1] - seen[0], spot);
+    CHECK(std::abs((seen[1] - seen[0]) / spot - 1) < 0.1F && std::abs(seen[2] - seen[0]) < 0.02F * spot);
+    stage.painter.place_lamps({});
+}
+
 }  // namespace
 
 int main() {
@@ -182,5 +242,7 @@ int main() {
     keep_driver_loaded();
     test_on_varnish(*card);
     test_around(*card);
+    test_varnish_around(*card);
     test_in_a_mirror(*card);
+    test_upper_end(*card);
 }

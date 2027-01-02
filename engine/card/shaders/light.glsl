@@ -45,10 +45,12 @@ vec2 arrived = vec2(1.0, 0.0);  // and of the light from around, see reaches()
 // `side`: where the flat face itself looks, which is not `normal` on something that only seems round.
 // Returns the light that goes on to the eye; surface.cpp has the same as thrown_back().
 // The glitter of the sun on a wet road goes to the eye, and not to what mirrors the road; and few looks that meet it make a soft mirror grainy. So nothing
-// counts there for more than what is white and lit by the sun. But at night the sun says nothing: a lamp may be as bright as the eye can just still tell from white.
+// counts there for more than what is white and lit by the sun. When that is gone it says nothing, and a lamp may be four times as bright as what the eye shows as
+// white. `day`: 1 until the sun is a degree above the horizon. Exposure is that of the day: an eye that has opened in a dark room shows either as brighter still.
 vec3 without_glitter(vec3 light) {
     const vec3 bright = vec3(0.2126, 0.7152, 0.0722);
-    const float most = max(dot(frame.sun_light.rgb, bright), 4.0 / max(abs(frame.shown.x), 1e-6));
+    const float sun = dot(frame.sun_light.rgb, bright), exposure = max(abs(frame.shown.x), 1e-6), day = frame.sky_light[0].w == 0.0 ? 1.0 : smoothstep(0.1, 0.6, sun * exposure);
+    const float most = mix(4.0 / exposure, sun, day);
     return light * min(1.0, most / max(dot(light, bright), 1e-6));
 }
 
@@ -104,7 +106,7 @@ vec3 lit_face(vec3 colour, vec2 look, vec3 normal, uint side, vec3 from_eye, flo
     const vec3 outward = outward_of(side);
     const float far = length(from_eye);
     if (apart && far < 200.0) {
-        // Each block is painted a little lighter or darker; what it mirrors stays as it is. Not where a pattern makes one surface of them.
+        // Each block is painted a little lighter or darker. What it mirrors stays as it is, but for metal, which mirrors in its own colour. Not where a pattern makes one surface of them.
         const float chance = float(mix_up(cube_at(from_eye, outward, 1)) & 0xffu) / 255.0;
         colour = min(colour * (1.0 + (chance - 0.5) * 0.16 * (1.0 - far / 200.0)), vec3(1.0));
     }

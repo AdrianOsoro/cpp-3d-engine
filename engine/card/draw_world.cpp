@@ -104,7 +104,7 @@ void CardParts::take_surroundings(CardView& view, SDL_GPUCommandBuffer* buffer, 
     for (std::size_t i = 0; i < sides; ++i) {
         const Camera there = surroundings->next_side();
         FrameUniform frame = frame_of(view, there);
-        frame.shown[2] = view.lamps.near_ones()[0], frame.shown[3] = view.lamps.near_ones()[1];
+        frame.shown[2] = lamps_mirrored ? view.lamps.near_ones()[0] : 0, frame.shown[3] = view.lamps.near_ones()[1];
         frame.clouds_see[3] = 0;
         frame.before[3] = four(camera.eye - there.eye, 0);
         SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
@@ -124,6 +124,7 @@ FrameUniform CardParts::frame_of(const CardView& view, const Camera& camera) con
     const Place metres{std::floor(camera.eye.x), std::floor(camera.eye.y), std::floor(camera.eye.z)};
     std::array<std::array<float, 4>, 6> sky_light{};
     std::ranges::transform(day.sky_light, sky_light.begin(), [](Vec3 bright) { return four(bright, 0); });
+    sky_light[0][3] = lamps_mirrored ? 1.0F : 0.0F;
     const float grow = kGrow * 2 * camera.half_width / static_cast<float>(view.scene.width);
     return {four(camera.right, camera.half_width),
                 four(camera.up, camera.half_height),

@@ -91,6 +91,7 @@ int CardPainter::scene_height() const { return parts_->view_in_use->scene.height
 void CardPainter::shift_scene(float right, float down) { parts_->view_in_use->shift = {right, down}; }
 void CardPainter::draw_share(double share, Enlarge how) { parts_->draw_share(*parts_->view_in_use, share, how); }
 void CardPainter::smooth_over_time(bool wanted) { parts_->smooth_over_time(wanted); }
+void CardPainter::mirror_lamps(bool wanted) { parts_->mirror_lamps(wanted); }
 void CardPainter::draw_mirrors(bool wanted) { parts_->draw_mirrors(*parts_->view_in_use, wanted); }
 void CardPainter::draw_occlusion(bool wanted) { parts_->draw_occlusion(*parts_->view_in_use, wanted); }
 void CardPainter::draw_glow(bool wanted) { parts_->draw_glow(*parts_->view_in_use, wanted); }

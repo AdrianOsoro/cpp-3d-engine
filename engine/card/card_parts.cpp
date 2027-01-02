@@ -182,6 +182,13 @@ void CardParts::read_maps() {
     shapes->take(std::move(made));
 }
 
+void CardParts::mirror_lamps(bool wanted) {
+    for (View& one : views) {
+        one.state->changes += wanted != lamps_mirrored ? 1U : 0U;
+    }
+    lamps_mirrored = wanted;
+}
+
 void CardParts::draw_mirrors(CardView& view, bool wanted) {
     view.changes += wanted != view.mirrors ? 1U : 0U;
     view.mirrors = wanted;

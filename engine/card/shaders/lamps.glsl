@@ -3,9 +3,12 @@
 layout(std430, set = 2, binding = LAMPS_AT) readonly buffer LampLists { uvec2 lamp_boxes[16 * 9 * 24]; uint lamp_lists[]; };  // a box: from where in the lists, how many
 layout(std430, set = 2, binding = LAMPS_AT + 1) readonly buffer Lamps { vec4 lamps[]; };  // two each: from the eye, and how far it reaches; its light, and 0 or what lamp_arrives() wants to know
 
+vec3 lamps_on_varnish = vec3(0.0);  // what varnish mirrors of the lamps that the two functions below have met
 #ifdef VARNISH
 vec4 varnish = vec4(0.0);  // where it looks, and how rough it is. Only looked at under_varnish
-vec3 lamps_on_varnish = vec3(0.0);  // and what it mirrors of the lamps that the two functions below have met
+float mirrored_by_varnish(vec3 to_eye, vec3 to_light) { return under_varnish && frame.sky_light[0].w != 0.0 ? back_from_varnish(varnish, to_eye, to_light) : 0.0; }
+#else
+float mirrored_by_varnish(vec3 to_eye, vec3 to_light) { return 0.0; }
 #endif
 
 // As in view/lamps.cpp.
@@ -28,7 +31,9 @@ vec3 light_of_shadowed_lamps(vec3 colour, vec2 look, vec4 at_once, vec3 normal, 
         const float metres = length(way);
         if (metres < where.w && metres >= 1e-4) {
             const vec3 back = light.rgb * back_from_sun(colour, look, at_once, normal, to_eye, way / metres) * lamp_left(metres, where.w);
-            sum += light.w == 0.0 || back == vec3(0.0) ? back : back * lamp_arrives(-way, side, light.w, where.w);
+            const vec3 shines = light.rgb * (mirrored_by_varnish(to_eye, way / metres) * lamp_left(metres, where.w));
+            const float arrives = light.w == 0.0 || (back == vec3(0.0) && shines == vec3(0.0)) ? 1.0 : lamp_arrives(-way, side, light.w, where.w);
+            sum += back * arrives, lamps_on_varnish += shines * arrives;
         }
     }
     return sum;
@@ -53,11 +58,7 @@ vec3 light_of_lamps(vec3 colour, vec2 look, vec4 at_once, vec3 normal, vec3 from
         if (metres < where.w && metres >= 1e-4) {
             const vec3 light = lamps[lamp + 1u].rgb * lamp_left(metres, where.w);
             sum += light * back_from_sun(colour, look, at_once, normal, to_eye, way / metres);
-#ifdef VARNISH
-            if (under_varnish) {
-                lamps_on_varnish += light * back_from_varnish(varnish, to_eye, way / metres);
-            }
-#endif
+            lamps_on_varnish += light * mirrored_by_varnish(to_eye, way / metres);
         }
     }
     return sum;
@@ -81,17 +82,11 @@ vec3 light_of_shadowed_lamps(vec3 colour, vec2 look, vec4 at_once, vec3 normal, 
             const vec4 light = lamps[lamp + 1u];
             const float left = lamp_left(metres, where.w);
             const vec3 back = light.rgb * back_from_sun(colour, look, at_once, normal, to_eye, way / metres) * left;
-#ifdef VARNISH
-            const float shines = under_varnish ? back_from_varnish(varnish, to_eye, way / metres) * left : 0.0;
-#else
-            const float shines = 0.0;
-#endif
+            const float shines = mirrored_by_varnish(to_eye, way / metres) * left;
             if (back != vec3(0.0) || shines > 0.0) {
                 const float arrives = lamp_arrives(-way, side, light.w, where.w);
                 sum += back * arrives;
-#ifdef VARNISH
                 lamps_on_varnish += light.rgb * (shines * arrives);
-#endif
             }
         }
     }
