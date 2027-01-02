@@ -147,14 +147,20 @@ Hull::Hull(std::span<const Vec3> points, int most) {
     hulls::Faceted hull = hulls::faceted(cloud.at, start, flat / cloud.step, most);
     double off = off_of(hull);
     // At the edge of a blade a point can lie near both planes and yet far outside. Then only what is nearer to a plane counts as in it, and in the end only what
-    // is exactly in it: that loses nothing. The same if of all corners that it may have some were put into a plane, and so others were left out for nothing.
-    for (double less = flat / 16; off > kLost * flat && (!hull.thinned || static_cast<int>(hull.corners.size()) < most); less = less > flat / 1000 ? less / 16 : 0) {
-        hulls::Faceted finer = hulls::faceted(cloud.at, start, less / cloud.step, most);
-        if (const double by = off_of(finer); by < off || !hull.thinned || !finer.thinned) {
-            hull = std::move(finer), off = by;
-        }
+    // is exactly in it: that loses nothing.
+    for (double less = flat / 16; off > kLost * flat && !hull.thinned; less = less > flat / 1000 ? less / 16 : 0) {
+        hull = hulls::faceted(cloud.at, start, less / cloud.step, most), off = off_of(hull);
         if (less == 0) {
             break;
+        }
+    }
+    // Some of the corners that it may have can have come to lie in a plane or on an edge, and then others were left out for nothing: so many more are taken.
+    constexpr int kMore = 12;
+    const auto room = [&] { return most - static_cast<int>(hull.corners.size()); };
+    for (int more = 1; more <= kMore && hull.thinned && room() > 0 && off > kLost * flat; ++more) {
+        hulls::Faceted fuller = hulls::faceted(cloud.at, start, flat / cloud.step, most + more);
+        if (const double by = off_of(fuller); static_cast<int>(fuller.corners.size()) <= most && by < off) {
+            hull = std::move(fuller), off = by;
         }
     }
     if (hull.corners.empty()) {
