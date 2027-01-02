@@ -16,7 +16,7 @@
 namespace engine {
 
 // keep() and change() copy what they are given. They throw std::invalid_argument if it does not fit (must_fit() of each says when), and keep() throws
-// NoRoom (platform/painter.hpp) if there is no memory left for it; then all that was kept before is still good. To change or forget what is not there, or no longer, is a mistake
+// NoRoom (base/no_room.hpp) if there is no memory left for it; then all that was kept before is still good. To change or forget what is not there, or no longer, is a mistake
 // that the log tells, and nothing happens. What is forgotten may still be in a snapshot: then a mesh is not drawn, a material is plain and white, and a
 // material without its texture is plain.
 class Renderer {
@@ -48,7 +48,9 @@ public:
     virtual void use_patterns(const Patterns& patterns) = 0;
 
     // One picture for each view, all of the same moment. Each ViewId may be there once; a view that cannot be drawn (can_draw()) is left out, and the log
-    // tells. The snapshot is the caller's again as soon as this returns.
+    // tells. The snapshot is the caller's again as soon as this returns. What it holds and this renderer cannot draw is never passed over in silence: a part
+    // that it does not take (Snapshot::must_take()) is a std::invalid_argument, and of what a view asks for in vain the log tells (can_draw()).
+    // CardRenderer does not ask must_take() yet: it has to, as soon as there is a CellStore on the card whose meshes a part can name.
     virtual void draw(const Snapshot& snapshot, std::span<const View> views) = 0;
     // Gives back what the pictures of this view have left behind. If it is drawn again, it begins anew.
     virtual void forget_view(ViewId view) = 0;

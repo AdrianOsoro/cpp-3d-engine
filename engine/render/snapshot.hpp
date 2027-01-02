@@ -13,11 +13,13 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "engine/base/maths.hpp"
 #include "engine/base/rotation.hpp"
 #include "engine/render/ids.hpp"
+#include "engine/render/snapshot_parts.hpp"
 #include "engine/view/lamps.hpp"
 #include "engine/view/mirror_box.hpp"
 #include "engine/view/puff.hpp"
@@ -64,10 +66,50 @@ public:
     // than kFarthestPlace. Nothing is better than a mesh across the whole picture. Whether a renderer still has the mesh, only that one knows.
     // `bones` may not point into this snapshot. Throws std::length_error beyond 2^32 - 1 instances or bones.
     bool add(const Instance& instance);
+
+    // Places for so many instances, to be filled from several threads at once. In the end the snapshot is the same, to the last byte, as if one thread had
+    // added them one after another in the order of their numbers; whatever was refused or never set is left out.
+    class Block {
+    public:
+        std::size_t size() const { return count_; }
+        // As add(). From any thread, but each number from one alone; said twice, the last counts.
+        bool set(std::size_t number, const Instance& instance) const;
+
+    private:
+        friend class Snapshot;
+        Snapshot* into_ = nullptr;
+        std::size_t count_ = 0, first_ = 0, first_bone_ = 0, bones_each_ = 0;
+    };
+    // `fill` gets the Block and returns when all threads are done with it:
+    //   snapshot.add_block(people.size(), kBones, [&](const Snapshot::Block& block) { jobs.for_each(block.size(), [&](std::size_t i) { block.set(i, shown(people[i])); }); });
+    // None may have more than `bones_each` bones. Returns how many are in it now. If `fill` throws, none is. Until it returns, the block alone may be written
+    // to: add(instance), reserve(), clear() and another block throw std::logic_error, and a copy of the snapshot is worth nothing.
+    template <typename Fill>
+    std::size_t add_block(std::size_t count, std::size_t bones_each, Fill&& fill) {
+        const Block block = begin_block(count, bones_each);
+        try {
+            std::forward<Fill>(fill)(block);
+        } catch (...) {
+            drop_block(block);
+            throw;
+        }
+        return end_block(block);
+    }
+    template <typename Fill>
+    std::size_t add_block(std::size_t count, Fill&& fill) { return add_block(count, 0, std::forward<Fill>(fill)); }
+
     bool add(const Lamp& lamp);
     bool add(const Puff& puff);
     bool add(const WaterSurface& water);
     bool mirror_around(const MirrorBox& box);  // see Painter::mirror_around()
+
+    // What a module has to show, found by its type and filled by that module: snapshot.part<CellsShown>(). See snapshot_parts.hpp.
+    template <SnapshotPart T>
+    T& part() { return module_parts_.get<T>(); }
+    template <SnapshotPart T>
+    const T* find_part() const { return module_parts_.find<T>(); }  // nothing if there is none, or an empty one
+    // For every renderer, before it draws: which kinds it takes. Throws std::invalid_argument if there is another one, for nobody would draw it.
+    void must_take(std::span<const PartKind> kinds) const { module_parts_.must_be_among(kinds); }
 
     // Too large to copy for each picture, and they change only with the sun. Nobody may write to them any more.
     std::shared_ptr<const Daylight> day;        // none: afternoon()
@@ -101,9 +143,15 @@ private:
     template <typename T>
     std::span<const T> first(const std::vector<T>& all) const { return {all.data(), count_}; }
     void make_room(std::size_t instances);
+    void must_be_closed() const;  // no block is being filled
+    void put(std::size_t place, const Instance& one, Bones range);
+    Block begin_block(std::size_t count, std::size_t bones_each);
+    void drop_block(const Block& block);
+    std::size_t end_block(const Block& block);
 
     // All of them have room_ entries, of which count_ are used: so one question for each instance, and not one for each of these.
     std::size_t count_ = 0, room_ = 0;
+    bool filling_ = false;  // a block
     std::vector<Place> places_;
     std::vector<Quat> turns_;
     std::vector<Vec3> sizes_;
@@ -120,6 +168,7 @@ private:
     std::vector<Puff> puffs_;
     std::vector<WaterSurface> waters_;
     std::optional<MirrorBox> mirror_box_;
+    SnapshotParts module_parts_;
 };
 
 }  // namespace engine
