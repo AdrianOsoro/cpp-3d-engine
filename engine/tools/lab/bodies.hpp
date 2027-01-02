@@ -1,5 +1,5 @@
-// Rigid bodies as a scene shows them: boxes as models, capsules as shapes of triangles, and balls too, in two shades so that one sees them roll. What
-// sleeps is darker.
+// Rigid bodies as a scene shows them: boxes as models, capsules and hulls as shapes of triangles, and balls too, in two shades so that one sees them
+// roll. What sleeps is darker.
 #pragma once
 
 #include <algorithm>
@@ -12,7 +12,9 @@
 
 #include "engine/app/game.hpp"
 #include "engine/base/rotation.hpp"
+#include "engine/rigid/shapes/hull.hpp"
 #include "engine/rigid/world/world.hpp"
+#include "engine/tools/lab/flat_faces.hpp"
 #include "engine/view/model.hpp"
 
 namespace lab {
@@ -43,6 +45,9 @@ public:
         for (const Pill& pill : pills_) {
             painter_.forget_shape(pill.shape);
         }
+        for (const Stone& stone : stones_) {
+            painter_.forget_shape(stone.shape);
+        }
         for (const Kind& kind : kinds_) {
             painter_.forget_model(kind.model);
         }
@@ -58,13 +63,17 @@ public:
             pill.things.clear();
             pill.who.clear();
         }
+        for (Stone& stone : stones_) {
+            stone.things.clear();
+            stone.who.clear();
+        }
         for (Kind& kind : kinds_) {
             kind.placements.clear();
             kind.variants.clear();
             kind.who.clear();
         }
     }
-    // `who`: see DrawItem::thing.
+    // `who`: see DrawItem::thing. A hull has to stay for as long as this does: it is known again by where it lies in memory.
     void draw(engine::Picture& picture, const engine::rigid::Solid& solid, const engine::Transform& at, engine::Colour colour, bool asleep, std::uint64_t who) {
         if (solid.shape == engine::rigid::Shape::ball) {
             const float size = solid.half.x;
@@ -80,6 +89,13 @@ public:
             const engine::Material now = seen(colour, 1, asleep);
             pill.things.push_back({placement(at, picture.camera.eye), {now.red, now.green, now.blue}});
             pill.who.push_back(who);
+            return;
+        }
+        if (solid.shape == engine::rigid::Shape::hull) {
+            Stone& stone = stone_of(*solid.hull);
+            const engine::Material now = seen(colour, 1, asleep);
+            stone.things.push_back({placement(at, picture.camera.eye), {now.red, now.green, now.blue}});
+            stone.who.push_back(who);
             return;
         }
         Kind& kind = kind_of(solid.half, colour);
@@ -102,12 +118,21 @@ public:
         for (const Pill& pill : pills_) {
             shapes_.push_back({.shape = pill.shape, .things = pill.things, .who = pill.who});
         }
+        for (const Stone& stone : stones_) {
+            shapes_.push_back({.shape = stone.shape, .things = stone.things, .who = stone.who});
+        }
         painter_.place_shapes(shapes_);
     }
 
 private:
     struct Pill {  // all capsules of one size
         engine::Vec3 half;
+        engine::ShapeHandle shape{};
+        std::vector<engine::ShapeThing> things;
+        std::vector<std::uint64_t> who;
+    };
+    struct Stone {  // all bodies that share one hull
+        const engine::rigid::Hull* hull;
         engine::ShapeHandle shape{};
         std::vector<engine::ShapeThing> things;
         std::vector<std::uint64_t> who;
@@ -134,6 +159,14 @@ private:
         }
         return pills_.emplace_back(Pill{half, painter_.keep_shape(engine::capsule(half.x, half.y, 32)), {}, {}});
     }
+    Stone& stone_of(const engine::rigid::Hull& hull) {
+        for (Stone& stone : stones_) {
+            if (stone.hull == &hull) {
+                return stone;
+            }
+        }
+        return stones_.emplace_back(Stone{&hull, painter_.keep_shape(flat_faces(hull)), {}, {}});
+    }
     Kind& kind_of(engine::Vec3 half, engine::Colour colour) {
         for (Kind& kind : kinds_) {
             if (kind.half == half && kind.colour == colour) {
@@ -153,6 +186,7 @@ private:
     engine::Painter& painter_;
     std::vector<Kind> kinds_;
     std::vector<Pill> pills_;
+    std::vector<Stone> stones_;
     std::vector<engine::ModelGroup> groups_;
     std::array<engine::ShapeHandle, 2> halves_{};
     std::array<std::vector<engine::ShapeThing>, 2> balls_;

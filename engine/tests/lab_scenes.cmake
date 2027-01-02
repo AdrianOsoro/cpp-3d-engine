@@ -37,6 +37,7 @@ set(steps_People_with_bones 2700)  # all have been round, and the scene has chec
 set(steps_Pictures_on_surfaces 100)
 set(steps_Slope_and_wall 600)
 set(steps_Square_from_a_text 325)  # the red chair has just passed, and all lamps have heard it
+set(steps_Stones 1205)  # all lie still, and the scene has checked it
 set(steps_Street_after_rain 60)
 set(steps_Timber_tower 565)  # it lies, and the scene has checked where
 set(steps_Tower_and_ball 600)
