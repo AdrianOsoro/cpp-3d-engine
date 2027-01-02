@@ -1,0 +1,1 @@
+engine_test(packed_picture_test LINK engine_render)

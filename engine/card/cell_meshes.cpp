@@ -32,6 +32,45 @@ Rectangle to_rectangle(const Vertex* corners, std::uint32_t cells) {
     return {corners[0].place, corners[0].look, size(u_axis_of(side)) | size(v_axis_of(side)) << 9, cells};
 }
 
+Vec3 place_of(const Vertex& v) { return {static_cast<float>(v.x()), static_cast<float>(v.y()), static_cast<float>(v.z())}; }
+
+void take_in(CardParts::Panes& all, Vec3 low, Vec3 high) {
+    if (all.count++ == 0) {
+        all.low = low, all.high = high;
+    }
+    all.low = {std::min(all.low.x, low.x), std::min(all.low.y, low.y), std::min(all.low.z, low.z)};
+    all.high = {std::max(all.high.x, high.x), std::max(all.high.y, high.y), std::max(all.high.z, high.z)};
+}
+
+// Glass by side, and for each side by plane: what stands between two windows of one section is then drawn between them. A side with many planes, as the edges of
+// many small panes have, stays one, or there would be a command for each.
+std::vector<CardParts::Panes> sort_glass(std::span<const Vertex> corners, std::vector<const Vertex*>& sorted, std::uint32_t first) {
+    constexpr int kMostPlanes = 4;
+    const auto plane = [](const Vertex* v) { return along(*v, axis_of(v->side())); };
+    sorted.clear();
+    for (std::size_t i = 0; i < corners.size(); i += 4) {
+        sorted.push_back(&corners[i]);
+    }
+    std::ranges::stable_sort(sorted, {}, [&](const Vertex* v) { return std::pair(v->side(), plane(v)); });
+    std::vector<CardParts::Panes> glass;
+    for (auto from = sorted.begin(); from != sorted.end();) {
+        const Side side = (*from)->side();
+        const auto to = std::find_if(from, sorted.end(), [&](const Vertex* v) { return v->side() != side; });
+        int planes = 1;
+        for (auto i = from + 1; i != to; ++i) {
+            planes += plane(*i) != plane(i[-1]) ? 1 : 0;
+        }
+        for (auto i = from; i != to; ++i) {
+            if (i == from || (planes <= kMostPlanes && plane(*i) != plane(i[-1]))) {
+                glass.push_back({.side = side, .first = first + static_cast<std::uint32_t>(i - sorted.begin()), .count = 0, .low = {}, .high = {}});
+            }
+            take_in(glass.back(), place_of((*i)[0]), place_of((*i)[2]));
+        }
+        from = to;
+    }
+    return glass;
+}
+
 }  // namespace
 
 void CardPainter::use_materials(std::span<const Material> materials) {
@@ -50,6 +89,12 @@ void CardPainter::use_materials(std::span<const Material> materials) {
 MeshHandle CardPainter::keep(const Mesh& mesh) {
     CardParts& p = *parts_;
     CardParts::Kept kept;
+    thread_local std::vector<const Vertex*> glass;
+    kept.glass = sort_glass(mesh.layer(Layer::see_through), glass, static_cast<std::uint32_t>(mesh.layer(Layer::solid).size() + mesh.layer(Layer::cut_out).size()) / 4);
+    const std::span<const Vertex> water = mesh.layer(Layer::water);
+    for (std::size_t i = 0; i < water.size(); i += 4) {
+        take_in(kept.water, place_of(water[i]), place_of(water[i + 2]));
+    }
     const auto each = [&](auto what) {
         const auto part = [&](std::span<const Vertex> corners, std::size_t to, bool by_side) {
             for (std::size_t i = 0; i < corners.size(); i += 4) {
@@ -58,7 +103,9 @@ MeshHandle CardPainter::keep(const Mesh& mesh) {
         };
         part(mesh.layer(Layer::solid), CardParts::kSolid, true);
         part(mesh.layer(Layer::cut_out), CardParts::kCutOut, true);
-        part(mesh.layer(Layer::see_through), CardParts::kGlass, false);
+        for (const Vertex* const pane : glass) {
+            what(CardParts::kGlass, pane);
+        }
         part(mesh.layer(Layer::water), CardParts::kWater, false);
         for (const Side side : kSides) {
             part(mesh.skirt(side), CardParts::kSkirts + index_of(side), false);

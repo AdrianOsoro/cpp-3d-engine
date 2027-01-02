@@ -9,13 +9,16 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <variant>
 #include <vector>
 
+#include "engine/base/no_room.hpp"
 #include "engine/platform/draw_item.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/material.hpp"
 #include "engine/view/mirror_box.hpp"
 #include "engine/view/model.hpp"
+#include "engine/view/packed_texture.hpp"
 #include "engine/view/relief.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/texture.hpp"
@@ -65,12 +68,6 @@ struct ShapeGroup {
     std::uint64_t stays = 0;
 };
 
-// Thrown by keep() when the painter has no memory left for another mesh. All that it holds already stays good, so whoever
-// draws the world can do with less detail.
-struct NoRoom : std::runtime_error {
-    using std::runtime_error::runtime_error;
-};
-
 class Painter {
 public:
     virtual ~Painter() = default;
@@ -98,7 +95,7 @@ public:
         std::ranges::transform(all.reliefs, std::back_inserter(patterns.reliefs), largest);
         use_patterns(patterns);  // one that has no use for the smaller ones
     }
-    virtual MeshHandle keep(const Mesh& mesh) = 0;
+    virtual MeshHandle keep(const Mesh& mesh) = 0;  // throws NoRoom if there is no memory left for it
     // From now on the handle shows nothing, whatever is kept later. To use it still is a mistake, which the log tells.
     virtual void forget(MeshHandle mesh) = 0;
     // Models of things that move. A painter that cannot draw them leaves them out.
@@ -117,8 +114,22 @@ public:
     virtual void forget_textures(TextureHandle) {}
     // The same for reliefs, see view/relief.hpp. They are given back with forget_textures() too.
     virtual TextureHandle keep_reliefs(std::span<const Relief>) { return {}; }
+    // A picture or a relief as the converter has packed it, in place of a single one of those. Who takes none that are packed gets it unpacked.
+    virtual TextureHandle keep_packed(const PackedTexture& packed) {
+        const auto is = plain(packed);
+        if (const Image* const colours = std::get_if<Image>(&is)) {
+            return keep_textures({colours, 1});
+        }
+        if (const Relief* const relief = std::get_if<Relief>(&is)) {
+            return keep_reliefs({relief, 1});
+        }
+        throw std::invalid_argument("a painter keeps pictures and reliefs, and no numbers for SurfaceMaps");
+    }
     // Lamps that light what is near them, in all pictures from now on until told otherwise. The span stays the caller's, as with models.
     virtual void place_lamps(std::span<const Lamp>) {}
+    // Whether varnish mirrors lamps, and whether they light the picture of the surroundings. They do, unless told otherwise. What the picture itself shows, lit windows
+    // and things that glow, is mirrored as bright as it is in any case.
+    virtual void mirror_lamps(bool) {}
     // Smoke, fire and sparks, in the same way. The software painter leaves them out.
     virtual void place_puffs(std::span<const Puff>) {}
     // The light that spreads from cell to cell, from now on: without it the sky lights the inside of a house as if it had no roof. Only for

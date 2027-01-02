@@ -5,11 +5,13 @@
 #include <stdexcept>
 #include <tuple>
 #include <utility>
+#include <variant>
 
 #include "engine/base/log.hpp"
 #include "engine/render/from_eye.hpp"
 #include "engine/render/snapshot.hpp"
 #include "engine/view/daylight.hpp"
+#include "engine/view/packed_texture.hpp"
 
 namespace engine::still {
 
@@ -22,6 +24,10 @@ constexpr const char* kLog = "still";
 StillRenderer::StillRenderer(Jobs& jobs, const Rules& rules) : jobs_(jobs), rules_(rules) {}
 
 MeshId StillRenderer::keep(const Shape& mesh) { return meshes_.add(kept_mesh(mesh)); }
+MeshId StillRenderer::keep(const Shape& mesh, const ShapeLevels& levels) {
+    must_fit(levels, mesh.corners.size());
+    return keep(mesh);
+}
 void StillRenderer::change(MeshId mesh, std::span<const ShapeCorner> corners) {
     KeptMesh* const kept = meshes_.find(mesh);
     if (kept == nullptr) {
@@ -60,6 +66,7 @@ void StillRenderer::forget(MaterialId material) {
 TextureId StillRenderer::keep(const Image& colours) { return pictures_kept_.add(std::make_shared<const KeptPicture>(colours)); }
 TextureId StillRenderer::keep(const Relief& relief) { return pictures_kept_.add(std::make_shared<const KeptPicture>(relief)); }
 TextureId StillRenderer::keep(const NumberImage& numbers) { return pictures_kept_.add(std::make_shared<const KeptPicture>(numbers)); }
+TextureId StillRenderer::keep(const PackedTexture& packed) { return std::visit([this](const auto& picture) { return keep(picture); }, plain(packed)); }
 void StillRenderer::change_picture(TextureId texture, PictureOf to) {
     if (PictureOf* const kept = pictures_kept_.find(texture); kept != nullptr && (*kept)->kind() == to->kind()) {
         *kept = std::move(to);
@@ -70,6 +77,9 @@ void StillRenderer::change_picture(TextureId texture, PictureOf to) {
 void StillRenderer::change(TextureId texture, const Image& to) { change_picture(texture, std::make_shared<const KeptPicture>(to)); }
 void StillRenderer::change(TextureId texture, const Relief& to) { change_picture(texture, std::make_shared<const KeptPicture>(to)); }
 void StillRenderer::change(TextureId texture, const NumberImage& to) { change_picture(texture, std::make_shared<const KeptPicture>(to)); }
+void StillRenderer::change(TextureId texture, const PackedTexture& to) {
+    std::visit([&](const auto& picture) { change(texture, picture); }, plain(to));
+}
 void StillRenderer::forget(TextureId texture) {
     if (!pictures_kept_.remove(texture)) {
         log_warning(kLog, "a picture that is not there was forgotten");
@@ -131,6 +141,8 @@ void StillRenderer::fill(World& world, const Snapshot& snapshot, Place eye, std:
 }
 
 void StillRenderer::draw(const Snapshot& snapshot, std::span<const View> views) {
+    snapshot.must_take({});
+    tell_unmet(views, {.cut = true, .passed = true});  // each picture stands by itself, and its eye has had all the time it needs
     const Daylight& day = snapshot.day ? *snapshot.day : afternoon();
     for (const View& view : views) {
         if (!can_draw(view)) {

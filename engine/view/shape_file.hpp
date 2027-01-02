@@ -1,7 +1,7 @@
 // A model made of triangles, and its file: what engine_convert makes from glTF and a game loads.
 //   "SHPE", u32 version, u64 checksum of the rest, then the rest: sections, each with four letters that say what it is, a u64 length and so many bytes. All numbers
 //   are little-endian. shape_file.cpp lists the sections. What models get later becomes a section of its own, and no new version: a program that does not know it
-//   skips it and says so.
+//   skips it and says so. Only if what was there is written otherwise does the version go up: then older files have to be converted anew, and the error says with what.
 // A file may come from anywhere, so reading it checks everything, and a wrong one is a std::runtime_error.
 #pragma once
 
@@ -17,8 +17,10 @@
 #include "engine/base/bytes.hpp"
 #include "engine/base/maths.hpp"
 #include "engine/base/rotation.hpp"
+#include "engine/view/packed_texture.hpp"
 #include "engine/view/relief.hpp"
 #include "engine/view/shape.hpp"
+#include "engine/view/shape_levels.hpp"
 #include "engine/view/surface_maps.hpp"
 #include "engine/view/texture.hpp"
 
@@ -72,6 +74,7 @@ struct ShapePart {
         friend bool operator==(const Before&, const Before&) = default;
     };
     std::vector<Before> before{};
+    ShapeLevels levels{};  // simpler ones for when it is far away, or none. Of the whole part: a piece of it taken out by piece_of() has none
 };
 Shape without_maps(const ShapePart& part);  // its shape with `before` put in
 // A lamp of the original, in the units of glTF. Nobody lights it yet.
@@ -123,7 +126,11 @@ struct ShapeModel {  // in metres, +y up, its front looks to -z
     std::vector<ShapeLamp> lamps{};
     std::vector<ShapeNode> nodes{};  // or none, if nobody knows them
     std::vector<ShapeMesh> meshes{};
+    // The same pictures as the graphics card reads them: each list is empty, or as long as the one it belongs to. What is packed here has no points there, and of `numbers` only its kind.
+    std::vector<PackedTexture> packed_pictures{}, packed_reliefs{}, packed_numbers{};
 };
+// Packs all pictures that are larger than a few points, which takes some seconds for a large model, and lets go of their points.
+void pack_pictures(ShapeModel& model, Jobs& jobs);
 // As Placement, but exact: a long chain of floats would be some hundredths of a millimetre off.
 using ExactPlacement = std::array<double, 12>;
 inline constexpr ExactPlacement kAtTheMiddle{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
@@ -140,6 +147,7 @@ Shape piece_of(const ShapeModel& model, const ShapeMesh& mesh, const ShapePiece&
 // number is not finite or out of its bounds.
 void must_fit(const ShapeModel& model);
 void must_fit_nodes(const ShapeModel& model);  // the part of it that is about nodes and meshes
+void must_fit_pictures(const ShapeModel& model);  // and about pictures, packed or not
 
 Bytes packed(const ShapeModel& model);
 // `unknown` gets one line for each section that this program does not know, in words for the user. Without it the log tells.

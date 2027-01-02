@@ -65,6 +65,7 @@ public:
     TextureHandle keep_textures(std::span<const Image> layers) override;
     void forget_textures(TextureHandle textures) override;
     TextureHandle keep_reliefs(std::span<const Relief> layers) override;
+    TextureHandle keep_packed(const PackedTexture& packed) override;
     void place_shapes(std::span<const ShapeGroup> groups) override;
     void place_lamps(std::span<const Lamp> lamps) override;
     void place_puffs(std::span<const Puff> puffs) override;
@@ -112,6 +113,7 @@ public:
     // Smooth things and water mirror what stands around them, as far as the picture before shows it, and else the sky as without this. Only together
     // with draw_occlusion(), whose depths it reads.
     void draw_mirrors(bool wanted);
+    void mirror_lamps(bool wanted) override;
     // The next picture has nothing to do with the last ones. For another size, and an eye that is suddenly far away, this happens by itself.
     void forget_pictures();
     int scene_width() const;  // how many pixels the scene is drawn with

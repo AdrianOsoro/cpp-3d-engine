@@ -6,6 +6,7 @@
 #include "onto_map.glsl"
 
 void main() {
-    const vec3 at = place_in(things[first.x + gl_InstanceIndex], corners[gl_VertexIndex].at.xyz) + shift.xyz;
+    const CardCorner corner = corners[gl_VertexIndex];
+    const vec3 at = place_in(things[first.x + gl_InstanceIndex], vec3(corner.x, corner.y, corner.z)) + shift.xyz;
     gl_Position = onto_map(at);
 }

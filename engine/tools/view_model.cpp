@@ -32,7 +32,7 @@ void make_picture(CardRenderer& renderer, Viewed& viewed, const Options& options
     Snapshot snapshot;
     viewed.play(options.movement, options.second);
     viewed.fill(snapshot);
-    write_file(options.picture, png_of(options.width, options.height, settled_picture(renderer, snapshot, view, options.smooth)));
+    write_file(options.picture, png_of(options.width, options.height, settled_picture(renderer, snapshot, view, options.smooth, options.whole)));
 }
 
 void open_window(Card& card, CardRenderer& renderer, Viewed& viewed, const Options& options) {
@@ -45,7 +45,7 @@ void open_window(Card& card, CardRenderer& renderer, Viewed& viewed, const Optio
     double hour = options.hour, moved = options.second;
     bool smooth = options.smooth, moves = true, changed = true;
     std::size_t movement = options.movement;
-    renderer.look(ViewId{}, kLook);
+    renderer.look(ViewId{}, look_of(options.whole));
     Snapshot snapshot;
     const Stopwatch since;
     double before = 0;

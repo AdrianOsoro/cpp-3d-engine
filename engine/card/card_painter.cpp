@@ -65,6 +65,7 @@ void CardPainter::forget_shape(ShapeHandle shape) { parts_->shapes->forget(shape
 void CardPainter::change_shape(ShapeHandle shape, std::span<const ShapeCorner> corners) { parts_->shapes->change(shape, corners); }
 TextureHandle CardPainter::keep_textures(std::span<const Image> layers) { return parts_->shapes->textures().keep(layers); }
 TextureHandle CardPainter::keep_reliefs(std::span<const Relief> layers) { return parts_->shapes->textures().keep(layers); }
+TextureHandle CardPainter::keep_packed(const PackedTexture& packed) { return parts_->shapes->textures().keep(packed); }
 void CardPainter::forget_textures(TextureHandle textures) { parts_->shapes->textures().forget(textures); }
 void CardPainter::place_shapes(std::span<const ShapeGroup> groups) { parts_->view_in_use->shapes.place(groups); }
 void CardPainter::place_lamps(std::span<const Lamp> lamps) { parts_->view_in_use->lamps.place(lamps); }
@@ -91,6 +92,7 @@ int CardPainter::scene_height() const { return parts_->view_in_use->scene.height
 void CardPainter::shift_scene(float right, float down) { parts_->view_in_use->shift = {right, down}; }
 void CardPainter::draw_share(double share, Enlarge how) { parts_->draw_share(*parts_->view_in_use, share, how); }
 void CardPainter::smooth_over_time(bool wanted) { parts_->smooth_over_time(wanted); }
+void CardPainter::mirror_lamps(bool wanted) { parts_->mirror_lamps(wanted); }
 void CardPainter::draw_mirrors(bool wanted) { parts_->draw_mirrors(*parts_->view_in_use, wanted); }
 void CardPainter::draw_occlusion(bool wanted) { parts_->draw_occlusion(*parts_->view_in_use, wanted); }
 void CardPainter::draw_glow(bool wanted) { parts_->draw_glow(*parts_->view_in_use, wanted); }
