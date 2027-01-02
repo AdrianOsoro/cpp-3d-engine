@@ -1059,10 +1059,9 @@ void Life::advance(Passerby& w) {
             stand();
             // A bus that turns here may need the place where they stand, and wait for them as they for it.
             if (network_.is_real() && w.waited > kGivesUp && std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
-                    constexpr double kHardBy = 0.4;
                     const Bodies b = traffic_.bodies(v);
                     const Body me{w.pose.at, w.pose.along_x, w.pose.along_z, 0, kWalkerSize, kWalkerSize};
-                    return v.speed <= 0 && distance(b.vehicle.middle, me.middle) < 20 && (touch(b.vehicle, me, kHardBy) || (b.trailer && touch(*b.trailer, me, kHardBy)));
+                    return v.speed <= 0 && distance(b.vehicle.middle, me.middle) < 20 && (touch(b.vehicle, me, kStopsBefore) || (b.trailer && touch(*b.trailer, me, kStopsBefore)));
                 })) {
                 w.waits_for = -1;
                 w.direction = -w.direction;

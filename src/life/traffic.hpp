@@ -55,6 +55,9 @@ struct Bodies {
     std::optional<Body> trailer;
 };
 
+// A vehicle looks this far ahead at a time whether it would come so close to somebody, so it may stop a little more than both away.
+constexpr double kLooksEvery = 0.4, kRoomForPeople = 0.12, kStopsBefore = kLooksEvery + kRoomForPeople + 0.03;
+
 class Traffic {
 public:
     Traffic(const Network& network, const Fleet& fleet, std::uint64_t seed);

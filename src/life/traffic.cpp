@@ -458,7 +458,7 @@ double Traffic::free_way(const Vehicle& v, std::size_t self, double horizon) con
 // How far it may drive before some part of it would touch somebody on a crossing or beside the road. In a bend a body lies
 // farther to the side than the lane, and its tail cuts the corner, so whoever stands beside the lane may still be in its way.
 double Traffic::clear_of_people_crossing(const Vehicle& v, double horizon) const {
-    constexpr double kEvery = 0.4, kFarthest = 16, kSize = 0.4, kMargin = 0.12, kBeside = 5;
+    constexpr double kEvery = kLooksEvery, kFarthest = 16, kSize = 0.4, kMargin = kRoomForPeople, kBeside = 5;
     const Bodies now = bodies(v);
     const double reach = std::min(horizon, kFarthest);
     std::vector<Body> people;
