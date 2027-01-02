@@ -415,19 +415,19 @@ void test_glass(Card& card) {
     std::println("glass far away, closed with an open level: off by {} from an open one; open with a closed level: off by {} from a closed one; these two are {} apart", opens, closes, between);
     CHECK(opens <= 1 && closes <= 1 && between > 3);
 
-    const MeshId hull = renderer.keep(closed, with_level(closed));
-    const auto both = [&](bool far_first) {
+    // Two of one shape, whose level has the same triangles. Without levels they lie on the card as they came; with them the far one goes behind the near one.
+    const MeshId hull = renderer.keep(closed, with_level(closed)), without = renderer.keep(closed);
+    const auto from_within = [&](MeshId mesh, bool near_too) {
         Snapshot snapshot = game.empty();
-        for (const bool first : {far_first, !far_first}) {
-            snapshot.add({.at = first ? Place{0, 1.5, -14} : Place{0, 1.5, 0}, .mesh = hull, .material = made, .id = InstanceId{first ? 1U : 2U}});
+        snapshot.add({.at = {0, 1.5, -14}, .mesh = mesh, .material = made, .id = InstanceId{1}});
+        if (near_too) {
+            snapshot.add({.at = {0, 1.5, 0}, .mesh = mesh, .material = made, .id = InstanceId{2}});
         }
         return game.picture(snapshot, {0, 1.5, 0.3}, {0, 1.5, -14});
     };
-    Snapshot alone = game.empty();
-    alone.add({.at = {0, 1.5, -14}, .mesh = hull, .material = made, .id = InstanceId{1}});
-    const Picture far_first = both(true);
-    const int off = most(far_first, both(false)), seen = most(far_first, game.picture(alone, {0, 1.5, 0.3}, {0, 1.5, -14}));
-    std::println("from within a hull of glass at one far away: off by {} if they are named the other way round, and by {} if there is no hull round the eye", off, seen);
+    const Picture with_levels = from_within(hull, true);
+    const int off = most(with_levels, from_within(without, true)), seen = most(with_levels, from_within(hull, false));
+    std::println("from within a hull of glass at one far away: off by {} from the same without levels, and by {} if there is no hull round the eye", off, seen);
     CHECK(off <= 1 && seen > 3);
 }
 
