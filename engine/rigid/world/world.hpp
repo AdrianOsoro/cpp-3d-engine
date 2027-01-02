@@ -56,8 +56,9 @@ struct Rules {
     bool exact = false;
     bool sleep = true;         // what lies still sleeps, and costs nothing until something wakes it. World::report() says what that took away
     // How deep bodies may sink in, from what speed on they bounce and much else goes by the smaller one of the two that touch: each length times how thick that is,
-    // in half metres from its middle to its nearest side, and each speed times the root of it. These are the ends of that: of a plate of 2 mm, and of what is 4 m thick.
-    float finest = 0.002f, coarsest = 4;
+    // in half metres from its middle to its nearest side, and each speed times the root of it. These are the ends of that: of a plate of 2 mm, and of what is 3 m thick:
+    // what is thicker takes no softer spring than that, or ten blocks of 10 m sink into each other by 21 cm instead of 16.
+    float finest = 0.002f, coarsest = 3;
 };
 
 struct Asking {  // whom a question to the world is about

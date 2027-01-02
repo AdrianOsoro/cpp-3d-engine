@@ -1059,7 +1059,7 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **A matchbox falls as a house does.** How deep two bodies may lie in each other, from what speed on they bounce, where a face ends and an edge begins: all that was
   written in metres, for crates. Dominoes of 5 cm fell 15 % too slowly by it. Now each pair has one scale, the thickness of the smaller one of the two that can move:
   lengths go with it, speeds with its root. So a heap a 64th as large, or 64 times, ends the same to the last bit if its steps are an 8th or 8 times as long
-  (`engine_rigid_sizes_test`). `Rules::finest` and `coarsest` are the ends of that, 2 mm and 4 m thick. What no scale can do is make up for long steps: small things fall and rock
+  (`engine_rigid_sizes_test`). `Rules::finest` and `coarsest` are the ends of that, 2 mm and 3 m thick. What no scale can do is make up for long steps: small things fall and rock
   faster, so ten dice of 1 cm press each other together by nearly three of their edges at 60 steps a second, and by a 20th of one at 600. What
   hangs on joints keeps the scale of a metre, for which the numbers of the joints were chosen: with contacts of its own scale seven times as many piles of people tore somebody apart. The same test found that a grain which flies at a floor could leave it with a hundred million times its energy. That is mended for loose bodies; small things on joints may still gain some.
 - **The physics is held against the world outside.** `engine_measured_motion_test` and `engine_measured_grip_test` write a table: what was measured or follows exactly, its
@@ -1070,7 +1070,8 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   that drifts through empty space and a gate that opens slowly. Now an island has to be held by something: what never moves bears at least half of its weight, it hangs on that, or a force carries it as water does. Who only leans on a wall is not held.
   Nobody in it may have gone farther than 1 cm in that time (times its size, see above), nor be faster by 3 mm a second in its second half than in the first: so a block that
   starts to slide at 0.02 m/s2 goes on, and only one a metre thick on a slope gentler than 1 : 800 without friction is stopped. No spring in it may be on its way and no motor still get on; a motor that pushes
-  against a stone with all it has may sleep. What only hangs has to be ten times slower.
+  against a stone with all it has may sleep. Who stays within 1.25 mm all that time, or a small one within a 200th of its reach, only trembles, and may sleep however fast it does.
+  What only hangs has to be ten times slower.
   What water or a wind carries may be on its way at up to 5 cm a second as before, but sleeps only where it floats at rest, to a millimetre, and not at the end of a bob.
   What nothing holds sleeps only if it stands still altogether (`engine_rigid_sleep_test`). `Setup::sleeps = false` keeps one body awake and `Rules::sleep = false` all. A pendulum
   whose swing is almost gone still stops, if it is never faster than 5 mm a second; `World::report()` counts the joules.
