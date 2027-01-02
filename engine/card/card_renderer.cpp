@@ -236,6 +236,8 @@ void CardRenderer::forget_view(ViewId view) {
 }
 
 void CardRenderer::draw(const Snapshot& snapshot, std::span<const View> views) {
+    snapshot.must_take({});
+    tell_unmet(views, {});
     Inside& in = *inside_;
     bool begun = false;
     for (std::size_t i = 0; i < views.size(); ++i) {
