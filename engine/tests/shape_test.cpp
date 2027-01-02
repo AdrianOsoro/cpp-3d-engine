@@ -52,9 +52,32 @@ void test_shape(const Shape& shape, float area, float volume) {
     }
 }
 
+// Six flat sides, each with its own four corners: a side that shared one with the next would be lit as if the edge were round.
+void test_sharp_box() {
+    const Vec3 half{0.9F, 0.4F, 0.2F};
+    const Shape box = sharp_box(half);
+    test_shape(box, 8 * (half.x * half.y + half.y * half.z + half.z * half.x), 8 * half.x * half.y * half.z);
+    CHECK(box.corners.size() == 24 && box.triangles.size() == 36);
+    std::array<int, 6> sides{};
+    for (const ShapeCorner& c : box.corners) {
+        CHECK(std::abs(c.at.x) == half.x && std::abs(c.at.y) == half.y && std::abs(c.at.z) == half.z);  // to the last bit, so that boxes side by side have no gap
+        CHECK(std::abs(c.normal.x) + std::abs(c.normal.y) + std::abs(c.normal.z) == 1 && dot(c.normal, c.at) > 0);
+        ++sides[c.normal.x != 0 ? (c.normal.x > 0 ? 0 : 1) : c.normal.y != 0 ? (c.normal.y > 0 ? 2 : 3) : (c.normal.z > 0 ? 4 : 5)];
+        if (c.normal.y == 0) {  // a picture stands upright on the walls
+            CHECK(c.texture[1] == (c.at.y > 0 ? 0.0F : 1.0F));
+        }
+    }
+    CHECK((sides == std::array{4, 4, 4, 4, 4, 4}));
+    const float nowhere = std::numeric_limits<float>::quiet_NaN(), endless = std::numeric_limits<float>::infinity();
+    for (const Vec3 bad : {Vec3{0, 1, 1}, Vec3{1, -1, 1}, Vec3{1, 1, nowhere}, Vec3{endless, 1, 1}}) {
+        CHECK(throws<std::invalid_argument>([&] { sharp_box(bad); }));
+    }
+}
+
 }  // namespace
 
 int main() {
+    test_sharp_box();
     constexpr float kPi = 3.14159265F;
     test_shape(ball(64), 4 * kPi, 4 * kPi / 3);
     test_shape(capsule(0.5F, 0.75F, 64), kPi + 1.5F * kPi, kPi / 6 + 1.5F * kPi / 4);

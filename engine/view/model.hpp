@@ -76,9 +76,11 @@ struct BoxModel {
 // read_model() and load_model() throw std::runtime_error with file, line and what is wrong: "tram.model:12: there is no colour `gren`".
 BoxModel read_model(std::string_view text, const std::string& file);
 BoxModel load_model(const std::filesystem::path& path);
-// For painters: throws std::invalid_argument if a box lacks its part or colour, or if the palette has the wrong size.
+// For painters: throws std::invalid_argument if a box lacks its part or colour or is turned inside out, if a part is not on an earlier one, or if the palette has the wrong size.
 void must_fit(const BoxModel& model);
 
+// How far this takes its part now: radians of a swing, turn or lean, metres of a slide.
+float moved_by(const ModelMotion& motion, const Drives& drives);
 // Where all parts are, one for each of model.parts, counted from the eye.
 void place_parts(const BoxModel& model, const Pose& pose, const Drives& drives, Place eye, std::span<Placement> parts);
 

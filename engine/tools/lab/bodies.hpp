@@ -1,5 +1,4 @@
-// Rigid bodies as a scene shows them: boxes as models, capsules as shapes of triangles, and balls too, in two shades so that one sees them roll. What
-// sleeps is darker.
+// Rigid bodies as a scene shows them, all as shapes of triangles: boxes, capsules, and balls in two shades, so that one sees them roll. What sleeps is darker.
 #pragma once
 
 #include <algorithm>
@@ -7,20 +6,34 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <vector>
 
 #include "engine/app/game.hpp"
+#include "engine/base/must.hpp"
 #include "engine/base/rotation.hpp"
 #include "engine/rigid/world/world.hpp"
-#include "engine/view/model.hpp"
+#include "engine/view/material.hpp"
+#include "engine/view/shape.hpp"
 
 namespace lab {
 
-// Collects the bodies of one picture. All boxes of one size and colour are one model, made when the first of them is seen.
+// Whether no number but 0, which is nobody, is there twice. Nearly always they come in rising order, and then one look is enough; `spare` is for when not.
+inline bool all_differ(std::span<const std::uint64_t> who, std::vector<std::uint64_t>& spare) {
+    if (std::ranges::adjacent_find(who, std::ranges::greater_equal{}) == who.end()) {
+        return true;
+    }
+    spare.assign(who.begin(), who.end());
+    std::ranges::sort(spare);
+    return std::ranges::adjacent_find(spare, [](std::uint64_t a, std::uint64_t b) { return a == b && a != 0; }) == spare.end();
+}
+
+// Collects the bodies of one picture. All boxes are one cube, each with its own size and colour. The card gets them in one call for each run
+// of them that is in view.
 class Bodies {
 public:
-    explicit Bodies(engine::Painter& painter) : painter_(painter) {
+    explicit Bodies(engine::Painter& painter) : painter_(painter), cube_(painter.keep_shape(engine::sharp_box({1, 1, 1}))) {
         constexpr int kParts = 48, kStripe = 6;  // so many of them round the ball have one shade
         const engine::Shape whole = engine::ball(kParts);
         for (std::size_t half = 0; half < 2; ++half) {
@@ -35,7 +48,6 @@ public:
         }
     }
     ~Bodies() {
-        painter_.place_models({});
         painter_.place_shapes({});
         for (const engine::ShapeHandle half : halves_) {
             painter_.forget_shape(half);
@@ -43,9 +55,7 @@ public:
         for (const Pill& pill : pills_) {
             painter_.forget_shape(pill.shape);
         }
-        for (const Kind& kind : kinds_) {
-            painter_.forget_model(kind.model);
-        }
+        painter_.forget_shape(cube_);
     }
     Bodies(const Bodies&) = delete;
     Bodies& operator=(const Bodies&) = delete;
@@ -58,13 +68,11 @@ public:
             pill.things.clear();
             pill.who.clear();
         }
-        for (Kind& kind : kinds_) {
-            kind.placements.clear();
-            kind.variants.clear();
-            kind.who.clear();
-        }
+        boxes_.clear();
+        who_of_boxes_.clear();
+        alike_.clear();
     }
-    // `who`: see DrawItem::thing.
+    // `who`: see DrawItem::thing. No two boxes may have the same, whatever their sizes, for all are one shape.
     void draw(engine::Picture& picture, const engine::rigid::Solid& solid, const engine::Transform& at, engine::Colour colour, bool asleep, std::uint64_t who) {
         if (solid.shape == engine::rigid::Shape::ball) {
             const float size = solid.half.x;
@@ -82,20 +90,16 @@ public:
             pill.who.push_back(who);
             return;
         }
-        Kind& kind = kind_of(solid.half, colour);
-        kind.placements.push_back(placement(at, picture.camera.eye));
-        const std::size_t shade = kind.variants.size() % kShades.size();  // neighbours in a stack can be told apart
-        kind.variants.push_back(static_cast<std::uint16_t>(2 * shade + (asleep ? 1 : 0)));
-        kind.who.push_back(who);
+        Alike& alike = alike_to(solid.half, colour);
+        const std::size_t shade = alike.many++ % kShades.size();  // neighbours in a stack can be told apart
+        boxes_.push_back({sized(placement(at, picture.camera.eye), solid.half), tones_[alike.tone].surfaces[2 * shade + (asleep ? 1 : 0)]});
+        who_of_boxes_.push_back(who);
     }
     // The painter looks at the lists when it draws, so they stay until the next begin(). `more`: what else of triangles is to be seen.
     void end(std::span<const engine::ShapeGroup> more = {}) {
-        groups_.clear();
-        for (const Kind& kind : kinds_) {
-            groups_.push_back({.model = kind.model, .placements = kind.placements, .variants = kind.variants, .who = kind.who});
-        }
-        painter_.place_models(groups_);
+        ENGINE_SHOULD(all_differ(who_of_boxes_, sorted_));
         shapes_.assign(more.begin(), more.end());
+        shapes_.push_back({.shape = cube_, .things = boxes_, .who = who_of_boxes_});
         for (std::size_t half = 0; half < 2; ++half) {
             shapes_.push_back({.shape = halves_[half], .things = balls_[half], .who = who_of_balls_});
         }
@@ -112,13 +116,15 @@ private:
         std::vector<engine::ShapeThing> things;
         std::vector<std::uint64_t> who;
     };
-    struct Kind {
+    struct Alike {  // how many boxes of one size and colour there are in this picture so far
         engine::Vec3 half;
         engine::Colour colour;
-        engine::ModelHandle model{};
-        std::vector<engine::Placement> placements;
-        std::vector<std::uint16_t> variants;
-        std::vector<std::uint64_t> who;
+        std::size_t tone = 0;  // in tones_
+        std::size_t many = 0;
+    };
+    struct Tone {  // what boxes of one colour are made of: for each shade awake, then asleep. Kept, for it takes three powers to work out each
+        engine::Colour colour;
+        std::array<engine::Surface, 6> surfaces{};
     };
 
     static engine::Material seen(engine::Colour colour, float shade, bool asleep) {
@@ -134,26 +140,37 @@ private:
         }
         return pills_.emplace_back(Pill{half, painter_.keep_shape(engine::capsule(half.x, half.y, 32)), {}, {}});
     }
-    Kind& kind_of(engine::Vec3 half, engine::Colour colour) {
-        for (Kind& kind : kinds_) {
-            if (kind.half == half && kind.colour == colour) {
-                return kind;
+    Alike& alike_to(engine::Vec3 half, engine::Colour colour) {
+        for (Alike& alike : alike_) {
+            if (alike.half == half && alike.colour == colour) {
+                return alike;
             }
         }
-        engine::BoxModel box{.name = "body", .drives = {}, .parts = {{.name = "all", .on = -1, .pivot = {}, .motions = {}}}, .boxes = {{.low = half * -1, .high = half}}, .palette = {}, .colours = 1, .variants = 2 * kShades.size()};
-        for (const float shade : kShades) {
-            box.palette.push_back(seen(colour, shade, false));
-            box.palette.push_back(seen(colour, shade, true));
+        return alike_.emplace_back(Alike{.half = half, .colour = colour, .tone = tone_of(colour)});
+    }
+    std::size_t tone_of(engine::Colour colour) {
+        const auto known = std::ranges::find(tones_, colour, &Tone::colour);
+        if (known != tones_.end()) {
+            return static_cast<std::size_t>(known - tones_.begin());
         }
-        return kinds_.emplace_back(Kind{half, colour, painter_.keep_model(box), {}, {}, {}});
+        Tone& tone = tones_.emplace_back(Tone{.colour = colour});
+        for (std::size_t i = 0; i < tone.surfaces.size(); ++i) {
+            const engine::Material now = seen(colour, kShades[i / 2], i % 2 == 1);
+            tone.surfaces[i] = {now.red, now.green, now.blue};
+        }
+        return tones_.size() - 1;
     }
 
     static constexpr std::array<float, 3> kShades{1, 0.72F, 0.86F};
     static constexpr float kAsleep = 0.35F;  // of the light that it throws back awake
     engine::Painter& painter_;
-    std::vector<Kind> kinds_;
+    engine::ShapeHandle cube_;
+    std::vector<engine::ShapeThing> boxes_;
+    std::vector<std::uint64_t> who_of_boxes_;
+    std::vector<Alike> alike_;
+    std::vector<Tone> tones_;
+    std::vector<std::uint64_t> sorted_;  // of all_differ() alone, for its memory
     std::vector<Pill> pills_;
-    std::vector<engine::ModelGroup> groups_;
     std::array<engine::ShapeHandle, 2> halves_{};
     std::array<std::vector<engine::ShapeThing>, 2> balls_;
     std::vector<std::uint64_t> who_of_balls_;
