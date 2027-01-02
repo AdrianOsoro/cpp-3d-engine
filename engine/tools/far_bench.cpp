@@ -108,6 +108,7 @@ public:
         if (cars_.empty()) {
             const made_car::Car car = made_car::car();
             std::vector<PartOfThing> parts;
+            parts.reserve(car.parts.size());
             for (const made_car::Part& part : car.parts) {
                 parts.push_back({.shape = &part.shape, .shine = shine_of({.name = "", .rough = part.surface.rough, .varnish = part.surface.varnish}), .keeps_order = part.surface.clear > 0});
             }
