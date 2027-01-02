@@ -72,6 +72,7 @@ public:
         Vec3 low, high;       // the box round its corners
         std::uint32_t closed = 0;  // all round, see is_closed(): a bit for each level, the lowest for the shape itself. What is closed may have levels that are not, and the other way round
         bool is_closed(std::uint32_t level) const { return (closed >> level & 1U) != 0; }
+        bool solid = false;  // if closed: who is in its box is most likely in the glass itself, and not in the air between an outer and an inner wall. See filled()
         std::vector<std::uint32_t> triangles;  // only of what was closed when it was made, without its levels: corners that move may open it
         std::vector<ShapeLevel> levels;  // simpler ones, in the same indices behind its own; and the box round the whole thing of which it is a part
         Vec3 middle{}, half{};
@@ -80,6 +81,7 @@ public:
         std::vector<Corners> older;  // where its corners lay. A view holds those of its last picture; the others are free for the next change
         CardTransfer way;
         std::vector<CardCorner> next;  // that the card does not have yet
+        std::vector<Vec3> places;      // where they are, until somebody has to know whether it is still closed. Only if `triangles` are kept
         std::size_t many = 0;           // corners
         std::uint64_t changes = 0;
         std::size_t bytes = 0;  // on the card
@@ -89,6 +91,7 @@ public:
     // For each picture: first begin(), then for each shape in it the corners from change(), if the card does not have them yet.
     void begin() { sent_.clear(), textures_.loaded(); }
     void send_changes(SDL_GPUCommandBuffer* buffer, ShapeHandle shape);
+    void look_whether_closed(ShapeHandle shape);  // after change(), for what is drawn as glass
     void handed_in();
     const Programs& programs() const { return programs_; }
     SDL_GPUBuffer* no_extra() const { return no_extra_.get(); }  // that of one corner, for shapes that have none
@@ -256,6 +259,7 @@ private:
         return [levels = levels_.data() + first](std::uint32_t thing) -> std::uint32_t { return levels[thing]; };
     }
     bool seen(const Caster& ball) const;
+    bool is_body(const PlacedPane& pane) const;
 
     SDL_GPUDevice* device_;
     void bind(SDL_GPURenderPass* pass, const Shown& shown, std::uint32_t maps_at = kPicturesOfLit) const;

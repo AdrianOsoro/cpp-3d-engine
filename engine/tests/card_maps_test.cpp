@@ -952,6 +952,47 @@ void test_insides(Card& card) {
     }
 }
 
+// A dome whose glass is thick has an outer and an inner wall. Who stands in it is in the air between, not in the glass: each wall counts as one pane, as from outside.
+void test_two_walls(Card& card) {
+    Game game(card);
+    Shape dome = rounded_box({1, 1, 0.5F}, 0.001F, 8);
+    const Shape inner = rounded_box({0.98F, 0.98F, 0.48F}, 0.001F, 8);
+    const auto first = static_cast<std::uint32_t>(dome.corners.size());
+    for (ShapeCorner corner : inner.corners) {
+        corner.normal = corner.normal * -1;
+        dome.corners.push_back(corner);
+    }
+    for (std::size_t i = 0; i < inner.triangles.size(); i += 3) {
+        dome.triangles.insert(dome.triangles.end(), {first + inner.triangles[i], first + inner.triangles[i + 2], first + inner.triangles[i + 1]});
+    }
+    Maps one_side;
+    one_side.rough = 0.8F, one_side.metal = 0;
+    Maps both = one_side;
+    both.both_sides = true;
+    const Surface glass{.red = 0.3F, .green = 0.6F, .blue = 0.4F, .clear = 0.5F};
+    for (const Place from : {Place{0, 0, 0.4}, {0, 0, 0.9}, {0, 0, 3}}) {
+        const int off = apart(game.picture(dome, with(both, glass), {}, from), game.picture(dome, with(one_side, glass), {}, from), 0.5F, 0.5F);
+        std::println("glass with two walls from {}: its backs change it by {}", from.z, off);
+        CHECK(off <= kSame);
+    }
+}
+
+// Who is in a single skin of glass that follows bones sees it too.
+void test_bent_hull(Card& card) {
+    Game game(card);
+    Shape hull = rounded_box({1, 1, 0.5F}, 0.001F, 8);
+    hull.skin.assign(hull.corners.size(), SkinCorner{.bones = {0, 0, 0, 0}, .shares = {255, 0, 0, 0}});
+    Maps maps;
+    maps.rough = 0.8F, maps.metal = 0, maps.both_sides = true;
+    const Surface glass{.red = 0.3F, .green = 0.6F, .blue = 0.4F, .clear = 0.3F};
+    const std::array<Placement, 1> bones{};
+    Instance how;
+    how.bones = bones;
+    const int off = apart(game.picture(hull, with(maps, glass), how, {0, 0, 0.4}), game.picture(with_a_hole(hull), with(maps, glass), how, {0, 0, 0.4}), 0.5F, 0.5F);
+    std::println("glass that bends, from inside: off by {} from the same with a hole in its edge", off);
+    CHECK(off <= kSame);
+}
+
 // Corners that move apart open a hull, and it is a body no more.
 void test_torn(Card& card) {
     Game game(card);
@@ -1019,5 +1060,7 @@ int main() {
     test_closed(*card);
     test_insides(*card);
     test_torn(*card);
+    test_two_walls(*card);
+    test_bent_hull(*card);
     test_mirrors(*card);
 }

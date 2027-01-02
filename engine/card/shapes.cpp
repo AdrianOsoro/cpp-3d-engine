@@ -182,6 +182,9 @@ void ShapesInView::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, bool
     all_.begin();
     for (const ShapeRun& group : groups_) {
         all_.send_changes(buffer, group.shape);
+        if (group.clear) {
+            all_.look_whether_closed(group.shape);
+        }
     }
     skins_.begin(before);
     begin_levels();
@@ -345,6 +348,14 @@ void ShapesInView::draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pas
 void ShapesInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) { draw_all(buffer, pass, false); }
 void ShapesInView::draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) { draw_all(buffer, pass, true); }
 
+// A body of glass counts once where a look goes into it: its front stands for both sides. Only who is in the glass itself sees no front of it. Of what bends nothing but a ball round it is known.
+bool ShapesInView::is_body(const PlacedPane& pane) const {
+    const Shown& shown = shown_[pane.shown];
+    const Kept& shape = *shown.shape;
+    const bool within = shape.skin.corners ? dot(pane.middle, pane.middle) < pane.radius * pane.radius : holds(pane.into, {});
+    return shape.is_closed(levels_[shown.first + pane.thing]) && !shown.maps->fades && !(shape.solid && within);
+}
+
 void ShapesInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::size_t first, std::size_t count) {
     const NamedWork work(buffer, "shapes of glass");
     const CardPipeline* bound = nullptr;
@@ -363,9 +374,7 @@ void ShapesInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* p
             draw_one(pane, all_.programs().clear, Reads::plain);
             continue;
         }
-        // Right for all that is not folded: what looks away lies behind what does not. A body of glass seen from outside counts once: its front stands for both sides.
-        const bool body = shown_[pane.shown].shape->is_closed(levels_[shown_[pane.shown].first + pane.thing]) && !maps->fades && !holds(pane.into, {});
-        if (maps->both_sides && !body) {
+        if (maps->both_sides && !is_body(pane)) {  // right for all that is not folded: what looks away lies behind what does not
             draw_one(pane, all_.programs().mapped->clear_back, Reads::maps);
         }
         draw_one(pane, all_.programs().mapped->clear, Reads::maps);

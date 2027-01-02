@@ -36,7 +36,11 @@ struct Shape {
 };
 // Throws std::invalid_argument if a triangle has a corner that is not there, a number is not finite, or its skin is not one.
 void must_fit(const Shape& shape);
-bool is_closed(std::span<const ShapeCorner> corners, std::span<const std::uint32_t> triangles);  // no edge of it ends in the air
+bool is_closed(std::span<const Vec3> places, std::span<const std::uint32_t> triangles);  // no edge of it ends in the air
+bool is_closed(std::span<const ShapeCorner> corners, std::span<const std::uint32_t> triangles);
+// How much of the box round its corners a closed shape takes up, from 0 to 1. A ball about half, a hull that has an outer and an inner wall next to nothing; below 0 if it is inside out.
+float filled(std::span<const Vec3> places, std::span<const std::uint32_t> triangles);
+std::vector<Vec3> places_of(std::span<const ShapeCorner> corners);
 
 struct Surface {
     float red = 1, green = 1, blue = 1;  // of linear light

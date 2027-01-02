@@ -15,6 +15,8 @@ namespace engine {
 
 namespace {
 
+constexpr float kSolid = 0.25F;  // of its box. A ball fills half of it; walls a tenth as thick as the room between them, less than this
+
 Caster ball_round(std::span<const ShapeCorner> corners, Vec3 low, Vec3 high) {
     Caster around{.middle = (low + high) * 0.5F, .radius = 0};
     for (const ShapeCorner& corner : corners) {
@@ -67,9 +69,11 @@ ShapeHandle Shapes::keep(const Shape& shape, const ShapeLevels& levels) {
         std::tie(kept.low, kept.high) = box_round(shape.corners);
         kept.around = ball_round(shape.corners, kept.low, kept.high);
         static_assert(kMostLevels < 32);  // one bit each in `closed`, and one for the shape itself
-        kept.closed = is_closed(shape.corners, shape.triangles) ? 1U : 0U;
+        const std::vector<Vec3> places = places_of(shape.corners);
+        kept.closed = is_closed(places, shape.triangles) ? 1U : 0U;
+        kept.solid = filled(places, shape.triangles) > kSolid;
         for (std::size_t i = 0; i < levels.levels.size(); ++i) {
-            kept.closed |= is_closed(shape.corners, std::span(levels.triangles).subspan(levels.levels[i].first, levels.levels[i].count)) ? 2U << i : 0U;
+            kept.closed |= is_closed(places, std::span(levels.triangles).subspan(levels.levels[i].first, levels.levels[i].count)) ? 2U << i : 0U;
         }
         if (kept.is_closed(0) && shape.skin.empty()) {
             kept.triangles = shape.triangles;
@@ -97,8 +101,19 @@ void Shapes::change(ShapeHandle shape, std::span<const ShapeCorner> corners) {
     kept->next = for_card(corners);
     std::tie(kept->low, kept->high) = box_round(corners);
     kept->around = ball_round(corners, kept->low, kept->high);
-    kept->closed = !kept->triangles.empty() && is_closed(corners, kept->triangles) ? 1U : 0U;  // the levels hold no longer, see has_levels()
+    if (!kept->triangles.empty()) {
+        kept->places.resize(corners.size());
+        std::ranges::transform(corners, kept->places.begin(), &ShapeCorner::at);
+    }
     ++kept->changes;
+}
+
+void Shapes::look_whether_closed(ShapeHandle shape) {
+    if (Kept* const kept = kept_.find(shape); kept != nullptr && !kept->places.empty()) {
+        kept->closed = is_closed(kept->places, kept->triangles) ? 1U : 0U;  // the levels hold no longer, see has_levels()
+        kept->solid = filled(kept->places, kept->triangles) > kSolid;
+        kept->places.clear();
+    }
 }
 
 // The new corners go where old ones lay that no view needs any more. Not where the last ones lie, for the card may still be drawing with them. With one

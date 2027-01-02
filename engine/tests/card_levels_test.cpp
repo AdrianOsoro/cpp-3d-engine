@@ -332,13 +332,18 @@ void test_of_a_lamp() {
     CHECK(worst <= 0.5001 && least_strict / 20'000 > 0.3);
 }
 
-// Cars that drive, one that bends, a lamp and the sun, both with shadows: once the lists have grown nobody asks the heap for memory.
+// Cars that drive, one that bends, bodies of glass with both sides, one of them round the eye, a lamp and the sun, both with shadows: once the lists have grown nobody asks the heap for memory.
 void test_heap(Card& card, bool smooth) {
     Game game(card), bent(card, true, true);
     for (const Game* const one : {&game, &bent}) {
         Snapshot snapshot = one->empty();
         CardRenderer& renderer = const_cast<Game*>(one)->renderer;
         renderer.smooth_over_time(smooth), renderer.look(ViewId{}, one->look);
+        const MeshId hull = renderer.keep(rounded_box({1, 1, 1}, 0.01F, 4));
+        SurfaceMaterial glass{.surface = {.red = 0.3F, .green = 0.6F, .blue = 0.4F, .clear = 0.8F}};
+        glass.maps.emplace();
+        glass.maps->rough = 0.3F, glass.maps->metal = 0, glass.maps->both_sides = true;
+        const MaterialId pane = renderer.keep(glass);
         heap::Record record;
         record.pause();
         for (int i = 0; i < 60; ++i) {
@@ -349,6 +354,9 @@ void test_heap(Card& card, bool smooth) {
             const std::array bones{moved({0, 0, static_cast<float>(i) * 0.1F}), moved({0, 0, static_cast<float>(i) * 0.1F})};
             for (int k = 0; k < 8; ++k) {  // in no order, so that each list has to be sorted
                 one->put(snapshot, {k % 2 == 0 ? -3.0 : 3.0, 0, -4.0 - 7 * (k * 3 % 8) + 0.02 * i}, static_cast<std::uint64_t>(k + 1), 0, one == &bent ? std::span<const Placement>(bones) : std::span<const Placement>());
+            }
+            for (int k = 0; k < 12; ++k) {
+                snapshot.add({.at = {0, 2, 8 - 4.0 * (k * 5 % 12)}, .mesh = hull, .material = pane, .id = InstanceId{100U + static_cast<std::uint64_t>(k)}});
             }
             const View view{.camera = Camera::looking({0, 2, 8}, {0, 0, -30}, 50, kWidth, kHeight), .width = kWidth, .height = kHeight};
             if (i >= 20) {

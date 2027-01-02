@@ -848,8 +848,8 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **Glass and water have one order, whatever they are made of.** `render/panes` sorts the panes of cells, models and shapes and all water from far to near. Of boxes along the
   axes the eye can tell which may hide the other; what turns goes between them by its middle,
   and what lies in another thing after that one's far side and before its near one: a bottle in a tram before the windscreen, seen from the driver's seat. `engine_card_panes_test` draws four kinds behind each other in all 24 orders
-  and works out the colour by hand: 1 of 255 steps off at most. 10,000 panes of cells, a lake and 200 things are in order after about a millisecond (`engine_pane_order_test`). What is closed all round is one body of
-  glass with two surfaces, also if its material asks for both sides; only an open sheet, and a body that the eye is in, show their backs. Of a simpler level it is that level's own triangles that are asked. What only fades, such as paper, is no glass and always shows them. Metal lets nothing through: clear metal hides what is behind it as far as it is metal.
+  and works out the colour by hand: 1 of 255 steps off at most. 10,000 panes of cells, a lake and 200 things are in order after 1.9 ms, and with 2,000 things after 12 ms, on a computer that did much else (`engine_pane_order_test`). What is closed all round is one body of
+  glass with two surfaces, also if its material asks for both sides; only an open sheet, and a body whose glass the eye is in, show their backs: a dome with an outer and an inner wall has air round the eye, and counts once from there too. Of a simpler level it is that level's own triangles that are asked. What only fades, such as paper, is no glass and always shows them. Metal lets nothing through: clear metal hides what is behind it as far as it is metal.
 - **Lamps are mirrored as brightly as they are.** A single look that meets a small bright thing would leave a speck, so what it brings has an upper end: by day as bright as what is white in the sun, and when the sun has gone
   down four times what the eye still tells from white. Varnish mirrors each lamp that reaches it, and the picture of the surroundings is lit by the 16 lamps nearest to it, varnish there too. `mirror_lamps(false)`, or a tick
   under "Light" in the lab, takes the lamps out of varnish and surroundings; things that glow and stand in the picture are mirrored all the same. `engine_card_night_test` has the numbers.
@@ -1232,7 +1232,10 @@ with the 67 % it chose.
 ## Known limits
 
 - Panes that cut through each other are tinted in the wrong order on one side of the cut, and so may a long pane that stands aslant beside another thing: models and shapes that stand beside
-  each other are sorted by their middle. What lies in another thing is right, as far as the box round that one says so: near the rounded end of a glass dome the eye may count as inside. Glass that looks
+  each other are sorted by their middle. What lies in another thing is right, as far as the box round that one says so: near the rounded end of a glass dome the eye may count as inside. Whether the eye in such a box is in the glass or in the air between walls is told by how much
+  of its box the shape fills, more than a quarter or less (`filled()` in `view/shape.hpp`), and of what bends by a ball round it: very thick walls seen from between them are tinted twice, and a single skin of an odd, thin form is not seen from within.
+  Of water 100,000 questions are asked for a
+  picture at most; with hundreds of pools in view some panes behind them may come in the wrong order, and each pool takes about 0.1 ms among 10,000 panes. Glass that looks
   to one side and lies in more than four planes of one section is sorted as one. Smoke and sparks come after all panes.
   Debug lines come after the last water, so those behind a pane that stands behind water are not tinted by it. With glass all round, the order has been tried in a lab scene and in worlds of chance, not in a large city.
 - True pictures (`still/`) show no smoke, no clouds, no water, no glow round lamps and no patterns on cells yet, and behind a body of glass lies a plain shadow where light would be
