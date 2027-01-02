@@ -24,7 +24,9 @@ Quat axes_of(Rows& m) {
             if (std::abs(m[p][q]) <= 1e-12 * (std::abs(m[p][p]) + std::abs(m[q][q]))) {
                 continue;
             }
-            const double angle = 0.5 * trig::atan2(2 * m[p][q], m[p][p] - m[q][q]), c = trig::cos(angle), s = trig::sin(angle);
+            // The smaller one of the two turns that do it, at most an eighth of a round. With the other one the three axes can change places for ever: of 5000
+            // tables 26 came out wrong, by up to 5 %.
+            const double apart = m[p][p] - m[q][q], angle = 0.5 * trig::atan2(apart < 0 ? -2 * m[p][q] : 2 * m[p][q], std::abs(apart)), c = trig::cos(angle), s = trig::sin(angle);
             const Rows was = m;
             // m = R^T m R, of which only the two rows and columns p and q change.
             const std::size_t k = 3 - p - q;
