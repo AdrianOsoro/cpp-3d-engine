@@ -232,7 +232,7 @@ private:
         const Vec3 about = cross({0, 1, 0}, way * (1 / is));
         const float sine = std::sqrt(dot(about, about));
         const Quat turn = sine > 1e-4F ? turn_about(about * (1 / sine), std::atan2(sine, way.y / is)) : Quat{};
-        bodies_.draw(picture, {.half = {0.018F, std::round(is * 50) / 100, 0.018F}}, {from + way * 0.5F, turn}, kYellow, false, who);
+        bodies_.draw(picture, {.half = {0.018F, std::max(std::round(is * 50) / 100, 0.01F), 0.018F}}, {from + way * 0.5F, turn}, kYellow, false, who);
     }
 
     static constexpr std::size_t kLeftHand = 6, kHangs = 4;  // in the plan, and among the people

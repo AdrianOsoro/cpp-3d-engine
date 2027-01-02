@@ -59,6 +59,7 @@ public:
             bodies_.draw(picture, s.solid, between(s.before, world_.where(s.id), static_cast<float>(share)), s.colour, false, ++who);
         }
         for (const Rope& rope : ropes_) {  // a rope has no body: it is drawn as a thin rod from end to end
+            ++who;  // also for one that is torn, or those after it would take each other's numbers
             if (world_.alive(rope.joint)) {
                 const auto end = [&](BodyId id, Vec3 on) {
                     const Shown& s = *std::ranges::find(shown_, id, &Shown::id);
@@ -71,7 +72,7 @@ public:
                 const Vec3 about = cross({0, 1, 0}, way * (1 / is));
                 const float sine = std::sqrt(dot(about, about));
                 const Quat turn = sine > 1e-4F ? turn_about(about * (1 / sine), std::atan2(sine, way.y / is)) : Quat{};
-                bodies_.draw(picture, {.half = {0.025F, std::round(is * 50) / 100, 0.025F}}, {a + way * 0.5F, turn}, kYellow, false, ++who);
+                bodies_.draw(picture, {.half = {0.025F, std::max(std::round(is * 50) / 100, 0.01F), 0.025F}}, {a + way * 0.5F, turn}, kYellow, false, who);
             }
         }
         bodies_.end();
