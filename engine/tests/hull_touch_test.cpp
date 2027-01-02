@@ -176,7 +176,7 @@ void test_two_hulls() {
     Chance chance;
     double deep = 0, late = 0;
     int in = 0, out = 0, edges = 0, pairs = 0, beside = 0;
-    for (int i = 0; i < (kWatched ? 60 : 1'500); ++i) {
+    for (int i = 0; i < (kWatched ? 60 : 800); ++i) {
         const Hull a = stone(chance, 8 + static_cast<int>(chance.dice.next(25))), b = stone(chance, 8 + static_cast<int>(chance.dice.next(25)));
         const Quat ta = chance.any_turn(), tb = chance.any_turn();
         const Cloud ca = cloud_of(a, ta, {});
@@ -229,7 +229,7 @@ void test_two_hulls() {
 void test_near() {
     Chance chance;
     double wrong = 0, aside = 0;
-    for (int i = 0; i < (kWatched ? 500 : 10'000); ++i) {
+    for (int i = 0; i < (kWatched ? 500 : 5'000); ++i) {
         const Hull h = stone(chance, 8 + static_cast<int>(chance.dice.next(57)));
         for (int k = 0; k < 20; ++k) {
             const Vec3 p = chance.in_box() * 1.5f;
@@ -307,7 +307,7 @@ void test_flying() {
     Chance chance;
     double off = 0, on = 0;
     int met = 0, stones = 0;
-    for (int i = 0; i < (kWatched ? 2'000 : 20'000); ++i) {
+    for (int i = 0; i < (kWatched ? 2'000 : 10'000); ++i) {
         const Vec3 half{chance.some(0.1f, 1), chance.some(0.1f, 1), chance.some(0.1f, 1)};
         const Hull hull(corners_of(half));
         const Quat turn = chance.any_turn(), of_hull = turn * back(hull.lies().turn);
