@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "engine/base/jobs.hpp"
@@ -192,6 +193,9 @@ void test_block_refuses() {
         far.at.x = std::numeric_limits<double>::infinity();
         CHECK(!block.set(2, far) && block.set(2, good));
         CHECK(throws<std::logic_error>([&] { snapshot.add(good); }) && throws<std::logic_error>([&] { snapshot.clear(); }) && throws<std::logic_error>([&] { snapshot.reserve(9); }));
+        CHECK(throws<std::logic_error>([&] { snapshot.add(Lamp{.at = {}, .light = {1, 1, 1}}); }) && throws<std::logic_error>([&] { snapshot.add(Puff{.at = {}, .size = 1}); }));
+        CHECK(throws<std::logic_error>([&] { snapshot.add(WaterSurface{.corner = {}, .along = {1, 0, 0}, .across = {0, 0, 1}, .water = 1}); }));
+        CHECK(throws<std::logic_error>([&] { snapshot.mirror_around({.from = {}, .low = {}, .high = {}}); }));
         CHECK(throws<std::logic_error>([&] { snapshot.add_block(1, [](const Snapshot::Block&) {}); }));
     }) == 1);
     CHECK(snapshot.size() == 2 && snapshot.bones().empty());
@@ -205,6 +209,26 @@ void test_block_refuses() {
     CHECK(throws<std::length_error>([&] { snapshot.add_block(std::size_t{1} << 32, [](const Snapshot::Block&) {}); }));
     CHECK(throws<std::length_error>([&] { snapshot.add_block(std::size_t{1} << 20, std::size_t{1} << 13, [](const Snapshot::Block&) {}); }));
     CHECK(snapshot.add(good) && snapshot.size() == 3);
+}
+
+// What was moved from is empty, and can be filled again.
+void test_moved() {
+    const Crowd crowd;
+    Jobs jobs(1);
+    Snapshot first, wanted;
+    fill(wanted, crowd, jobs);
+    fill(first, crowd, jobs);
+    first.part<Fish>().many = {1};
+    Snapshot second = std::move(first);
+    // NOLINTBEGIN(bugprone-use-after-move): that is what is tested
+    CHECK(same(second, wanted) && second.find_part<Fish>() != nullptr && first.size() == 0 && first.places().empty() && first.find_part<Fish>() == nullptr);
+    fill(first, crowd, jobs);  // without clear()
+    CHECK(same(first, wanted));
+    second = std::move(first);
+    CHECK(same(second, wanted) && first.size() == 0);
+    first.clear();
+    CHECK(first.add({.at = {1, 2, 3}, .mesh = MeshId{1}}) && first.size() == 1 && first.bones().empty());
+    // NOLINTEND(bugprone-use-after-move)
 }
 
 // All threads together, for what the workers ask for counts as well.
@@ -273,6 +297,7 @@ int main() {
     test_block_on_threads();
     test_block_on_bare_threads();
     test_block_refuses();
+    test_moved();
     test_still_picture();
     test_views_say_what_they_miss();
 }

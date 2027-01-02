@@ -83,7 +83,8 @@ public:
     // `fill` gets the Block and returns when all threads are done with it:
     //   snapshot.add_block(people.size(), kBones, [&](const Snapshot::Block& block) { jobs.for_each(block.size(), [&](std::size_t i) { block.set(i, shown(people[i])); }); });
     // None may have more than `bones_each` bones. Returns how many are in it now. If `fill` throws, none is. Until it returns, the block alone may be written
-    // to: add(instance), reserve(), clear() and another block throw std::logic_error, and a copy of the snapshot is worth nothing.
+    // to: every add(), mirror_around(), reserve(), clear() and another block throw std::logic_error, and a copy of the snapshot is worth nothing.
+    // Fetch before this, on one thread, whatever the others need: part<T>() of a module, and the materials from a SurfaceBook.
     template <typename Fill>
     std::size_t add_block(std::size_t count, std::size_t bones_each, Fill&& fill) {
         const Block block = begin_block(count, bones_each);
@@ -149,8 +150,29 @@ private:
     void drop_block(const Block& block);
     std::size_t end_block(const Block& block);
 
+    // A number that goes along with the lists when a snapshot is moved: what was moved from has none, as they have none.
+    class Many {
+    public:
+        Many() = default;
+        Many(const Many&) = default;
+        Many(Many&& from) noexcept : many_(std::exchange(from.many_, 0)) {}
+        ~Many() = default;
+        Many& operator=(const Many&) = default;
+        Many& operator=(Many&& from) noexcept {
+            many_ = std::exchange(from.many_, 0);
+            return *this;
+        }
+        Many& operator=(std::size_t many) {
+            many_ = many;
+            return *this;
+        }
+        operator std::size_t() const { return many_; }
+
+    private:
+        std::size_t many_ = 0;
+    };
     // All of them have room_ entries, of which count_ are used: so one question for each instance, and not one for each of these.
-    std::size_t count_ = 0, room_ = 0;
+    Many count_, room_;
     bool filling_ = false;  // a block
     std::vector<Place> places_;
     std::vector<Quat> turns_;

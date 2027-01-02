@@ -90,7 +90,8 @@ bool Snapshot::add(const Instance& one) {
         range = {static_cast<std::uint32_t>(bones_.size()), static_cast<std::uint32_t>(one.bones.size())};
         bones_.insert(bones_.end(), one.bones.begin(), one.bones.end());
     }
-    put(count_++, one, range);
+    put(count_, one, range);
+    count_ = count_ + 1;
     return true;
 }
 
@@ -176,6 +177,7 @@ std::size_t Snapshot::end_block(const Block& block) {
 }
 
 bool Snapshot::add(const Lamp& lamp) {
+    must_be_closed();
     if (!ENGINE_SHOULD(is_in_reach(lamp.at) && is_finite(lamp.light) && all_finite({lamp.reach, lamp.body}))) {
         return false;
     }
@@ -184,6 +186,7 @@ bool Snapshot::add(const Lamp& lamp) {
 }
 
 bool Snapshot::add(const Puff& puff) {
+    must_be_closed();
     if (!ENGINE_SHOULD(is_in_reach(puff.at) && is_finite(puff.along) && is_finite(puff.colour) &&
                        all_finite({puff.size, puff.thick, puff.kelvin, puff.ragged, puff.seed, puff.changed}))) {
         return false;
@@ -193,6 +196,7 @@ bool Snapshot::add(const Puff& puff) {
 }
 
 bool Snapshot::add(const WaterSurface& water) {
+    must_be_closed();
     if (!ENGINE_SHOULD(is_in_reach(water.corner) && is_finite(water.along) && is_finite(water.across) && water.water >= 1 && water.water <= kMostWaters)) {
         return false;
     }
@@ -201,6 +205,7 @@ bool Snapshot::add(const WaterSurface& water) {
 }
 
 bool Snapshot::mirror_around(const MirrorBox& box) {
+    must_be_closed();
     if (!ENGINE_SHOULD(is_in_reach(box.from) && is_in_reach(box.low) && is_in_reach(box.high))) {
         return false;
     }

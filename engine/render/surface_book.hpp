@@ -30,7 +30,8 @@ public:
     SurfaceBook(const SurfaceBook&) = delete;
     SurfaceBook& operator=(const SurfaceBook&) = delete;
 
-    // Ask for each picture anew, and do not remember the answer: that is how the book knows that it is still worn. One thread at a time. Throws what
+    // Ask for each picture anew, and do not remember the answer: that is how the book knows that it is still worn. One thread at a time: who fills a snapshot
+    // from several (Snapshot::add_block()) asks for all materials before that, and the threads only read the answers. Throws what
     // Renderer::keep() throws, for a surface that is none or if there is no room; then nothing is kept.
     MaterialId of(const Surface& surface);
     void next_picture();  // once for each snapshot, however many views look at it
