@@ -42,17 +42,17 @@ const float kFurthestOff = 0.5;        // steps of the grid
 const float kRounding = 0.002;         // too, and there is always so much
 
 // In one grid. `low`, `size`: as `frame` has them; `first`: of its pictures; `cubes`: of those that say how each cube of eight probes is read; `slowly`: there is
-// another grid round it.
+// another grid round it. `heeds_walls`: written out where it is called, so that the coarse grid, which has none, does not carry what follows for them: the card would have to fetch it.
 // What they say is a place in the stack, and as the fourth number what lies there. 0: read the grid itself. 2: a small grid, two points each way, for this
 // cube or for one piece of it, because some of its probes count for nothing there. 3: no probe here knows anything. 1: walls cut
 // this cube (view/probe_walls.hpp), and there a tree begins, 16 points in a row. Each of them is a plane, longer than 1 by as much as it is far to the point
 // for what lies before it, with that for what lies behind it next; or the end, which is such a place again, with 1000 more. What lies behind the point of the fourth number
 // says for each corner of the cube whether it holds on beyond the grid (holding_corners() in view/light_probes.hpp).
-InStack in_grid(vec3 from_eye, vec3 side, vec4 low, vec3 grid, float first, float cubes, bool slowly) {
+InStack in_grid(vec3 from_eye, vec3 side, vec4 low, vec3 grid, float first, float cubes, bool slowly, bool heeds_walls) {
     const vec3 there = (from_eye - low.xyz) * low.w, at = there + side * 0.3, last = grid - 1.0, beyond = max(-at, at - last), on_grid = clamp(at, vec3(0.0), last);
     const float towards = dot(from_eye, side), leans = abs(towards) < 1e-6 ? 1e-6 : towards, slips = dot(from_eye, frame.forward.xyz) * frame.eye_rest.w * kHalfPixel * low.w;
     const vec2 steps = slowly ? clamp(last.xz * 0.6, 1.0, 16.0) : vec2(1.0), holds = (0.5 + steps - beyond.xz) / steps, size = vec2(textureSize(probes, 0).xy);
-    const vec3 along = from_eye - side * leans, sure = there - along * min(slips / abs(leans), kFurthestOff / max(length(along), 1e-6)), cube = min(floor(clamp(sure + side * 0.3, vec3(0.0), last)), last - 1.0);
+    const vec3 along = from_eye - side * leans, sure = !heeds_walls ? there : there - along * min(slips / abs(leans), kFurthestOff / max(length(along), 1e-6)), cube = min(floor(clamp(sure + side * 0.3, vec3(0.0), last)), last - 1.0);
     const vec3 held = clamp(on_grid, cube, cube + 1.0);
     InStack it = InStack((held.xz + 0.5) / size, first + cube.y, grid.y, held.y - cube.y, clamp(min(1.5 - beyond.y, min(holds.x, holds.y)), 0.0, 1.0));
     if (it.counts == 0.0) {
@@ -61,11 +61,11 @@ InStack in_grid(vec3 from_eye, vec3 side, vec4 low, vec3 grid, float first, floa
     vec4 to = texelFetch(probes, ivec3(cube.xz, cubes + cube.y), 0);
     const vec3 asked = sure + side * 0.015, outside = max(-asked, asked - last);
     const float out_by = clamp(max(outside.x, max(outside.y, outside.z)) * 2.0 - 1.0, 0.0, 1.0);  // further out nobody has looked which side of a wall a point is on
-    if (out_by > 0.0) {
+    if (heeds_walls && out_by > 0.0) {
         it.counts *= 1.0 - out_by * (1.0 - held_by(uint(fract(to.w) * 256.0 + 0.5), held - cube));
     }
     to.w = floor(to.w);
-    if (to.w == 1.0) {
+    if (heeds_walls && to.w == 1.0) {
         const ivec3 tree = ivec3(to.xyz);
         to = texelFetch(probes, tree, 0);
         for (int i = 0; i < 8 && to.w < 900.0; ++i) {
@@ -92,10 +92,10 @@ AmongProbes among_probes(vec3 from_eye, vec3 side, float open) {
     place.open = open;
     const float cubes = 6.0 * (frame.probes_size.y + frame.wide_size.y);
     if (frame.probes_low.w != 0.0) {
-        place.fine = in_grid(from_eye, side, frame.probes_low, frame.probes_size.xyz, 0.0, cubes, frame.wide_low.w != 0.0);
+        place.fine = in_grid(from_eye, side, frame.probes_low, frame.probes_size.xyz, 0.0, cubes, frame.wide_low.w != 0.0, true);
     }
     if (place.fine.counts < 1.0 && frame.wide_low.w != 0.0) {
-        place.wide = in_grid(from_eye, side, frame.wide_low, frame.wide_size.xyz, 6.0 * frame.probes_size.y, cubes + frame.probes_size.y, true);
+        place.wide = in_grid(from_eye, side, frame.wide_low, frame.wide_size.xyz, 6.0 * frame.probes_size.y, cubes + frame.probes_size.y, true, false);
     }
     return place;
 }
