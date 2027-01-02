@@ -121,17 +121,31 @@ bool Traffic::take_crossing(Vehicle& v, std::size_t self, const Ahead& crossing,
     return true;
 }
 
+// Would its tail still be on the first when its front is at the next?
+bool Traffic::comes_soon(const Vehicle& v, const Ahead& crossing, const Ahead& next) const {
+    return next.from > crossing.from && next.from < crossing.to + kind(v).whole_length() + kGapBehind;
+}
+
 // Somebody may stand across the track so soon after this crossing that the tram would wait for them on it. They may need this
 // very crossing to get away, so the tram does not take it yet; but nobody else drives on to the track there.
 bool Traffic::next_is_clear(const Vehicle& v, const Ahead& crossing, const std::vector<Ahead>& all) {
     for (const Ahead& next : all) {
-        const bool soon = next.from > crossing.from && next.from < crossing.to + kind(v).whole_length() + kGapBehind;
-        if (soon && next.key < 0 && !is_clear(next, {})) {
+        if (next.key < 0 && comes_soon(v, crossing, next) && !is_clear(next, {})) {
             asking_[next.key].push_back({v.id, {}});
             return false;
         }
     }
     return true;
+}
+
+// Once it has a crossing, nobody else drives on to the track right behind that either, until the tram has it too.
+void Traffic::keep_next_clear(const Vehicle& v, const Ahead& crossing, const std::vector<Ahead>& all) {
+    for (const Ahead& next : all) {
+        const auto mine = granted_.find(next.key);
+        if (next.key < 0 && comes_soon(v, crossing, next) && (mine == granted_.end() || !std::ranges::contains(mine->second, v.id, &Grant::tram))) {
+            asking_[next.key].push_back({v.id, {}});
+        }
+    }
 }
 
 // How far a tram may go before a crossing that it does not have yet.
@@ -145,8 +159,11 @@ double Traffic::way_for_a_tram(Vehicle& v, std::size_t self, double time, double
         if (away > horizon) {
             break;
         }
-        const auto mine = granted_.find(crossing.key);
-        if (crossing.to < -kind(v).whole_length() || (mine != granted_.end() && std::ranges::contains(mine->second, v.id, &Grant::tram))) {
+        if (crossing.to < -kind(v).whole_length()) {
+            continue;
+        }
+        if (const auto mine = granted_.find(crossing.key); mine != granted_.end() && std::ranges::contains(mine->second, v.id, &Grant::tram)) {
+            keep_next_clear(v, crossing, all);
             continue;
         }
         // Not before it has done with its stop.
@@ -156,6 +173,7 @@ double Traffic::way_for_a_tram(Vehicle& v, std::size_t self, double time, double
         if (stops_first || !in_time || !next_is_clear(v, crossing, all) || !take_crossing(v, self, crossing, time)) {
             return std::max(0.0, away);
         }
+        keep_next_clear(v, crossing, all);
     }
     return 1e9;
 }
