@@ -8,7 +8,7 @@
 #include <string>
 
 #include "engine/base/log.hpp"
-#include "engine/render/packed_shape.hpp"
+#include "engine/render/packed_corner.hpp"
 
 namespace engine {
 

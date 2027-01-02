@@ -1,5 +1,5 @@
 // What simpler levels of a model are worth: how many triangles each has, how far it is off and how long it took to make; how many corners a card works out for each triangle, as
-// they come and put in order; and how many clusters that makes.
+// they come and put in order.
 //   engine_detail_bench [--shine HOW_MUCH] [--save FOLDER] MODEL.glb ...    --shine: as in SimplerRules. --save: also writes every level as FOLDER/NAME-LEVEL.shape, for engine_view_model, without what the model says of
 //   its single things: that counts corners and triangles that are no longer there
 #include <algorithm>
@@ -16,8 +16,6 @@
 #include "engine/base/jobs.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/render/cache_order.hpp"
-#include "engine/render/clusters.hpp"
-#include "engine/render/packed_shape.hpp"
 #include "engine/render/simpler.hpp"
 #include "engine/tools/convert/gltf.hpp"
 
@@ -27,24 +25,17 @@ namespace {
 
 struct Sums {
     double triangles = 0, misses = 0, misses_ordered = 0;
-    std::size_t clusters = 0;
-    double order_ms = 0, clusters_ms = 0, pack_ms = 0;
+    double order_ms = 0;
     void add(const Shape& shape) {
         const std::size_t whole = shape.triangles.size() / 3;
         const auto count = static_cast<double>(whole);
         triangles += count, misses += misses_for_each(shape.triangles) * count;
-        Stopwatch watch;
+        const Stopwatch watch;
         const Shape ordered = in_cache_order(shape).shape;
         order_ms += watch.milliseconds(), misses_ordered += misses_for_each(ordered.triangles) * count;
-        watch = {};
-        clusters += clusters_of(ordered).clusters.size(), clusters_ms += watch.milliseconds();
-        watch = {};
-        const PackedShape small = packed(ordered);
-        pack_ms += small.corners.size() == ordered.corners.size() ? watch.milliseconds() : 0;
     }
     void print(std::size_t level, float error) const {
-        std::println("  {:5}  {:9.0f}  {:8.2f}  {:6.3f}  {:7.3f}  {:8}  {:8.0f}  {:11.0f}  {:7.0f}", level, triangles, static_cast<double>(error) * 1000, misses / triangles, misses_ordered / triangles, clusters,
-                     order_ms, clusters_ms, pack_ms);
+        std::println("  {:5}  {:9.0f}  {:8.2f}  {:6.3f}  {:7.3f}  {:8.0f}", level, triangles, static_cast<double>(error) * 1000, misses / triangles, misses_ordered / triangles, order_ms);
     }
 };
 
@@ -72,7 +63,7 @@ void measure(const std::filesystem::path& file, const std::filesystem::path& fol
     std::vector<SimplerThing> levels = simpler_levels(shapes, {.shine = shine}, &jobs);
     const double levels_ms = watch.milliseconds();
     std::println("{}: {} parts, all levels in {:.0f} ms", file.stem().string(), shapes.size(), levels_ms);
-    std::println("  level  triangles  error mm  misses  ordered  clusters  order ms  clusters ms  pack ms");
+    std::println("  level  triangles  error mm  misses  ordered  order ms");
     original.print(0, 0);
     if (!folder.empty() && !model.nodes.empty()) {
         std::println("  the saved levels come without its {} nodes and {} meshes", model.nodes.size(), model.meshes.size());

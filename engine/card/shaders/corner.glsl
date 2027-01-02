@@ -1,4 +1,4 @@
-// How a corner of a shape lies on the card: CardCorner in render/packed_shape.hpp, 28 bytes. Used by all programs that read or write some.
+// How a corner of a shape lies on the card: CardCorner in render/packed_corner.hpp, 28 bytes. Used by all programs that read or write some.
 struct CardCorner {
     float x, y, z;
     uint normal;  // two numbers of 16 bits, a direction folded onto a square

@@ -21,7 +21,7 @@
 #include "engine/card/textures.hpp"
 #include "engine/card/worn_surfaces.hpp"
 #include "engine/platform/painter.hpp"
-#include "engine/render/packed_shape.hpp"
+#include "engine/render/packed_corner.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/shape_levels.hpp"

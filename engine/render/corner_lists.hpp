@@ -1,5 +1,5 @@
 // The lists of a Shape that have one entry for each corner. Whoever leaves out corners or puts them in another order asks here, so that a list which Shape
-// gets one day has to be added here; and in collapse_surface.cpp if it is seen, and in packed_shape.cpp.
+// gets one day has to be added here, and in collapse_surface.cpp if it is seen.
 #pragma once
 
 #include <compare>

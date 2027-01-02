@@ -1,4 +1,4 @@
-// Shapes for the tests of simpler.hpp, cache_order.hpp, packed_shape.hpp and clusters.hpp, also such as only a stranger would send, and what has to be true of any.
+// Shapes for the tests of simpler.hpp, cache_order.hpp and packed_corner.hpp, also such as only a stranger would send, and what has to be true of any.
 #pragma once
 
 #include <algorithm>
