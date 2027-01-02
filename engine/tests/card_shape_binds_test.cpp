@@ -102,7 +102,8 @@ void test_change_beside_others(Card& card) {
 struct Field {  // many of one mesh that has levels, those with an uneven number behind the eye
     explicit Field(CardRenderer& to) : renderer(to) {
         const Shape round = ball(24);
-        mesh = to.keep(round, levels_of_detail(round));
+        const PartOfThing whole{.shape = &round};
+        mesh = to.keep(round, levels_of({&whole, 1})[0]);
         material = to.keep(SurfaceMaterial{.surface = {.red = 0.4F, .green = 0.6F, .blue = 0.3F}});
     }
     std::vector<std::uint8_t> picture(int many, int step, double seconds, bool water = false, double aside = 0) const {
