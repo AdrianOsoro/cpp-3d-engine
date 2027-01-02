@@ -85,7 +85,7 @@ Sections sections_of(ByteView file) {
     }
     return out;
 }
-Bytes file_with(ByteView rest, std::uint32_t version = 7) {
+Bytes file_with(ByteView rest, std::uint32_t version = 8) {
     ByteWriter out;
     for (const char c : std::string_view("SHPE")) {
         out.number(static_cast<std::uint8_t>(c));
@@ -268,9 +268,9 @@ void test_packed_pictures() {
 }
 
 void test_from_before() {
-    for (const std::uint32_t version : {1U, 5U, 6U, 8U}) {
+    for (const std::uint32_t version : {1U, 5U, 6U, 7U, 9U}) {
         const std::string why = why_not(file_with(Bytes{1, 2, 3}, version));
-        CHECK(why.contains("version " + std::to_string(version)) && why.contains("knows 7") && (version > 7 || why.contains("engine_convert MODEL.glb MODEL.shape")));
+        CHECK(why.contains("version " + std::to_string(version)) && why.contains("knows 8") && why.contains(version > 8 ? "made by a newer one" : "engine_convert MODEL.glb MODEL.shape"));
     }
 }
 
@@ -384,7 +384,11 @@ void test_damage() {
     small.pictures[0] = {16, 8, std::vector<std::uint8_t>(512, 99)}, small.numbers[1] = {8, 8, std::vector<std::uint8_t>(256, 128), NumberImage::Kind::normals};
     Jobs one(1);
     pack_pictures(small, one);
+    for (ShapePart& part : small.parts) {
+        part.levels = {.triangles = {0, 1, 2, 2, 1, 0}, .levels = {{.first = 0, .count = 3, .error = 0.001F, .seen = 0.002F}, {.first = 3, .count = 3, .error = 0.01F, .seen = 0.01F}, {.first = 6, .count = 0, .error = 0.5F, .seen = 0.5F}}, .middle = {0, 1, 0}, .half = {1, 1, 1}};
+    }
     const Bytes ours = packed(small);
+    CHECK(std::ranges::contains(sections_of(ours), "LEVL", [](const auto& section) { return section.first; }));
     Dice dice;
     int well = 0, refused = 0;
     for (int i = 0; i < (kWatched ? 20'000 : 200'000); ++i) {

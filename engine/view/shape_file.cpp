@@ -18,7 +18,7 @@ namespace engine {
 namespace {
 
 constexpr std::string_view kWhat = "SHPE";
-constexpr std::uint32_t kVersion = 7;
+constexpr std::uint32_t kVersion = 8;  // since 8 a picture may say that it stands in the section of packed ones, which no program before could read
 
 // The sections. Each list begins with its u32 count; what a model has not got has no section, but for the first two, which are always there.
 constexpr std::string_view kMaterials = "MATE", kParts = "PART";  // the numbers of ShapeMaterial that stand for all of it; material, corners and triangles

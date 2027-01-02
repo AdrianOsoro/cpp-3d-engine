@@ -1,7 +1,7 @@
 // A model made of triangles, and its file: what engine_convert makes from glTF and a game loads.
 //   "SHPE", u32 version, u64 checksum of the rest, then the rest: sections, each with four letters that say what it is, a u64 length and so many bytes. All numbers
 //   are little-endian. shape_file.cpp lists the sections. What models get later becomes a section of its own, and no new version: a program that does not know it
-//   skips it and says so.
+//   skips it and says so. Only if what was there is written otherwise does the version go up: then older files have to be converted anew, and the error says with what.
 // A file may come from anywhere, so reading it checks everything, and a wrong one is a std::runtime_error.
 #pragma once
 
