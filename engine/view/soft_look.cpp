@@ -22,7 +22,7 @@ using Edges = std::map<std::pair<std::uint32_t, std::uint32_t>, Edge>;  // in or
 }  // namespace
 
 // Three points become six: each edge gets one, and each old one moves a little towards its neighbours.
-std::vector<std::uint32_t> SoftLook::refine(std::span<const std::uint32_t> triangles, std::vector<Vec3>& rest) {
+std::vector<std::uint32_t> SoftLook::refine(std::span<const std::uint32_t> triangles, std::vector<Four>& rest) {
     const std::size_t points = rest.size();
     Edges edges;
     std::vector<std::vector<std::uint32_t>> near(points), rim(points);
@@ -47,7 +47,8 @@ std::vector<std::uint32_t> SoftLook::refine(std::span<const std::uint32_t> trian
     };
     for (std::uint32_t i = 0; i < points; ++i) {
         // Where the rim turns sharply the cloth has a corner, and that stays one.
-        const bool goes_on = rim[i].size() == 2 && dot(unit(rest[rim[i][0]] - rest[i]), unit(rest[rim[i][1]] - rest[i])) < -0.7F;
+        const auto towards = [&](std::uint32_t other) { return unit(three(rest[other]) - three(rest[i])); };
+        const bool goes_on = rim[i].size() == 2 && dot(towards(rim[i][0]), towards(rim[i][1])) < -0.7F;
         if (goes_on) {
             mix({{i, 0.75F}, {rim[i][0], 0.125F}, {rim[i][1], 0.125F}});
         } else if (!rim[i].empty() || near[i].empty()) {
@@ -81,14 +82,15 @@ std::vector<std::uint32_t> SoftLook::refine(std::span<const std::uint32_t> trian
     return finer;
 }
 
-void SoftLook::mix_points(const Level& level, const std::vector<Vec3>& from, std::vector<Vec3>& to) {
-    to.clear();
-    for (const Mix& mix : level.mixes) {
-        Vec3 at;
+void SoftLook::mix_points(const Level& level, const std::vector<Four>& from, std::vector<Four>& to) {
+    to.resize(level.mixes.size());
+    for (std::size_t n = 0; n < to.size(); ++n) {
+        const Mix& mix = level.mixes[n];
+        Four at{};
         for (std::uint32_t i = mix.first; i < mix.first + mix.count; ++i) {
-            at = at + from[level.parts[i].point] * level.parts[i].share;
+            at += from[level.parts[i].point] * level.parts[i].share;
         }
-        to.push_back(at);
+        to[n] = at;
     }
 }
 
@@ -97,26 +99,26 @@ SoftLook::SoftLook(std::span<const std::uint32_t> skin, std::span<const Vec3> po
         throw std::invalid_argument("the skin of a soft body does not fit its points");
     }
     // Only the points of the skin are smoothed, not those inside.
-    std::vector<std::uint32_t> number(points.size(), kNone);
+    std::vector<std::uint32_t> number(points.size(), kNone), triangles;
     for (const std::uint32_t p : skin) {
         if (number[p] == kNone) {
             number[p] = static_cast<std::uint32_t>(used_.size());
             used_.push_back(p);
         }
-        triangles_.push_back(number[p]);
+        triangles.push_back(number[p]);
     }
     std::size_t many = used_.size();
-    std::vector<Vec3> rest;
+    std::vector<Four> rest;
     rest.reserve(used_.size());
     for (const std::uint32_t p : used_) {
-        rest.push_back(points[p]);
+        rest.push_back(four(points[p]));
     }
     std::vector<std::array<float, 2>> texture(many);
     for (std::size_t i = 0; i < many && !rules_.texture.empty(); ++i) {
         texture[i] = rules_.texture[used_[i]];
     }
     for (int k = 0; k < rules_.finer; ++k) {
-        triangles_ = refine(triangles_, rest);
+        triangles = refine(triangles, rest);
         std::vector<std::array<float, 2>> finer;
         for (const Mix& mix : levels_.back().mixes) {
             std::array<float, 2> at{};
@@ -134,21 +136,27 @@ SoftLook::SoftLook(std::span<const std::uint32_t> skin, std::span<const Vec3> po
     for (std::size_t i = 0; i < shape_.corners.size(); ++i) {
         shape_.corners[i].texture = texture[i % many];
     }
-    shape_.triangles = triangles_;
+    shape_.triangles = triangles;
     if (both) {
         const auto back = static_cast<std::uint32_t>(many);
         std::map<std::pair<std::uint32_t, std::uint32_t>, int> sides;
-        for (std::size_t i = 0; i < triangles_.size(); i += 3) {
-            const std::uint32_t a = triangles_[i], b = triangles_[i + 1], c = triangles_[i + 2];
+        for (std::size_t i = 0; i < triangles.size(); i += 3) {
+            const std::uint32_t a = triangles[i], b = triangles[i + 1], c = triangles[i + 2];
             shape_.triangles.insert(shape_.triangles.end(), {back + a, back + c, back + b});
             ++sides[std::minmax(a, b)], ++sides[std::minmax(b, c)], ++sides[std::minmax(c, a)];
         }
-        for (std::size_t i = 0; i < triangles_.size(); ++i) {
-            const std::uint32_t a = triangles_[i], b = triangles_[i - i % 3 + (i + 1) % 3];
+        for (std::size_t i = 0; i < triangles.size(); ++i) {
+            const std::uint32_t a = triangles[i], b = triangles[i - i % 3 + (i + 1) % 3];
             if (sides[std::minmax(a, b)] == 1) {
                 shape_.triangles.insert(shape_.triangles.end(), {a, back + a, back + b, a, back + b, b});
             }
         }
+    }
+    for (std::size_t i = 0; i < triangles.size(); i += 3) {
+        const std::uint32_t a = triangles[i], b = triangles[i + 1], c = triangles[i + 2];
+        const auto &ta = texture[a], &tb = texture[b], &tc = texture[c];
+        const float turns = (tb[0] - ta[0]) * (tc[1] - ta[1]) - (tc[0] - ta[0]) * (tb[1] - ta[1]), way = turns < 0 ? -1.0F : 1.0F;
+        triangles_.push_back({{a, b, c}, (tc[1] - ta[1]) * way, (tb[1] - ta[1]) * way});
     }
     follow(points);
     must_fit(shape_);
@@ -157,34 +165,32 @@ SoftLook::SoftLook(std::span<const std::uint32_t> skin, std::span<const Vec3> po
 void SoftLook::follow(std::span<const Vec3> points) {
     at_.clear();
     for (const std::uint32_t p : used_) {
-        at_.push_back(points[p]);
+        at_.push_back(four(points[p]));
     }
     for (const Level& level : levels_) {
         mix_points(level, at_, next_);
         std::swap(at_, next_);
     }
     const std::size_t many = at_.size();
-    normal_.assign(many, {}), along_.assign(many, {});
-    for (std::size_t i = 0; i < triangles_.size(); i += 3) {
-        const std::uint32_t a = triangles_[i], b = triangles_[i + 1], c = triangles_[i + 2];
-        const Vec3 one = at_[b] - at_[a], two = at_[c] - at_[a], out = cross(one, two);
-        // The way in which the picture goes to the right.
-        const auto &ta = shape_.corners[a].texture, &tb = shape_.corners[b].texture, &tc = shape_.corners[c].texture;
-        const float turns = (tb[0] - ta[0]) * (tc[1] - ta[1]) - (tc[0] - ta[0]) * (tb[1] - ta[1]);
-        const Vec3 along = (one * (tc[1] - ta[1]) - two * (tb[1] - ta[1])) * (turns < 0 ? -1.0F : 1.0F);
-        for (const std::uint32_t p : {a, b, c}) {
-            normal_[p] = normal_[p] + out, along_[p] = along_[p] + along;
+    ways_.assign(many, Ways{});
+    for (const Triangle& one : triangles_) {
+        const auto [a, b, c] = one.points;
+        const Four first = at_[b] - at_[a], second = at_[c] - at_[a];
+        const Four out = four(cross(three(first), three(second))), along = first * one.across - second * one.down;
+        for (const std::uint32_t p : one.points) {
+            ways_[p].out += out, ways_[p].along += along;
         }
     }
-    const auto of_length_1 = [](Vec3 v, Vec3 or_else) {
-        const float long_ = std::sqrt(dot(v, v));
-        return long_ > 1e-12F ? v * (1 / long_) : or_else;
-    };
+    constexpr float kNothing = 1e-12F;  // as long as this is no direction
     for (std::size_t i = 0; i < many; ++i) {
-        const Vec3 out = of_length_1(normal_[i], {0, 1, 0}), any = std::abs(out.y) < 0.9F ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
-        const Vec3 along = of_length_1(along_[i] - out * dot(along_[i], out), unit(cross(any, out)));
-        const auto put = [&](ShapeCorner& corner, Vec3 looks, float far, float hand) {
-            corner.at = at_[i] + looks * far, corner.normal = looks, corner.along = {along.x, along.y, along.z, hand};
+        const Vec3 all = three(ways_[i].out);
+        const float steep = std::sqrt(dot(all, all));
+        const Vec3 out = steep > kNothing ? all * (1 / steep) : Vec3{0, 1, 0};
+        const Vec3 flat = three(ways_[i].along) - out * dot(three(ways_[i].along), out);
+        const float far = std::sqrt(dot(flat, flat));
+        const Vec3 along = far > kNothing ? flat * (1 / far) : unit(cross(std::abs(out.y) < 0.9F ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, out));
+        const auto put = [&](ShapeCorner& corner, Vec3 looks, float away, float hand) {
+            corner.at = three(at_[i]) + looks * away, corner.normal = looks, corner.along = {along.x, along.y, along.z, hand};
         };
         // Down the picture lies to the right of its along, as seen from in front.
         put(shape_.corners[i], out, rules_.skin + rules_.thick / 2, -1);
