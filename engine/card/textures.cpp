@@ -28,18 +28,20 @@ constexpr KeptTextures::Kind kind_of(const Image&) { return KeptTextures::Kind::
 constexpr KeptTextures::Kind kind_of(const Relief&) { return KeptTextures::Kind::relief; }
 constexpr KeptTextures::Kind kind_of(const NumberImage& image) { return image.kind == NumberImage::Kind::normals ? KeptTextures::Kind::normals : KeptTextures::Kind::shares; }
 
+// `all`: of each layer all its levels, as with_smaller_ones() gives them.
 template <typename Kind>
-KeptTextures sent(SDL_GPUDevice* device, std::span<const Kind> layers) {
-    if (layers.empty()) {
+KeptTextures sent(SDL_GPUDevice* device, std::span<const std::vector<Kind>> all) {
+    if (all.empty() || all[0].empty()) {
         throw std::invalid_argument("textures without a picture");
     }
-    std::vector<std::vector<Kind>> all;
+    const Kind& largest = all[0][0];
     std::size_t bytes = 0;
-    for (const Kind& layer : layers) {
-        if (layer.width != layers[0].width || layer.height != layers[0].height) {
+    for (const std::vector<Kind>& levels : all) {
+        if (levels.size() != all[0].size() || levels[0].width != largest.width || levels[0].height != largest.height) {
             throw std::invalid_argument("the pictures of one array have different sizes");
         }
-        for (const Kind& level : all.emplace_back(with_smaller_ones(layer))) {
+        for (const Kind& level : levels) {
+            must_fit(level);
             bytes += bytes_of(level).size();
         }
     }
@@ -48,13 +50,13 @@ KeptTextures sent(SDL_GPUDevice* device, std::span<const Kind> layers) {
     }
     SDL_GPUTextureCreateInfo info{};
     info.type = SDL_GPU_TEXTURETYPE_2D_ARRAY;
-    info.format = format_of(layers[0]);
+    info.format = format_of(largest);
     info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    info.width = static_cast<std::uint32_t>(layers[0].width);
-    info.height = static_cast<std::uint32_t>(layers[0].height);
-    info.layer_count_or_depth = static_cast<std::uint32_t>(layers.size());
+    info.width = static_cast<std::uint32_t>(largest.width);
+    info.height = static_cast<std::uint32_t>(largest.height);
+    info.layer_count_or_depth = static_cast<std::uint32_t>(all.size());
     info.num_levels = static_cast<std::uint32_t>(all[0].size());
-    KeptTextures out{make_texture(device, "pictures on surfaces", info), info.layer_count_or_depth, kind_of(layers[0])};
+    KeptTextures out{make_texture(device, "pictures on surfaces", info), info.layer_count_or_depth, kind_of(largest)};
 
     const CardTransfer way = make_transfer(device, "pictures on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, static_cast<std::uint32_t>(bytes));
     auto* to = static_cast<std::byte*>(check(SDL_MapGPUTransferBuffer(device, way.get(), false), "the way to the graphics card"));
@@ -91,6 +93,18 @@ KeptTextures sent(SDL_GPUDevice* device, std::span<const Kind> layers) {
     return out;
 }
 
+template <typename Kind>
+KeptTextures sent(SDL_GPUDevice* device, std::span<const Kind> layers) {
+    std::vector<std::vector<Kind>> all;
+    for (const Kind& layer : layers) {
+        if (layer.width != layers[0].width || layer.height != layers[0].height) {
+            throw std::invalid_argument("the pictures of one array have different sizes");  // before any work is done
+        }
+        all.push_back(with_smaller_ones(layer));
+    }
+    return sent(device, std::span<const std::vector<Kind>>(all));
+}
+
 }  // namespace
 
 Textures::Textures(SDL_GPUDevice* device) : device_(device) {
@@ -114,6 +128,8 @@ Textures::Textures(SDL_GPUDevice* device) : device_(device) {
 
 TextureHandle Textures::keep(std::span<const Image> layers) { return kept_.add(sent(device_, layers)); }
 TextureHandle Textures::keep(std::span<const Relief> layers) { return kept_.add(sent(device_, layers)); }
+TextureHandle Textures::keep(std::span<const std::vector<Image>> layers) { return kept_.add(sent(device_, layers)); }
+TextureHandle Textures::keep(std::span<const std::vector<Relief>> layers) { return kept_.add(sent(device_, layers)); }
 TextureHandle Textures::keep(const NumberImage& numbers) { return kept_.add(sent(device_, std::span(&numbers, 1))); }
 
 // As with shapes, SDL keeps the memory until the last picture that uses it is finished.
