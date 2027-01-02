@@ -71,11 +71,20 @@ Outcome watch(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed,
         answers.models.assign(orders.models.size(), true);
         answers.mobs.assign(orders.mobs.size(), true);
         answers.steps.assign(orders.steps.size(), true);
+        const auto& sites = trains->crossings().sites();
+        const auto site_of = [&](const Spot& p) {
+            return static_cast<std::size_t>(std::ranges::find_if(sites, [&](const LevelCrossings::Site& s) { return std::hypot(p.x - s.at.x, p.z - s.at.z) < s.reach && std::abs(p.y - s.at.y) < 4; }) - sites.begin());
+        };
         if (!ready) {
+            // Trains run already while the streets are being read. They are not new later on, and must not begin on a crossing now either.
+            for (const Train& t : trains->railway().trains()) {
+                if (known.insert(t.number).second) {
+                    out.starts_there += std::ranges::any_of(trains->railway().cars(t), [&](const Body& car) { return site_of(car.middle) < sites.size(); }) ? 1 : 0;
+                }
+            }
             continue;
         }
         ++step;
-        const auto& sites = trains->crossings().sites();
         out.sites = std::max(out.sites, sites.size());
         for (std::size_t i = 0; i < sites.size(); ++i) {
             double& since = shut[i];
@@ -83,9 +92,6 @@ Outcome watch(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed,
             out.longest_shut = std::max(out.longest_shut, since);
             out.longest_held = std::max(out.longest_held, sites[i].held);
         }
-        const auto site_of = [&](const Spot& p) {
-            return static_cast<std::size_t>(std::ranges::find_if(sites, [&](const LevelCrossings::Site& s) { return std::hypot(p.x - s.at.x, p.z - s.at.z) < s.reach && std::abs(p.y - s.at.y) < 4; }) - sites.begin());
-        };
         for (const Train& t : trains->railway().trains()) {
             const bool is_new = known.insert(t.number).second;
             out.longest_wait = std::max(out.longest_wait, t.waited);
