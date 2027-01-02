@@ -96,6 +96,18 @@ const std::uint8_t* point_at(const engine::Image& image, int x, int y, int edge)
     return &image.rgba[static_cast<std::size_t>(down * image.width + right) * 4];
 }
 std::uint8_t* point_of(std::vector<std::uint8_t>& rgba, int width, int x, int y) { return &rgba[static_cast<std::size_t>(y * width + x) * 4]; }
+std::array<float, 3> mean_of_solid(const engine::Image& picture) {
+    std::array<float, 3> sum{};
+    float all = 1e-6F;
+    for (std::size_t i = 0; i + 3 < picture.rgba.size(); i += 4) {
+        const float share = static_cast<float>(picture.rgba[i + 3]) / 255;
+        all += share;
+        for (std::size_t k = 0; k < 3; ++k) {
+            sum[k] += share * engine::light_of(picture.rgba[i + k]);
+        }
+    }
+    return {sum[0] / all, sum[1] / all, sum[2] / all};
+}
 std::uint8_t byte_of(float share) { return static_cast<std::uint8_t>(std::lround(std::clamp(share, 0.0F, 1.0F) * 255)); }
 
 }  // namespace
@@ -157,13 +169,16 @@ engine::Image small_numbers(const engine::ShapeModel& model, engine::ShapePictur
 
 void paint(engine::Image& onto, const Square& square, const engine::Image& picture, std::array<float, 3> by, bool holes) {
     const bool empty = picture.rgba.empty();
+    // Between the hairs of a picture any colour may stand, and smaller ones mix it in.
+    const std::array<float, 3> solid = holes && !empty ? mean_of_solid(picture) : std::array<float, 3>{};
     const std::array<float, 3> mean = empty ? std::array{1.0F, 1.0F, 1.0F} : engine::mean_light(picture);
     for (int y = 0; y < square.edge; ++y) {
         for (int x = 0; x < square.edge; ++x) {
             std::uint8_t* const to = point_of(onto.rgba, onto.width, square.x + x, square.y + y);
             const std::uint8_t* const from = empty || square.flat ? nullptr : point_at(picture, x, y, square.edge);
             for (std::size_t k = 0; k < 3; ++k) {
-                to[k] = engine::screen_of(std::min((from == nullptr ? mean[k] : engine::light_of(from[k])) * by[k], 1.0F));
+                const float share = holes && from != nullptr ? static_cast<float>(from[3]) / 255 : 1;
+                to[k] = engine::screen_of(std::min((from == nullptr ? mean[k] : std::lerp(solid[k], engine::light_of(from[k]), share)) * by[k], 1.0F));
             }
             to[3] = holes && from != nullptr ? from[3] : 255;
         }

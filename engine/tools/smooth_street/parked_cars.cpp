@@ -83,7 +83,10 @@ struct FromAfar {
             const engine::ShapeMaterial& stuff = *stuffs[i];
             const int edge = std::max(patches[i].edge, kSmall);
             if (is_glass(stuff)) {  // what one sees through it from afar is a dark room
-                paint(seen, all.squares[i], {}, {0.012F, 0.014F, 0.016F}), paint_numbers(numbers, all.squares[i], {}, {1, 0.05F, 0});
+                const auto [least, most] = std::ranges::minmax(stuff.colour);
+                const bool lamp = most - least > 0.15F;  // red or orange: the glass before a lamp
+                paint(seen, all.squares[i], {}, lamp ? std::array{stuff.colour[0] * 0.6F, stuff.colour[1] * 0.6F, stuff.colour[2] * 0.6F} : std::array{0.012F, 0.014F, 0.016F});
+                paint_numbers(numbers, all.squares[i], {}, {1, 0.05F, 0});
             } else if (is_plate(stuff.name)) {
                 const engine::Surface plain = plain_plate().surface;
                 paint(seen, all.squares[i], {}, {plain.red, plain.green, plain.blue}), paint_numbers(numbers, all.squares[i], {}, {1, plain.rough, 0});
