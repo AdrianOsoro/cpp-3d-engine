@@ -31,6 +31,9 @@ bool meshes_refused = false;          // one of those was the call that was refu
 
 SDL_GPUSampleCount most_samples = SDL_GPU_SAMPLECOUNT_8;  // that the card can do for a pixel. To ask for it is no call that is counted
 
+bool knows_packed = true;  // pictures of blocks. This is no call that is counted either
+bool is_packed(SDL_GPUTextureFormat format) { return format == SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM || format == SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM_SRGB || format == SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM || format == SDL_GPU_TEXTUREFORMAT_BC4_R_UNORM; }
+
 bool refuse(const char* name) {
     if (std::this_thread::get_id() != drawing_thread) {
         ++watch_calls;
@@ -87,6 +90,7 @@ bool refuse_buffer(Uint32 bytes) {
     extern "C" Program* __wrap_SDL_##name(SDL_GPUDevice* device, const Info* info) { return refuse("SDL_" #name) ? nullptr : shared_##name(device, info); }
 
 REFUSE_IF(count > most_samples, bool, SDL_GPUTextureSupportsSampleCount, (SDL_GPUDevice * device, SDL_GPUTextureFormat format, SDL_GPUSampleCount count), (device, format, count))
+REFUSE_IF(!knows_packed && is_packed(format), bool, SDL_GPUTextureSupportsFormat, (SDL_GPUDevice * device, SDL_GPUTextureFormat format, SDL_GPUTextureType type, SDL_GPUTextureUsageFlags usage), (device, format, type, usage))
 REFUSE_BEFORE(bool, SDL_InitSubSystem, (SDL_InitFlags flags), (flags))
 REFUSE_BEFORE(SDL_GPUDevice*, SDL_CreateGPUDeviceWithProperties, (SDL_PropertiesID wishes), (wishes))
 REFUSE_BEFORE(SDL_Window*, SDL_CreateWindow, (const char* title, int w, int h, SDL_WindowFlags flags), (title, w, h, flags))

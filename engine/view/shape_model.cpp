@@ -82,18 +82,7 @@ void must_fit(const ShapeOriginal& original, const Fits& fits) {
 }  // namespace
 
 void must_fit(const ShapeModel& model) {
-    for (const Image& picture : model.pictures) {
-        must_fit(picture);
-    }
-    for (const Relief& relief : model.reliefs) {
-        must_fit(relief);
-    }
-    for (const NumberImage& numbers : model.numbers) {
-        must_fit(numbers.width, numbers.height, numbers.rgba.size());
-        if (numbers.kind > NumberImage::Kind::normals) {
-            throw std::invalid_argument("a picture has numbers of a kind that there is not");
-        }
-    }
+    must_fit_pictures(model);
     for (const ShapeMaterial& m : model.materials) {
         const Fits fits(model, "the material '" + m.name + "'");
         fits.light(m.colour), fits.light(m.glows);
@@ -120,7 +109,7 @@ void must_fit(const ShapeModel& model) {
         if (part.material >= model.materials.size()) {
             throw std::invalid_argument("a part of a model has no material");
         }
-        must_fit(part.shape);
+        must_fit(part.shape), must_fit(part.levels, part.shape.corners.size());
         for (std::uint64_t least = 0; const ShapePart::Before& one : part.before) {
             if (one.corner < least || one.corner >= part.shape.corners.size() || !std::ranges::all_of(one.along, [](float number) { return std::isfinite(number); })) {
                 throw std::invalid_argument("a part of a model says how a corner was that is not there, or was nowhere");

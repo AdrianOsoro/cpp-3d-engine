@@ -611,6 +611,23 @@ void test_kept_order(Card& card) {
     CHECK(found.count == 0);
 }
 
+struct Unknown {  // what some module adds to a snapshot
+    bool there = true;
+    void clear() { there = false; }
+    bool empty() const { return !there; }
+};
+
+void test_unknown_part(Card& card) {
+    CardRenderer renderer(card);
+    const std::array<View, 1> views{View{.camera = Camera::looking({0, 2, 0}, {5, 1, 5}, 70, 64, 40), .width = 64, .height = 40}};
+    Snapshot snapshot;
+    renderer.draw(snapshot, views);
+    snapshot.part<Unknown>();
+    CHECK(throws<std::invalid_argument>([&] { renderer.draw(snapshot, views); }) && throws<std::invalid_argument>([&] { renderer.draw(snapshot, {}); }));
+    snapshot.clear();
+    renderer.draw(snapshot, views);
+}
+
 void test_mistakes(Card& card) {
     CardRenderer renderer(card);
     const auto refused = [](const auto& what) { return throws<std::invalid_argument>(what); };
@@ -724,6 +741,7 @@ int main() {
     test_exchange(*card, before);
     test_two_views(*card);
     test_kept_order(*card);
+    test_unknown_part(*card);
     test_mistakes(*card);
     test_same_address(*card);
 }

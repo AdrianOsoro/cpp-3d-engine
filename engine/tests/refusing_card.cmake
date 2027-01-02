@@ -4,7 +4,7 @@ function(engine_refuse_card program)
   engine_share_programs(${program})
   foreach(function InitSubSystem CreateGPUDeviceWithProperties CreateWindow ClaimWindowForGPUDevice CreateProperties CreateGPUBuffer CreateGPUTexture CreateGPUTransferBuffer
           CreateGPUSampler BeginGPUComputePass MapGPUTransferBuffer AcquireGPUCommandBuffer BeginGPURenderPass BeginGPUCopyPass WaitAndAcquireGPUSwapchainTexture
-          SubmitGPUCommandBuffer SubmitGPUCommandBufferAndAcquireFence WaitForGPUIdle WaitForGPUFences GPUTextureSupportsSampleCount)
+          SubmitGPUCommandBuffer SubmitGPUCommandBufferAndAcquireFence WaitForGPUIdle WaitForGPUFences GPUTextureSupportsSampleCount GPUTextureSupportsFormat)
     target_link_options(${program} PRIVATE -Wl,--wrap=SDL_${function})
   endforeach()
 endfunction()

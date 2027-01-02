@@ -12,9 +12,13 @@ bool is(uint bit) { return (uint(more.w) & bit) != 0u; }
 const uint kGlowPicture = 1u, kBothSides = 2u, kFades = 4u;
 
 // Where the picture of normals says that the surface looks. Returns how steep those bumps are that are too small to be seen: they spread the light as roughness
-// does. A picture's x points to the right and its y up; z is worked out from them. See with_smaller_ones() in view/number_image.cpp.
+// does. A picture's x points to the right and its y up; z is worked out from them. See with_smaller_ones() in view/number_image.cpp. Where the card has it packed, a block
+// holds two numbers, and how steep they are is in a layer of its own: view/packed_texture.hpp.
 float lean_as_told(inout vec3 upright) {
-    const vec3 found = texture(reliefs, vec3(on_others.xy, 0.0)).xyz;
+    vec3 found = texture(reliefs, vec3(on_others.xy, 0.0)).xyz;
+    if (textureSize(reliefs, 0).z > 1) {
+        found.z = texture(reliefs, vec3(on_others.xy, 1.0)).x;
+    }
     const vec2 flat_part = found.xy * 2.0 - 1.0;
     vec3 right = along.xyz - upright * dot(upright, along.xyz);
     if (dot(right, right) < 1e-12) {  // see with_relief()

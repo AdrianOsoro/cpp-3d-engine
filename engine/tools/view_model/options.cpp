@@ -17,6 +17,7 @@ const std::string_view kUsage = R"(engine_view_model MODEL.glb|.gltf|.shape or S
   --time HH:MM          of a day in autumn in Melbourne; 14:00
   --bare                without the ground
   --one-number          each material with one number for all of it, as the lab draws it, and not point by point
+  --whole               all triangles of a .shape, however far away it is, and not one of its simpler levels
   --no-smoothing        edges are not smoothed over time, and so without soft shade in corners and without mirror images
   --movement N          of those that the model has, from 1
   --second S            how far that movement has come, for a picture
@@ -105,6 +106,8 @@ std::optional<Options> options_of(std::span<char* const> words) {
             out.materials = Materials::one_number;
         } else if (word == "--no-smoothing") {
             out.smooth = false;
+        } else if (word == "--whole") {
+            out.whole = true;
         } else if (word == "--careful") {
             out.careful = true;
         } else if (word.starts_with("--")) {

@@ -1,9 +1,5 @@
 // How shapes of triangles lie on the card. Used by the programs that draw them, and their shadows.
-struct ShapeCorner {  // see view/shape.hpp
-    vec4 at;       // w: normal.x
-    vec4 normal;   // its y and z, then the place on a picture
-    vec4 along;
-};
+#include "corner.glsl"
 struct ShapeThing {
     vec4 rows[3];  // from the eye
     uvec4 made;    // of what, by number; the rest is not used
@@ -13,7 +9,7 @@ struct Surface {  // see view/shape.hpp
     vec4 own;      // light of its own; w: how much metal
     vec4 over;     // how clear, how much varnished, how rough the varnish, where its picture cuts holes
 };
-layout(std430, set = 0, binding = 0) readonly buffer Corners { ShapeCorner corners[]; };
+layout(std430, set = 0, binding = 0) readonly buffer Corners { CardCorner corners[]; };
 layout(std430, set = 0, binding = 1) readonly buffer Things { ShapeThing things[]; };
 layout(std430, set = 0, binding = 2) readonly buffer Surfaces { Surface surfaces[]; };
 #ifdef MAPPED  // what SurfaceMaps and ShapeExtra say: for programs of their own, so that whoever has neither pays nothing for it
