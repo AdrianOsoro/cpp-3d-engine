@@ -81,10 +81,10 @@ public:
         }
     }
     void mend() {
-        constexpr double kCell = 11;
-        cells(kCell, 5, [&](int i, int j) {
+        constexpr double kCell = 8;
+        cells(kCell, 6, [&](int i, int j) {
             const auto lot = [&](std::uint32_t kind) { return chance(i, j, 50 + kind); };
-            if (lot(0) > 0.72F) {
+            if (lot(0) > 0.80F) {
                 return;
             }
             // A square repair, or a long trench where a pipe was laid.
@@ -94,7 +94,7 @@ public:
                 std::swap(long_, wide);
             }
             const double cu = (i + static_cast<double>(lot(5))) * kCell, cv = (j + static_cast<double>(lot(6))) * kCell;
-            const float tone = lot(7) < 0.65F ? 0.68F + 0.14F * lot(8) : 1.08F + 0.08F * lot(8);
+            const float tone = lot(7) < 0.72F ? 0.62F + 0.20F * lot(8) : 1.10F + 0.12F * lot(8);
             over(cu - long_ / 2 - 0.1, cu + long_ / 2 + 0.1, cv - wide / 2 - 0.1, cv + wide / 2 + 0.1, [&](Texel& t, double u, double v) {
                 if (t.lies != Lies::asphalt) {
                     return;
@@ -107,7 +107,7 @@ public:
                     const float level = 0.40F * tone * (0.94F + 0.12F * lumps(u, v, 1.1, 61));
                     paint(t, times(mixed({0.98F, 1.0F, 1.02F}, {1.04F, 1.0F, 0.95F}, lot(9)), times(grain, level)), 0.85F);
                 }
-                const float seam = (1 - ramp(0.012F, 0.035F, std::abs(in))) * ramp(0.18F, 0.4F, lumps(u, v, 0.9, 62));
+                const float seam = (1 - ramp(0.016F, 0.045F, std::abs(in))) * ramp(0.12F, 0.3F, lumps(u, v, 0.9, 62));
                 if (seam > 0) {
                     cover(t, {0.13F, 0.13F, 0.135F}, seam * 0.9F, 0.42F);
                 }
@@ -136,6 +136,34 @@ public:
                 });
                 u = nu, v = nv;
             }
+        });
+    }
+    // Where the ground below has given way the asphalt breaks into pieces as large as a hand, and dust gathers between them.
+    void crumble() {
+        constexpr double kCell = 9, kPiece = 0.17;
+        cells(kCell, 1, [&](int i, int j) {
+            const auto lot = [&](std::uint32_t kind) { return chance(i, j, 140 + kind); };
+            if (lot(0) > 0.5F) {
+                return;
+            }
+            const double cu = (i + static_cast<double>(lot(1))) * kCell, cv = (j + static_cast<double>(lot(2))) * kCell, a = 0.5 + 1.6 * static_cast<double>(lot(3)), b = 0.35 + 0.7 * static_cast<double>(lot(4));
+            over(cu - a, cu + a, cv - b, cv + b, [&](Texel& t, double u, double v) {
+                const auto away = static_cast<float>(std::hypot((u - cu) / a, (v - cv) / b)) + 0.5F * (lumps(u, v, 0.4, 145) - 0.5F);
+                if (t.lies != Lies::asphalt || away > 1) {
+                    return;
+                }
+                const int x = static_cast<int>(std::floor(u / kPiece)), y = static_cast<int>(std::floor(v / kPiece));
+                double first = 9, second = 9;  // the two nearest middles of pieces: between them runs the crack
+                for (int dy = -1; dy <= 1; ++dy) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const double d = std::hypot((x + dx + static_cast<double>(chance(x + dx, y + dy, 146))) * kPiece - u, (y + dy + static_cast<double>(chance(x + dx, y + dy, 147))) * kPiece - v);
+                        second = d < first ? first : std::min(second, d), first = std::min(first, d);
+                    }
+                }
+                const float there = 1 - ramp(0.55F, 1.0F, away);
+                shade(t, 1 - 0.14F * there);
+                cover(t, {0.11F, 0.105F, 0.10F}, (1 - ramp(0.003F, 0.013F, static_cast<float>(second - first))) * there * 0.8F, 0.95F);
+            });
         });
     }
     void stain() {
@@ -282,12 +310,12 @@ private:
             }
             t.lies = Lies::asphalt;
             const Colour grain = mixed(scanned(from_.dark, 0.5), scanned(from_.tarred, 2.1), ramp(0.35F, 0.65F, lumps(u, v, 3.3, 4)));
-            const float sharp = 1.25F;  // the scans were taken on a dull day
+            const float sharp = 1.65F;  // the scans were taken on a dull day
             Colour own{};
             for (std::size_t k = 0; k < 3; ++k) {
                 own[k] = 1 + (grain[k] - 1) * sharp;
             }
-            const float bright = 0.90F + 0.26F * (wide - 0.5F) + 0.16F * (middle - 0.5F) + 0.08F * (small - 0.5F);
+            const float bright = 0.90F + 0.36F * (wide - 0.5F) + 0.24F * (middle - 0.5F) + 0.12F * (small - 0.5F);
             paint(t, times(times(mixed({0.415F, 0.42F, 0.425F}, {0.45F, 0.44F, 0.425F}, wide), own), bright), 0.92F);
             constexpr float kGutter = 0.42F;
             if (from_kerb < kGutter && under.stop > 2.5F) {  // a channel of bluestone carries the rain to the drains
@@ -419,7 +447,7 @@ std::vector<GroundPicture> paint_ground(const Land& land, const Scans& scans) {
                 for (std::size_t i = next++; i < tiles.size(); i = next++) {
                     const int edge = edge_of(tiles[i]);
                     Canvas canvas(land, papers.at(edge), tiles[i], edge);
-                    canvas.lay_base(), canvas.wear(), canvas.mend(), canvas.crack(), canvas.rails(), canvas.round_covers(covers), canvas.lines(lines), canvas.stain();
+                    canvas.lay_base(), canvas.wear(), canvas.mend(), canvas.crumble(), canvas.crack(), canvas.rails(), canvas.round_covers(covers), canvas.lines(lines), canvas.stain();
                     out[i] = canvas.done(tiles[i]);
                 }
             });

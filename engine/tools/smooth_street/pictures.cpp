@@ -204,7 +204,7 @@ Dot streaks(float u, float v) {
     const float fine = spots(u, v * 0.05F, 90, 2, 84), wide = spots(u, v * 0.1F, 22, 2, 85), cloud = spots(u, v, 7, 3, 86), grain = spots(u, v, 130, 130, 87);
     const float ends = 0.15F + 0.85F * (0.6F * wide + 0.4F * fine), down = std::clamp(1 - v / std::max(ends, 0.05F), 0.0F, 1.0F);
     const float there = down * down * (0.30F + 0.75F * fine * wide * 2) * (0.6F + 0.6F * cloud) * (0.8F + 0.4F * grain);
-    return {{0.13F + 0.05F * cloud, 0.115F + 0.045F * cloud, 0.095F + 0.035F * cloud}, 0, 1, std::clamp(there * 1.35F, 0.0F, 0.85F) * std::min(1.0F, v * 60)};
+    return {{0.13F + 0.05F * cloud, 0.115F + 0.045F * cloud, 0.095F + 0.035F * cloud}, 0, 1, std::clamp(there * 1.7F, 0.0F, 0.88F) * std::min(1.0F, v * 60)};
 }
 Dot curtain(float u, float v) {
     constexpr int kPanes = 4, kStoreys = 2;

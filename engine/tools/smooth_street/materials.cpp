@@ -210,7 +210,7 @@ engine::SurfaceMaterial Looks::whole(Stuff stuff, const Weather& weather, int nu
         out.maps->rough_metal = {.picture = tile.arm, .moved = moved, .across = engine::PictureEdge::ends, .down = engine::PictureEdge::ends};
         out.maps->shade = {};
         out.maps->rough = 1, out.maps->metal = 0;
-        out.maps->normal_scale = stuff == Stuff::asphalt ? 1.3F : 1.0F;
+        out.maps->normal_scale = stuff == Stuff::asphalt ? 2.0F : 1.0F;
     }
     return out;
 }
