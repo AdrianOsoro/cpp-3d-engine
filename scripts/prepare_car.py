@@ -1,9 +1,10 @@
 # Makes something to drive of a model of a car: the right size, its nose to the front, its wheels apart from the body, and lighter copies for afar.
 #
-#   blender -b --factory-startup -P scripts/prepare_car.py -- CAR.glb FOLDER LENGTH_IN_METRES [front=-y|+y|-x|+x] [near=300000] [middle=80000] [far=35000]
+#   blender -b --factory-startup -P scripts/prepare_car.py -- CAR.glb FOLDER LENGTH_IN_METRES [front=-y|+y|-x|+x] [mass=KILOS] [near=300000] [middle=80000] [far=35000]
 #
 # In FOLDER are then body.glb, wheel_0.glb to wheel_3.glb (front left, front right, rear left, rear right; the hub in the middle), the same with _middle for
 # a few car lengths away and with _far for afar, and car.txt: what rigid::CarPlan wants to know. The model may come from a stranger: this only reads it, and runs nothing that is in it.
+# What it has to put right it says with MENDED, and what is wrong with the car when it is done with FAULT (car_faults.py): then there is no car.txt.
 import bmesh
 import bpy
 import numpy as np
@@ -11,11 +12,16 @@ import os
 import sys
 from mathutils import Matrix, Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import car_faults  # noqa: E402
+
 words = sys.argv[sys.argv.index("--") + 1:]
 SOURCE, FOLDER, LENGTH = words[0], words[1], float(words[2])
 MORE = dict(word.split("=") for word in words[3:])
 NEAR, MIDDLE, FAR = (int(MORE.get(name, most)) for name, most in (("near", 300000), ("middle", 80000), ("far", 35000)))
 TINY = 0.045  # metres: two pixels of a picture 1920 wide, 30 m away
+SAME = 2e-5  # metres: corners so near are one
+WHITE = 0.8  # of the light: whiter is no paint
 RUBBER = ("tire", "tyre", "rubber", "pneu")
 
 
@@ -33,7 +39,7 @@ def pieces(thing):
     """Which piece each face belongs to: faces that share a corner, or have one at the same place, hang together."""
     thing.data.calc_loop_triangles()
     places = corners_of(thing)
-    _, same = np.unique(np.round(places / 2e-5).astype(np.int64), axis=0, return_inverse=True)
+    _, same = np.unique(np.round(places / SAME).astype(np.int64), axis=0, return_inverse=True)
     many = len(thing.data.polygons)
     starts, totals = np.empty(many, np.int32), np.empty(many, np.int32)
     thing.data.polygons.foreach_get("loop_start", starts)
@@ -78,6 +84,10 @@ def scale_by():
     all_places = np.concatenate([corners_of(o) for o in meshes()])
     low, high = np.percentile(all_places, 0.02, axis=0), np.percentile(all_places, 99.98, axis=0)  # a stray corner far off does not count
     size = LENGTH / (high[1] - low[1])
+    if not 0.9 < size < 1.1:
+        print(f"MENDED: in its file it is {high[1] - low[1]:.4g} m long, and {LENGTH} m is right")
+    if abs(low[2] * size) > 0.05:
+        print(f"MENDED: in its file the lowest of it is {low[2] * size:.2f} m above the road")
     put = Matrix.Diagonal((size, size, size, 1)) @ Matrix.Translation(Vector((-(low[0] + high[0]) / 2, -(low[1] + high[1]) / 2, -low[2])))
     for thing in meshes():
         thing.data.transform(put)
@@ -176,6 +186,26 @@ def triangles(things):
     return sum(len(p.vertices) - 2 for o in things for p in o.data.polygons)
 
 
+def gather(things):
+    """Some files keep a few hundred triangles of a surface apart from the rest of it. They would stay as they are while all around them becomes simpler, and
+    the paint would have holes: so what has the same material and no corner that the larger one has not goes into that."""
+    left, strays = sorted(things, key=lambda o: -triangles([o])), 0
+    places = {o: set(map(tuple, np.unique(np.round(corners_of(o) / SAME).astype(np.int64), axis=0).tolist())) for o in things}
+    out = []
+    while left:
+        whole = left.pop(0)
+        its = [o for o in left if list(o.data.materials) == list(whole.data.materials) and places[o] <= places[whole]]
+        if its:
+            strays += triangles(its)
+            left = [o for o in left if o not in its]
+            with bpy.context.temp_override(active_object=whole, object=whole, selected_objects=[whole, *its], selected_editable_objects=[whole, *its]):
+                bpy.ops.object.join()
+        out.append(whole)
+    if strays:
+        print("JOINED:", strays, "stray triangles with the surface around them")
+    return out
+
+
 def keep_in_bounds(simpler):
     """Made very simple, a part now and then throws a corner far out of itself, and a long shadow with it. Then it stays finer. `simpler`: modifiers by part."""
     bounds = {thing: (corners_of(thing).min(axis=0) - 0.02, corners_of(thing).max(axis=0) + 0.02) for thing in simpler}
@@ -232,6 +262,8 @@ def write(name, things, most, keeps=0.12, smallest=0, shining=0.0):
         for thing in solid:
             wanted = min(counts[thing.name], low + keeps * max(counts[thing.name] - low, 0))
             if wanted < 0.97 * counts[thing.name] and counts[thing.name] > 60:
+                # Where two triangles have a corner each at the same place they would part, and the paint would have holes.
+                thing.modifiers.new("joined", "WELD").merge_threshold = SAME
                 simpler[thing] = thing.modifiers.new("simpler", "DECIMATE")
                 simpler[thing].ratio = wanted / counts[thing.name]
         keep_in_bounds(simpler)
@@ -263,18 +295,73 @@ def shrink_pictures(most):
             image.scale(max(1, wide * most // max(wide, high)), max(1, high * most // max(wide, high)))
 
 
+def shader_of(material):
+    return next((n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if material and material.node_tree else None
+
+
+def metal_of(shader):
+    """How much of it is metal: the number, or the mean of the picture that says it, which is blue in glTF, times the numbers on its way."""
+    socket, share = shader.inputs["Metallic"], 1.0
+    if not socket.links:
+        return socket.default_value
+    while socket.links:
+        node = socket.links[0].from_node
+        if node.type == "TEX_IMAGE":
+            return share * float(np.array(node.image.pixels[:], np.float32)[2::4].mean()) if node.image and node.image.size[0] else share
+        if node.type == "MATH" and node.operation == "MULTIPLY":
+            share *= np.prod([i.default_value for i in node.inputs[:2] if not i.links])
+        socket = next((i for i in node.inputs if i.links), None)
+        if socket is None:
+            break
+    return share
+
+
+def colour_of(shader):
+    return None if shader.inputs["Base Color"].links else tuple(shader.inputs["Base Color"].default_value[:3])
+
+
+def says(shader, name, value):
+    for link in list(shader.inputs[name].links):
+        shader.id_data.links.remove(link)
+    shader.inputs[name].default_value = value
+
+
+def outside(things):
+    """Name, share, colour and metal of each material that is seen from both sides, from ahead, from behind and from above."""
+    own, met = set(things), {}
+    places = np.concatenate([corners_of(o) for o in things])
+    low, high = places.min(axis=0), places.max(axis=0)
+    now = bpy.context.evaluated_depsgraph_get()
+    for axis, ends in ((0, (-1, 1)), (1, (-1, 1)), (2, (1,))):
+        a, b = [i for i in range(3) if i != axis]
+        for end in ends:
+            way = Vector([-end if i == axis else 0 for i in range(3)])
+            for u in np.linspace(low[a], high[a], 80):
+                for v in np.linspace(low[b], high[b], 80):
+                    start = Vector((0, 0, 0))
+                    start[axis], start[a], start[b] = (high[axis] + 1 if end > 0 else low[axis] - 1), u, v
+                    hit, _, _, face, thing, _ = bpy.context.scene.ray_cast(now, start, way)
+                    if hit and thing.original in own and len(thing.original.data.materials):
+                        material = thing.original.data.materials[thing.original.data.polygons[face].material_index]
+                        met[material] = met.get(material, 0) + 1
+    shaders = {m: shader_of(m) for m in met}
+    return [(m.name, many / sum(met.values()), colour_of(shaders[m]), metal_of(shaders[m])) for m, many in sorted(met.items(), key=lambda one: -one[1]) if shaders[m]]
+
+
 def tidy_materials():
     for m in bpy.data.materials:
         low = m.name.lower()
-        shader = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if m.node_tree else None
+        shader = shader_of(m)
         if shader is None:
             continue
         if any(word in low for word in RUBBER) and "side" not in low:  # some say that rubber is metal
-            for name, value in (("Metallic", 0), ("Roughness", 0.85)):
-                for link in list(shader.inputs[name].links):
-                    m.node_tree.links.remove(link)
-                shader.inputs[name].default_value = value
+            says(shader, "Metallic", 0)
+            says(shader, "Roughness", 0.85)
         if "paint" in low or low in ("body",):
+            if car_faults.bare_metal(colour_of(shader), metal_of(shader)):
+                print(f"MENDED: '{m.name}' is {metal_of(shader):.0%} metal without a colour, like chrome or steel: now it is paint of that grey")
+                says(shader, "Metallic", 0)
+                shader.inputs["Base Color"].default_value = (*(min(c, WHITE) for c in colour_of(shader)), 1)
             if shader.inputs["Coat Weight"].default_value == 0 and not shader.inputs["Coat Weight"].links:
                 shader.inputs["Coat Weight"].default_value, shader.inputs["Coat Roughness"].default_value = 1, 0.04
 
@@ -285,6 +372,7 @@ scale_by()
 found, numbers = list_pieces()
 tyres = find_tyres(found)
 parts, hubs, radii, turns, ground = split(found, numbers, tyres)
+parts = {k: gather(things) for k, things in parts.items()}
 tidy_materials()
 shrink_pictures(2048)
 # Its own middle is that between the axles, on the road.
@@ -302,6 +390,16 @@ for k, hub in enumerate(hubs):
     at = Vector(hub) - middle
     wide = np.ptp(np.concatenate([corners_of(o) for o in parts[k]])[:, 0])
     lines.append(f"wheel {-at.x:.3f} {at.z:.3f} {at.y:.3f} {radii[k]:.3f} {wide:.3f}")
+everything = [corners_of(o)[:, 1] for o in parts[-1]] + [corners_of(o)[:, 1] + hubs[k][1] - middle.y for k in range(4) for o in parts[k]]
+ends = np.percentile(np.concatenate(everything), (0.02, 99.98))  # measured once more, in what is written
+on_road = [(2 * radii[k], min(corners_of(o)[:, 2].min() for o in parts[k]) + hubs[k][2] - middle.z) for k in range(4)]
+seen = outside(parts[-1])
+bad = car_faults.faults(float(np.ptp(ends)), float(MORE.get("mass", 1500)), on_road, float(low[2]), seen)
+print("OUTSIDE:", ", ".join(f"{share:.0%} {name}" for name, share, _, _ in seen[:6]))
+for one in bad:
+    print("FAULT:", one)
+if bad:
+    sys.exit(1)
 with open(os.path.join(FOLDER, "car.txt"), "w") as out:
     out.write("\n".join(lines) + "\n")
 wheel_near, wheel_far = NEAR // 20, FAR // 12

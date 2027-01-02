@@ -73,6 +73,11 @@ add_test(NAME engine_pure_calls COMMAND ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -
 add_test(NAME engine_names COMMAND ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names.cmake)
 add_test(NAME engine_third_party COMMAND ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/third_party.cmake)
 set_tests_properties(engine_layers engine_named engine_pure_calls engine_names engine_lengths engine_third_party PROPERTIES LABELS engine_alone)
+find_program(ENGINE_PYTHON python3)
+if(ENGINE_PYTHON)  # whether scripts/prepare-cars.sh would notice a car that is too long, floats or is painted with chrome: without Blender, and without a car
+  add_test(NAME engine_car_faults COMMAND ${ENGINE_PYTHON} ${ENGINE_ROOT}/scripts/car_faults.py)
+  set_tests_properties(engine_car_faults PROPERTIES LABELS engine_alone)
+endif()
 
 # Counts what each thread asks of the heap, in those programs alone that link it: its new and delete take the place of the
 # usual ones. An object library, or the linker would leave out what nobody calls by name. std::stacktrace is in stdc++exp, a part

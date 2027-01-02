@@ -258,7 +258,9 @@ A car comes in three versions: fine near by, simpler from 10 m, simplest from 30
 out of the fine paint by some millimetres and would darken it in spots (`engine_lab_car_model_test`). That costs 0.5 to 1 ms at 1920 x 1080 with a street full of cars.
 
 What the physics has to know of a car (its box, wheels and mass) stands in a short text beside its shapes, `car.txt`; `tools/lab/car_facts.hpp` reads it. A model
-from elsewhere that you may use is made ready by `scripts/prepare-cars.sh`.
+from elsewhere that you may use is made ready by `scripts/prepare-cars.sh`. It only reads the file it is made from, and says with MENDED what it had to put right: one file is in centimetres,
+one in none of our measures, and two call their white or grey paint pure metal, which would look like chrome. Before anything is written it looks at the whole car once more (`scripts/car_faults.py`): a car is 3 to 6.5 m
+long, a lorry up to 12, its wheels are as large as wheels are and stand on the road, and what most of it is painted with is no bare metal. If not, it says FAULT, and there is no car.
 
 **The people of the lab** are made by `scripts/build-people.sh` (`scripts/people/`: `folk.py` says who they are; `layers.py` lets no shirt poke through a
 jacket; `movements.py` carries a recorded walk over to each body). They come from MakeHuman's bodies, clothes and hair, which are in the public domain, and
