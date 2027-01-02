@@ -30,6 +30,7 @@ void Errands::leave() {
         stop_ = true;
     }
     news_.notify_all();
+    urgent_news_.notify_all();
     for (std::thread& worker : workers_) {
         worker.join();
     }
@@ -41,7 +42,7 @@ void Errands::work_loop(unsigned number, bool urgent_only) {
         std::function<void()> errand;
         {
             std::unique_lock lock(mutex_);
-            news_.wait(lock, [&] { return stop_ || !urgent_.empty() || (!urgent_only && !waiting_.empty()); });
+            (urgent_only ? urgent_news_ : news_).wait(lock, [&] { return stop_ || !urgent_.empty() || (!urgent_only && !waiting_.empty()); });
             if (stop_) {
                 return;
             }
@@ -56,7 +57,7 @@ void Errands::send(std::function<void()> errand) {
         const std::scoped_lock lock(mutex_);
         waiting_.push_back(std::move(errand));
     }
-    news_.notify_all();  // one alone might wake the thread that waits for urgent ones only
+    news_.notify_one();  // never the thread for urgent ones, which would not take it
 }
 
 void Errands::send_urgent(std::function<void()> errand) {
@@ -64,7 +65,8 @@ void Errands::send_urgent(std::function<void()> errand) {
         const std::scoped_lock lock(mutex_);
         urgent_.push_back(std::move(errand));
     }
-    news_.notify_all();
+    news_.notify_one();  // whoever is there first takes it
+    urgent_news_.notify_one();
 }
 
 void Errands::send_all_urgent(std::vector<std::function<void()>> errands) {
@@ -73,6 +75,7 @@ void Errands::send_all_urgent(std::vector<std::function<void()>> errands) {
         std::ranges::move(errands, std::back_inserter(urgent_));
     }
     news_.notify_all();
+    urgent_news_.notify_one();
 }
 
 std::function<void()> Errands::next(bool urgent_only) {

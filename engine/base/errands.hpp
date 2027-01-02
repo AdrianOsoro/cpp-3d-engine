@@ -35,7 +35,7 @@ private:
     void leave();
 
     std::mutex mutex_;
-    std::condition_variable news_;
+    std::condition_variable news_, urgent_news_;   // the second for the thread that does nothing but what is urgent
     std::function<void()> next(bool urgent_only);  // empty if there is none; the mutex must be held
     std::deque<std::function<void()>> urgent_, waiting_;
     bool stop_ = false;
