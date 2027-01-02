@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "engine/base/jobs.hpp"
 #include "engine/base/profiler.hpp"
 #include "engine/card/surroundings.hpp"
 #include "engine/card/view_state.hpp"
@@ -26,7 +27,7 @@ CardParts::CardParts(Card& card, int most_samples, const Daylight& now) : device
     models = std::make_unique<Models>(device, samples);
     shapes = std::make_unique<Shapes>(device, samples);
     surroundings = std::make_unique<Surroundings>(device);
-    use_patterns({});
+    use_patterns(Patterns{});
     lit_cells = std::make_unique<CardLitCells>(device);
     probes = std::make_unique<CardProbes>(device);
     index_up_to(1);
@@ -218,11 +219,15 @@ void CardParts::forget_pictures(CardView& view) {
 }
 
 void CardParts::use_patterns(const Patterns& now) {
+    Jobs alone(1);
+    use_patterns(with_smaller_ones(now, alone));
+}
+void CardParts::use_patterns(const PatternLevels& now) {
     Textures& textures = shapes->textures();
     if (!now.reliefs.empty() && now.reliefs.size() != now.images.size()) {
         throw std::invalid_argument("patterns need a relief each, or none at all");
     }
-    const Image none{1, 1, {188, 188, 188, 255}};  // half the light: it changes nothing
+    const std::vector<Image> none{{1, 1, {188, 188, 188, 255}}};  // half the light: it changes nothing
     const TextureHandle fresh = textures.keep(now.images.empty() ? std::span(&none, 1) : std::span(now.images));
     TextureHandle reliefs{};
     if (!now.reliefs.empty()) {

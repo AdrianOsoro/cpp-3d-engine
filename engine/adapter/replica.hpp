@@ -69,7 +69,7 @@ public:
     std::vector<engine::Look> looks_of(std::span<const std::string> names) override { return appearance_.looks_of(names); }
     std::vector<engine::Feel> feels_of(std::span<const std::string> names) override { return replica::feels_of(names); }
     std::vector<engine::Water> waters() override;
-    engine::Patterns patterns() override;
+    engine::Patterns patterns(engine::Jobs& jobs) override;
     std::vector<engine::Material> materials() override { return {appearance_.materials().begin(), appearance_.materials().end()}; }
 
 private:

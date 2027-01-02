@@ -184,6 +184,44 @@ void test_choice(const Levels& levels) {
     }
 }
 
+// Whoever asks about many boxes gets the same answers as from the camera itself, also for boxes that only touch the edge of the view.
+void test_sight() {
+    Dice dice;
+    const auto any = [&](float most) { return (static_cast<float>(dice.next(2000001)) / 1e6F - 1) * most; };
+    std::size_t seen = 0;
+    for (int n = 0; n < 200; ++n) {
+        const Camera camera = Camera::looking({0, 0, 0}, {any(1), any(1), any(1) + 2}, 30 + any(1) * 20 + 40, 160, 90);
+        const Sight sight(camera);
+        for (int i = 0; i < 1000; ++i) {
+            const Vec3 low{any(200), any(200), any(200)}, high = low + Vec3{any(20) + 20, any(20) + 20, any(20) + 20};
+            CHECK(sight.sees(low, high) == camera.sees(low, high));
+            seen += camera.sees(low, high) ? 1 : 0;
+        }
+    }
+    CHECK(seen > 1000 && seen < 199000);
+    // Boxes that end exactly on a plane are seen, and those a hair beyond it are not. With a view of a right angle both ways the numbers
+    // are whole, so that nothing is rounded.
+    for (const Vec3 forward : {Vec3{0, 0, -1}, Vec3{0, 0, 1}, Vec3{1, 0, 0}, Vec3{-1, 0, 0}}) {
+        Camera camera;
+        camera.forward = forward;
+        camera.right = cross(forward, {0, 1, 0});
+        camera.nearest = 0.5F;
+        const Sight sight(camera);
+        // Places in the picture: to the right, up, and away from the eye. The box round them reaches half a metre each way.
+        const auto both = [&](float right, float up, float away) {
+            const Vec3 middle = camera.right * right + camera.up * up + forward * away, half{0.5F, 0.5F, 0.5F};
+            const bool answer = camera.sees(middle - half, middle + half);
+            CHECK(sight.sees(middle - half, middle + half) == answer);
+            return answer;
+        };
+        CHECK(both(0, 0, 0) && !both(0, 0, -1e-6F));  // the nearest
+        for (const float side : {-1.0F, 1.0F}) {
+            CHECK(both(11 * side, 0, 10) && !both(11.000001F * side, 0, 10));
+            CHECK(both(0, 11 * side, 10) && !both(0, 11.000001F * side, 10));
+        }
+    }
+}
+
 // A plain day that stays as it is when the engine's own becomes prettier or later: these tests are about shapes, and their numbers fit
 // this light. The sun lies on both sides of the towers that the eye sees; with one of them in the shade the same small differences in
 // shape would count for twice as much.
@@ -299,6 +337,7 @@ int main() {
     }
     test_water_is_level(near, far, jobs);
     test_choice(levels);
+    test_sight();
     test_pictures(levels);
     test_meshes_can_go(jobs);
     test_old_handles(jobs, levels);
