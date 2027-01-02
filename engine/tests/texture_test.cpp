@@ -29,6 +29,11 @@ void test_screen_and_light() {
     }
     CHECK(light_of(0) == 0 && std::abs(light_of(255) - 1) < 1e-6F && std::abs(light_of(188) - 0.5F) < 0.004F);
     CHECK(screen_of(-1) == 0 && screen_of(7) == 255);
+    for (int i = 0; i <= 1000000; ++i) {  // it is looked up in a table; this is what it stands for
+        const float light = static_cast<float>(i) / 1e6F;
+        const float screen = light <= 0.0031308F ? light * 12.92F : 1.055F * std::pow(light, 1 / 2.4F) - 0.055F;
+        CHECK(screen_of(light) == std::lround(screen * 255));
+    }
 }
 
 void test_sizes() {

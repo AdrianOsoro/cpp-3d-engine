@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 #include "engine/base/handles.hpp"
 #include "engine/card/parts.hpp"
@@ -41,6 +42,9 @@ public:
     TextureHandle keep(std::span<const Image> layers);
     TextureHandle keep(std::span<const Relief> layers);
     TextureHandle keep(const NumberImage& numbers);
+    // The same, with the smaller ones of each layer made already, see with_smaller_ones().
+    TextureHandle keep(std::span<const std::vector<Image>> layers);
+    TextureHandle keep(std::span<const std::vector<Relief>> layers);
     void forget(TextureHandle textures);
     // Others in their place from the next picture on, of any size. False, and nothing happens, if there are none of this kind: colours stay colours, and so on.
     bool change(TextureHandle textures, std::span<const Image> to);

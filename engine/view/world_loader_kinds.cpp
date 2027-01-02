@@ -4,6 +4,7 @@
 #include <span>
 #include <utility>
 
+#include "engine/base/jobs.hpp"
 #include "engine/base/profiler.hpp"
 #include "engine/view/world_loader_parts.hpp"
 
@@ -72,17 +73,20 @@ void WorldLoader::ask_kinds() {
     });
 }
 
-// They may take a second, so the first errand of all makes them once its region is on its way, and no region waits for them. Until the painter
+// They take a tenth of a second and more, so the first errand of all makes them once its region is on its way, and no region waits for them. Until the painter
 // has them nothing is drawn, see choose().
 void WorldLoader::make_patterns(Shared& shared, WorldSource& source) {
     if (shared.patterns_begun.exchange(true) || shared.is_closing()) {
         return;
     }
     const Timed timed("errand: patterns");
-    auto patterns = std::make_shared<Patterns>();
+    auto patterns = std::make_shared<PatternLevels>();
     std::string problem;
     try {
-        *patterns = source.patterns();
+        if (Patterns made = source.patterns(); !made.images.empty()) {
+            Jobs jobs;  // of its own: nobody else waits for anything as long as this
+            *patterns = with_smaller_ones(std::move(made), jobs);
+        }
     } catch (const std::exception& error) {
         problem = std::string("no patterns on what is drawn: ") + error.what();
     }
@@ -95,14 +99,14 @@ void WorldLoader::make_patterns(Shared& shared, WorldSource& source) {
 
 void WorldLoader::take_kinds() {
     std::shared_ptr<const Kinds> kinds;
-    std::shared_ptr<const Patterns> patterns;
+    std::shared_ptr<const PatternLevels> patterns;
     {
         const std::scoped_lock lock(shared_->mutex);
         kinds = shared_->kinds;
         patterns = std::exchange(shared_->patterns, nullptr);
     }
     if (patterns) {
-        painter_.use_patterns(*patterns);
+        painter_.use_ready_patterns(*patterns);
         has_patterns_ = true;
         rubbish_.push_back(std::move(patterns));
     }

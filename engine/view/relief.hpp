@@ -10,6 +10,8 @@
 
 namespace engine {
 
+class Jobs;
+
 // Each point has four bytes: how steeply it rises to the right and downwards (128 is level, 1 and 255 are 45 degrees); how uneven it is within the
 // point; and how rough, as a part of the roughness of the thing that wears it.
 struct Relief {
@@ -26,12 +28,18 @@ Relief make_relief(int width, int height, std::span<const float> heights, std::s
 
 // The relief itself, then half as wide and high each time, down to a single point. Slopes that cancel each other out must not make a surface smoother from
 // afar: what gets lost of them is kept as unevenness, and makes it rougher. Else a brick wall would glitter. (Toksvig, "Mipmapping Normal Maps", 2005.)
-std::vector<Relief> with_smaller_ones(const Relief& relief);
+std::vector<Relief> with_smaller_ones(Relief relief);
 
 // What Painter::use_patterns() takes: pictures of one size, and as many reliefs, or none if all are level.
 struct Patterns {
     std::vector<Image> images;
     std::vector<Relief> reliefs;
 };
+// The same, each with its smaller ones, for Painter::use_ready_patterns(). Making those takes longer than a frame may.
+struct PatternLevels {
+    std::vector<std::vector<Image>> images;
+    std::vector<std::vector<Relief>> reliefs;
+};
+PatternLevels with_smaller_ones(Patterns patterns, Jobs& jobs);
 
 }  // namespace engine

@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <vector>
 
 #include "engine/platform/draw_item.hpp"
 #include "engine/view/camera.hpp"
@@ -81,6 +82,17 @@ public:
     // again; the fourth number says how much that counts: 255 for grains, little for bricks, which would look like stains. Their reliefs make the faces look uneven: their right is x, or z on what looks east or west,
     // and their down is y, or z on floors. A painter that cannot draw them shows the plain colour.
     virtual void use_patterns(const Patterns&) {}
+    // The same for whoever has made their smaller ones beside the frames, so that no frame waits for that.
+    virtual void use_ready_patterns(const PatternLevels& all) {
+        Patterns patterns;
+        for (const std::vector<Image>& levels : all.images) {
+            patterns.images.push_back(levels.front());
+        }
+        for (const std::vector<Relief>& levels : all.reliefs) {
+            patterns.reliefs.push_back(levels.front());
+        }
+        use_patterns(patterns);  // one that has no use for the smaller ones
+    }
     virtual MeshHandle keep(const Mesh& mesh) = 0;
     // From now on the handle shows nothing, whatever is kept later. To use it still is a mistake, which the log tells.
     virtual void forget(MeshHandle mesh) = 0;
