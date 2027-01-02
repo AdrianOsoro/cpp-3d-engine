@@ -212,7 +212,7 @@ Right for the time of day, S for smoothing, N for the next movement. With `--pic
 
 ```bash
 build/engine/engine_view_model car.glb
-build/engine/engine_view_model car.glb --picture car.png --size 1280x800 --from 30,15,6 --time 15:30   # --bare leaves out the ground; --help shows the rest
+build/engine/engine_view_model car.glb --picture car.png --size 1280x800 --from 30,15,6 --time 15:30   # --bare leaves out the ground, --whole the levels of detail; --help shows the rest
 ```
 
 First it says what of the file is not shown, every extension that it does not know among it, and one that the file cannot do without is an error. A scene names its models by their place beside it; a missing one is named and
