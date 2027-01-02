@@ -11,10 +11,13 @@
 
 #include "engine/base/jobs.hpp"
 #include "engine/card/card_renderer.hpp"
+#include "engine/card/shapes.hpp"
 #include "engine/render/levels_of_detail.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/tests/dice.hpp"
 #include "engine/tests/made_car.hpp"
+#include "engine/tests/own_requests.hpp"
 #include "engine/view/daylight.hpp"
 
 using namespace engine;
@@ -303,6 +306,64 @@ void test_wide(Card& card) {
     CHECK(away > 20 && worst <= static_cast<double>(game.look.detail) * 1.001);
 }
 
+// The maps of a lamp look in six directions, each 90 degrees wide: towards the corners of such a field the same metres are more texels, three times as many at the most.
+void test_of_a_lamp() {
+    constexpr float kTexel = 2.0F / 340;
+    Dice dice;
+    const auto one = [&] { return static_cast<float>(dice.next(2'001)) / 1'000 - 1; };
+    const auto across = [](Vec3 a, Vec3 b) { return Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
+    double worst = 0, least_strict = 0;
+    for (int i = 0; i < 20'000; ++i) {
+        const Vec3 lamp{one() * 5, one() * 5, one() * 5}, x = unit({one(), one(), 1.5F}), y = unit(across(x, {0, 1, 0.1F})), z = across(x, y);
+        const float away = 1 + 9 * std::abs(one());
+        const ShapesInView::Whole whole{.middle = lamp + unit({one(), one(), one() + 0.001F}) * away, .ways = {x, y, z}, .half = Vec3{1 + one(), 1 + one(), 1 + one()} * 0.4F};
+        const float may = ShapesInView::allowed_of_lamp(lamp, kTexel)(whole);
+        double here = 0;
+        for (int k = 0; k < 20; ++k) {
+            const Vec3 way = whole.middle + x * (whole.half.x * one()) + y * (whole.half.y * one()) + z * (whole.half.z * one()) - lamp;
+            const float ahead = std::max({std::abs(way.x), std::abs(way.y), std::abs(way.z)}), far = std::sqrt(dot(way, way));
+            if (far > 0.01F) {  // so many texels is it off there, along the line from the middle of the field
+                here = std::max(here, static_cast<double>(may * (far / ahead) * (far / ahead) / far / kTexel));
+            }
+        }
+        worst = std::max(worst, here), least_strict += here;
+    }
+    std::println("in the maps of a lamp: off by {:.2f} texels at most, {:.2f} on average where a thing is nearest", worst, least_strict / 20'000);
+    CHECK(worst <= 0.5001 && least_strict / 20'000 > 0.3);
+}
+
+// Cars that drive, one that bends, a lamp and the sun, both with shadows: once the lists have grown nobody asks the heap for memory.
+void test_heap(Card& card, bool smooth) {
+    Game game(card), bent(card, true, true);
+    for (const Game* const one : {&game, &bent}) {
+        Snapshot snapshot = one->empty();
+        CardRenderer& renderer = const_cast<Game*>(one)->renderer;
+        renderer.smooth_over_time(smooth), renderer.look(ViewId{}, one->look);
+        heap::Record record;
+        record.pause();
+        for (int i = 0; i < 60; ++i) {
+            snapshot.clear();
+            snapshot.day = one->day;
+            snapshot.add({.at = {0, -1, 0}, .mesh = one->ground, .material = one->grey});
+            CHECK(snapshot.add(Lamp{.at = {0, 4, -12}, .light = {20, 20, 20}, .reach = 20, .shadows = true}));
+            const std::array bones{moved({0, 0, static_cast<float>(i) * 0.1F}), moved({0, 0, static_cast<float>(i) * 0.1F})};
+            for (int k = 0; k < 8; ++k) {  // in no order, so that each list has to be sorted
+                one->put(snapshot, {k % 2 == 0 ? -3.0 : 3.0, 0, -4.0 - 7 * (k * 3 % 8) + 0.02 * i}, static_cast<std::uint64_t>(k + 1), 0, one == &bent ? std::span<const Placement>(bones) : std::span<const Placement>());
+            }
+            const View view{.camera = Camera::looking({0, 2, 8}, {0, 0, -30}, 50, kWidth, kHeight), .width = kWidth, .height = kHeight};
+            if (i >= 20) {
+                record.go_on();
+            }
+            renderer.draw(snapshot, {&view, 1});
+            record.pause();
+            renderer.rgb(ViewId{});  // waits for the card, as a game does
+        }
+        const std::uint64_t asked = own_requests(record);
+        std::println("{} requests to the heap in 40 pictures of cars{}; {} triangles in the maps of the sun and a lamp", asked, one == &bent ? " that bend" : "", one->numbers().shadow_triangles);
+        CHECK(one->numbers().shadow_triangles > 0 && one->numbers().lamp_shadow_maps == 1 && asked == 0);
+    }
+}
+
 // Once its corners are changed, nobody knows how far the simpler ones are off.
 void test_changed(Card& card) {
     Game game(card);
@@ -333,5 +394,7 @@ int main() {
     test_bending(*card);
     test_wide(*card);
     test_changed(*card);
+    test_of_a_lamp();
+    test_heap(*card, false), test_heap(*card, true);
     std::println("levels of detail on the card: all good");
 }

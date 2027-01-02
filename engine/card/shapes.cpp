@@ -5,7 +5,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
-#include <functional>
+#include <tuple>
 #include <utility>
 
 #include "engine/base/log.hpp"
@@ -126,7 +126,7 @@ void ShapesInView::list() {
             }
         }
     }
-    std::ranges::stable_sort(panes_, std::greater{}, &Pane::distance);
+    std::ranges::sort(panes_, {}, [](const Pane& pane) { return std::tuple(-pane.distance, pane.shown, pane.thing); });  // as they came where they are equally far. stable_sort() would ask the heap for room
 }
 
 // Every view asks for what its own last picture showed, however many others have been drawn since, and however often the shape has changed.
@@ -250,6 +250,7 @@ ShapesInView::Drawn ShapesInView::draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPU
     return {.triangles = std::size_t{drawn.count} / 3 * things, .calls = 1};
 }
 
+template <typename LevelOf>
 ShapesInView::Drawn ShapesInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, const Wanted& wanted, const LevelOf& level_of) const {
     Drawn sum;
     const std::span<const Caster> balls = std::span(casters_).subspan(shown.first, shown.things);
@@ -419,7 +420,8 @@ void ShapesInView::draw_surrounding(SDL_GPUCommandBuffer* buffer, SDL_GPURenderP
     if (shown_.empty()) {
         return;
     }
-    const Allowed allowed = allowed_around(shift * -1.0F);
+    constexpr float kTexel = 2.0F / 256;  // a metre away: a side of Surroundings has so many
+    const Allowed allowed{.texels = kTexel, .six_ways = true, .from = shift * -1.0F};
     const auto draw_those = [&](Reads reads) {
         bind_things(pass, reads);
         for (const Shown& shown : shown_) {

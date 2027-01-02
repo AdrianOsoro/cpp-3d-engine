@@ -2,9 +2,9 @@
 // map where it is drawn, by what one of its texels covers there.
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 #include <numeric>
 #include <span>
+#include <utility>
 
 #include "engine/card/shapes.hpp"
 
@@ -70,6 +70,26 @@ float stretched(const ShapesInView::Whole& whole, const Camera& camera) {
     return 1 + aside;
 }
 
+// The same where six directions are looked in and each thing is seen in that in which it lies the most. Never less than the most of any place of the box, and more only if it lies in several.
+float stretched_six_ways(const ShapesInView::Whole& whole, Vec3 from) {
+    const auto reach = [&](float Vec3::* axis) { return std::abs(whole.ways[0].*axis) * whole.half.x + std::abs(whole.ways[1].*axis) * whole.half.y + std::abs(whole.ways[2].*axis) * whole.half.z; };
+    const Vec3 way = whole.middle - from, half{reach(&Vec3::x), reach(&Vec3::y), reach(&Vec3::z)};
+    const std::array<float, 3> middle{std::abs(way.x), std::abs(way.y), std::abs(way.z)}, halves{half.x, half.y, half.z};
+    float most = 1;
+    for (std::size_t ahead = 0; ahead < 3; ++ahead) {
+        const float least = std::max(middle[ahead] - halves[ahead], 0.0F), farthest = middle[ahead] + halves[ahead];
+        float out = 1;
+        bool looks = true;  // in this direction at any of it
+        for (const std::size_t aside : {(ahead + 1) % 3, (ahead + 2) % 3}) {
+            looks = looks && middle[aside] - halves[aside] <= farthest;
+            const float share = middle[aside] + halves[aside] < least ? (middle[aside] + halves[aside]) / least : 1;
+            out += share * share;
+        }
+        most = looks ? std::max(most, out) : most;
+    }
+    return most;
+}
+
 }  // namespace
 
 void ShapesInView::allow(float pixels, int height, bool shown) {
@@ -108,26 +128,20 @@ void ShapesInView::choose_levels(const Kept& shape, const ShapeRun& group, bool 
         }
     }
     if (!bent) {
-        std::ranges::stable_sort(picked_, {}, &Picked::level);
+        std::ranges::sort(picked_, {}, [](const Picked& one) { return std::pair(one.level, one.thing); });  // not stable_sort(), which asks the heap for room
     }
     for (std::size_t i = 0; i < many; ++i) {
         order_[first + i] = picked_[i].thing, levels_[first + i] = picked_[i].level, wholes_[first + i] = picked_[i].whole;
     }
 }
 
-ShapesInView::LevelOf ShapesInView::levels_within(const Kept& shape, std::uint32_t first, const Allowed& allowed) const {
-    return [&shape, &allowed, wholes = std::span(wholes_).subspan(first), full = !shape.has_levels() || allowed_pixels_ <= 0](std::uint32_t thing) {
-        return full ? 0 : level_for_shadow(shape.levels, allowed(wholes[thing]) / wholes[thing].size);
-    };
+std::uint32_t ShapesInView::LevelsWithin::operator()(std::uint32_t thing) const {
+    return full ? 0 : level_for_shadow(shape.levels, allowed(wholes[thing]) / wholes[thing].size);
 }
 
-ShapesInView::Allowed ShapesInView::allowed_around(Vec3 from) {
-    constexpr float kTexel = std::numbers::pi_v<float> / 2 / 256;  // as an angle: a side of Surroundings has so many
-    return [from](const Whole& whole) { return kTexel * nearest(whole, from); };
-}
-
-ShapesInView::Allowed ShapesInView::allowed_of_lamp(Vec3 from, float texel) {
-    return [from, texel](const Whole& whole) { return kOfATexel * texel * nearest(whole, from); };
+// Of six directions each shows a quarter turn on a flat square: as in a wide picture a metre is more texels beside its middle, up to three times as many in a corner.
+float ShapesInView::Allowed::operator()(const Whole& whole) const {
+    return six_ways ? texels * nearest(whole, from) / stretched_six_ways(whole, from) : texels;
 }
 
 }  // namespace engine

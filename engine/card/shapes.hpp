@@ -2,12 +2,13 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -81,7 +82,7 @@ public:
     std::size_t bytes() const { return bytes_; }  // of all that are kept
     const Kept* find(ShapeHandle shape) const { return kept_.find(shape); }
     // For each picture: first begin(), then for each shape in it the corners from change(), if the card does not have them yet.
-    void begin() { sent_.clear(); }
+    void begin() { sent_.clear(), textures_.loaded(); }
     void send_changes(SDL_GPUCommandBuffer* buffer, ShapeHandle shape);
     void handed_in();
     const Programs& programs() const { return programs_; }
@@ -150,7 +151,17 @@ public:
     void draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);   // what light passes through, from far to near
     // Into a shadow map. `shift`: from the map's middle to the eye. Returns how many triangles that were. Without what is clear.
     // `reaches`: whether the shadow of what is in such a ball, from the eye, may fall into it.
-    using Wanted = std::function<bool(const Caster&)>;
+    class Wanted {  // whatever answers, for as long as the call lasts. A std::function would ask the heap for room in each picture
+    public:
+        template <typename Answers>
+            requires(!std::same_as<std::remove_cvref_t<Answers>, Wanted>)
+        Wanted(const Answers& answers) : whom_(&answers), ask_([](const void* whom, const Caster& ball) -> bool { return (*static_cast<const Answers*>(whom))(ball); }) {}
+        bool operator()(const Caster& ball) const { return ask_(whom_, ball); }
+
+    private:
+        const void* whom_;
+        bool (*ask_)(const void*, const Caster&);
+    };
     enum class Which : std::uint8_t { all, staying, others };  // see ShapeGroup::stays
     struct Whole {  // the box round the thing that a shape is a part of, from the eye
         Vec3 middle{};
@@ -158,10 +169,15 @@ public:
         Vec3 half{};
         float size = 1;              // it is so many times as large as it was modelled
     };
-    // `allowed`: so many metres may its shadow be off.
-    using Allowed = std::function<float(const Whole&)>;
+    struct Allowed {  // so many metres may a shadow be off
+        float texels = 0;  // in metres; or a metre away from `from`, straight ahead of one of the six directions in which it looks
+        bool six_ways = false;
+        Vec3 from{};  // where that is, from the eye
+        float operator()(const Whole& whole) const;
+    };
     static constexpr float kOfATexel = 0.5F;  // what is good for a shadow map: its edges are smoothed over more than that
-    static Allowed allowed_of_lamp(Vec3 from, float texel);  // `from`: where it is, from the eye. `texel`: what one covers a metre away
+    static Allowed allowed_of_sun(float texel) { return {.texels = kOfATexel * texel}; }
+    static Allowed allowed_of_lamp(Vec3 from, float texel) { return {.texels = kOfATexel * texel, .six_ways = true, .from = from}; }  // `texel`: what one covers a metre away in the middle of a field
     std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift, Which which, const Wanted& reaches, const Allowed& allowed) const;
     std::uint64_t staying() const { return staying_; }  // one number for all of this picture that stays; 0 if nothing does
     // Into a picture of depths as the eye sees them, whose own pipeline is bound. Without what only throws a shadow, or is clear; and as if nothing had holes.
@@ -212,20 +228,26 @@ private:
     bool list_bending(const Kept& shape, const ShapeRun& group, Shown shown);
     // The first draws `things` of a group's from `from` on, the second those that are `wanted`, a call for each run of them.
     enum class Reads : std::uint8_t { plain, maps };  // what the corners' program in use asks for: with maps it has MAPPED, see shape.glsl
-    using LevelOf = std::function<std::uint32_t(std::uint32_t thing)>;  // of a group
+    struct LevelsWithin {  // of the things of a group, in a map that allows so much
+        const Kept& shape;
+        const Whole* wholes;
+        const Allowed& allowed;
+        bool full;  // it has no others, or nobody wants them
+        std::uint32_t operator()(std::uint32_t thing) const;
+    };
     struct Drawn {
         std::size_t triangles = 0, calls = 0;
         void operator+=(const Drawn& more) { triangles += more.triangles, calls += more.calls; }
     };
     Drawn draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things, std::uint32_t level) const;
+    template <typename LevelOf>
     Drawn draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, const Wanted& wanted, const LevelOf& level_of) const;
     // In shapes_levels.cpp:
     void begin_levels();
     void choose_levels(const Kept& shape, const ShapeRun& group, bool known, bool bent);
-    LevelOf levels_within(const Kept& shape, std::uint32_t first, const Allowed& allowed) const;
-    static Allowed allowed_around(Vec3 from);  // in a picture of the surroundings
-    LevelOf levels_of_eye(std::uint32_t first) const {
-        return [levels = std::span(levels_).subspan(first)](std::uint32_t thing) -> std::uint32_t { return levels[thing]; };
+    LevelsWithin levels_within(const Kept& shape, std::uint32_t first, const Allowed& allowed) const { return {.shape = shape, .wholes = wholes_.data() + first, .allowed = allowed, .full = !shape.has_levels() || allowed_pixels_ <= 0}; }
+    auto levels_of_eye(std::uint32_t first) const {
+        return [levels = levels_.data() + first](std::uint32_t thing) -> std::uint32_t { return levels[thing]; };
     }
     bool seen(const Caster& ball) const;
 
