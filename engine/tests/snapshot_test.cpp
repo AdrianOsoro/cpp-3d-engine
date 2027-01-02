@@ -12,14 +12,13 @@
 #include "engine/measure/heap_count.hpp"
 #include "engine/render/from_eye.hpp"
 #include "engine/render/probe_light.hpp"
-#include "engine/render/renderer.hpp"
 #include "engine/render/snapshot.hpp"
 #include "engine/render/surface_material.hpp"
 #include "engine/render/view.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
+#include "engine/tests/plain_renderer.hpp"
 #include "engine/view/daylight.hpp"
-#include "engine/view/packed_texture.hpp"
 
 using namespace engine;
 
@@ -204,44 +203,8 @@ void test_materials_and_views() {
     CHECK(refused([](View& v) { v.camera.half_width = 0; }) && refused([](View& v) { v.camera.nearest = kNone; }));
 }
 
-// Whether somebody can fulfil it: only what it must have, and keep() and change() are told apart by what they get.
-class Counter final : public Renderer {
-public:
-    MeshId keep(const Shape& mesh) override { must_fit(mesh); return meshes_.add(mesh.corners.size()); }
-    void change(MeshId, std::span<const ShapeCorner>) override {}
-    void forget(MeshId mesh) override { meshes_.remove(mesh); }
-    MaterialId keep(const SurfaceMaterial& material) override { must_fit(material); return materials_.add(material); }
-    void change(MaterialId material, const SurfaceMaterial& to) override { *materials_.find(material) = to; }
-    void forget(MaterialId material) override { materials_.remove(material); }
-    TextureId keep(const Image& colours) override { must_fit(colours); return textures_.add(1); }
-    TextureId keep(const Relief& relief) override { must_fit(relief); return textures_.add(2); }
-    TextureId keep(const NumberImage& numbers) override { must_fit(numbers); return textures_.add(3); }
-    TextureId keep(const PackedTexture& packed) override { must_fit(packed); return textures_.add(4); }
-    void change(TextureId, const Image&) override {}
-    void change(TextureId, const Relief&) override {}
-    void change(TextureId, const NumberImage&) override {}
-    void change(TextureId, const PackedTexture&) override {}
-    void forget(TextureId texture) override { textures_.remove(texture); }
-    void use_waters(std::span<const Water> waters) override { sorts = waters.size(); }
-    void use_patterns(const Patterns& patterns) override { sorts += patterns.images.size(); }
-    void draw(const Snapshot& snapshot, std::span<const View> views) override {
-        seconds = snapshot.seconds;
-        for (const MeshId mesh : snapshot.meshes()) {
-            drawn += meshes_.find(mesh) == nullptr ? 0 : views.size();
-        }
-    }
-    void forget_view(ViewId) override {}
-    std::size_t drawn = 0, sorts = 0;
-    double seconds = 0;
-
-private:
-    Handles<MeshId, std::size_t> meshes_;
-    SurfaceMaterials materials_;
-    Handles<TextureId, int> textures_;
-};
-
 void test_renderer() {
-    Counter counter;
+    PlainRenderer counter;
     Renderer& renderer = counter;
     const MeshId round = renderer.keep(ball(8)), gone = renderer.keep(ball(8));
     const TextureId bark = renderer.keep(Image{.width = 1, .height = 1, .rgba = {1, 2, 3, 255}});
