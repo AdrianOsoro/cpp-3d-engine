@@ -35,6 +35,7 @@
 #include "engine/tools/view_model/models.hpp"
 #include "engine/tools/view_model/png.hpp"
 #include "engine/view/daylight.hpp"
+#include "engine/view/shape_file.hpp"
 
 using namespace engine;
 
@@ -80,6 +81,21 @@ Options read_options(int argc, char** argv) {
     return out;
 }
 
+// Some files are in centimetres, and one in neither: a car is between half a metre and fifty long, so that by a hundred it is the right one.
+float to_metres(const std::filesystem::path& file) {
+    constexpr float kShortest = 0.5F, kLongest = 50, kStep = 100;
+    Vec3 low{}, high{};  // the middle of a car stands near its model's own
+    for (const ShapePart& part : load_shape_model(file).parts) {
+        for (const ShapeCorner& corner : part.shape.corners) {
+            low = {std::min(low.x, corner.at.x), std::min(low.y, corner.at.y), std::min(low.z, corner.at.z)};
+            high = {std::max(high.x, corner.at.x), std::max(high.y, corner.at.y), std::max(high.z, corner.at.z)};
+        }
+    }
+    const Vec3 edges = high - low;
+    const float longest = std::max({edges.x, edges.y, edges.z});
+    return longest > kLongest ? 1 / kStep : longest < kShortest ? kStep : 1;
+}
+
 class Street {
 public:
     Street(CardRenderer& renderer, const Options& options) : renderer_(renderer), scene_(kinds_), models_(scene_, renderer, {}, [](const std::string& what) { std::println(stderr, "{}", what); }) {
@@ -87,6 +103,7 @@ public:
             models_.load(file.string());
             const std::span<const ModelPiece> pieces = models_.pieces({.path = file.string()});
             cars_.emplace_back(pieces.begin(), pieces.end());
+            sizes_.push_back(to_metres(file));
         }
         if (cars_.empty()) {
             const made_car::Car car = made_car::car();
@@ -100,7 +117,7 @@ public:
             for (std::size_t i = 0; i < shapes.size(); ++i) {
                 made_.push_back({.mesh = renderer.keep(*shapes[i], levels[i]), .material = renderer.keep(SurfaceMaterial{.surface = car.parts[i].surface})});
             }
-            cars_.push_back(made_);
+            cars_.push_back(made_), sizes_.push_back(1);
         }
         ground_ = renderer.keep(rounded_box({60, 1, 220}, 0.01F, 4));
         asphalt_ = renderer.keep(SurfaceMaterial{.surface = {.red = 0.09F, .green = 0.09F, .blue = 0.1F, .rough = 0.75F}});
@@ -114,8 +131,9 @@ public:
     }
     void add(Snapshot& into, std::size_t which, Place at, Quat turn, std::uint64_t number, bool stays) const {
         std::uint32_t part = 0;
+        const float size = sizes_[which % sizes_.size()];
         for (const ModelPiece& piece : cars_[which % cars_.size()]) {
-            into.add({.at = at, .turn = turn, .mesh = piece.mesh, .material = piece.material, .id = InstanceId{number}, .part = part++, .stays = stays ? 1U : 0U});
+            into.add({.at = at, .turn = turn, .size = {size, size, size}, .mesh = piece.mesh, .material = piece.material, .id = InstanceId{number}, .part = part++, .stays = stays ? 1U : 0U});
         }
     }
     // Two rows that stand, and five cars on the way between them.
@@ -142,6 +160,7 @@ private:
     Scene scene_;
     viewer::ViewedModels models_;
     std::vector<std::vector<ModelPiece>> cars_;
+    std::vector<float> sizes_;  // of each
     std::vector<ModelPiece> made_;
     MeshId ground_{};
     MaterialId asphalt_{};
