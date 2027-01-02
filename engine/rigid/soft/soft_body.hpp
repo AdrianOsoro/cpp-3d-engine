@@ -145,6 +145,7 @@ private:
     std::vector<Faces> faces_;
     std::vector<Holder> holders_;
     std::vector<Near> near_;
+    std::vector<World::Carried> held_up_;  // what it did to bodies in the last step that it was awake: for when something strikes them
     std::vector<Contact> contacts_;
     std::vector<Standing> standing_;
     float shear_ = 0, bulk_ = 0;  // of the material, in pascal

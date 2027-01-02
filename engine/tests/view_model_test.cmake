@@ -1,0 +1,5 @@
+if(NOT TARGET engine_card)
+  return()
+endif()
+include(${CMAKE_CURRENT_LIST_DIR}/../tools/view_model/viewer.cmake)
+engine_test(view_model_test ON_CARD PROJECT_DIR LINK engine_viewer)

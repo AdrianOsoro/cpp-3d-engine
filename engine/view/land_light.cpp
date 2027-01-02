@@ -26,6 +26,9 @@ constexpr Int3 kNowhere{1 << 20, 0, 1 << 20};  // a box so far away that it ligh
 }  // namespace
 
 struct LandLight::Work {
+    explicit Work(Int3 sections) : size(sections) {}
+
+    Int3 size;  // of the box
     std::unique_ptr<CellLight> light;
     // The task.
     std::shared_ptr<const LookTable> looks;
@@ -36,16 +39,22 @@ struct LandLight::Work {
         PackedSection cells;
     };
     std::vector<Put> puts;
+    std::vector<Int3> which;
     // The result.
     std::vector<LitTexels> texels;
     std::vector<LitSection> changed;
     std::string problem;
     std::set<std::tuple<int, int, int>> known;  // sections of the box whose cells are there
+    std::vector<std::uint8_t> bright;           // for each section of the box: the painter has it as open air under the whole sky
     std::atomic<bool> done = false;
 
     void run() noexcept {
         try {
             const Timed timed("light of the land");
+            if (!light) {  // tens of megabytes, too many for a frame
+                light = std::make_unique<CellLight>(looks, size);
+                bright.assign(static_cast<std::size_t>(size.x * size.y * size.z), 0);
+            }
             light->use(looks);
             light->move(low);
             std::erase_if(known, [&](const auto& at) { return !light->contains({std::get<0>(at), std::get<1>(at), std::get<2>(at)}); });
@@ -59,22 +68,49 @@ struct LandLight::Work {
                 }
             }
             light->spread();
-            news_of(*light, {}, texels, changed);
-            // Land that is there only coarsely is drawn all the same, and black would be worse than too bright.
-            for (std::size_t i = 0; i < changed.size(); ++i) {
-                const Int3 at = changed[i].at;
-                if (!known.contains({at.x, at.y, at.z})) {
-                    for (std::size_t t = 0; t < texels[i].size(); t += 4) {
-                        texels[i][t] = texels[i][t + 2] = 255;
-                        texels[i][t + 1] = 0;
-                    }
-                }
-            }
+            write_changed();
         } catch (const std::exception& error) {
             problem = error.what();
+            std::ranges::fill(bright, std::uint8_t{0});
         }
         puts.clear();
         done.store(true, std::memory_order_release);
+    }
+
+    void write_changed() {
+        // Much of the box is open air under the whole sky, and the painter need not be given that again where it has it. Land that is there only
+        // coarsely is drawn all the same, and black would be worse than too bright, so it counts as such.
+        static const LitTexels open_air = [] {
+            LitTexels out;
+            for (std::size_t i = 0; i < out.size(); ++i) {
+                out[i] = i % 2 == 0 ? 255 : 0;
+            }
+            return out;
+        }();
+        light->take_changed(which);
+        changed.clear();
+        std::size_t written = 0;
+        for (const Int3 at : which) {
+            const bool is_bright = !known.contains({at.x, at.y, at.z}) || light->has_whole_sky(at);
+            const bool was_bright = std::exchange(bright[place(at)], std::uint8_t{is_bright}) != 0;
+            if (!is_bright) {
+                ++written;
+                changed.push_back({at, nullptr});
+            } else if (!was_bright) {
+                changed.push_back({at, &open_air});
+            }
+        }
+        texels.resize(written);
+        auto next = texels.begin();
+        for (LitSection& section : changed) {
+            if (section.texels == nullptr) {
+                light->write(section.at, *next);
+                section.texels = &*next++;
+            }
+        }
+    }
+    std::size_t place(Int3 s) const {
+        return static_cast<std::size_t>(((s.y & (size.y - 1)) * size.z + (s.z & (size.z - 1))) * size.x + (s.x & (size.x - 1)));
     }
 };
 
@@ -129,8 +165,8 @@ void LandLight::hand_on() {
     painter_.light_cells({.low = shown_low_, .sections = {rules_.wide, high_, rules_.wide}, .glow = rules_.glow, .changed = std::span(work_->changed).subspan(handed_on_, next - handed_on_)});
     handed_on_ = next;
     if (all && count > kFew) {  // tens of megabytes: giving them back takes milliseconds
-        errands_.send([old = std::make_shared<std::vector<LitTexels>>(std::exchange(work_->texels, {}))] {});
         work_->changed.clear();
+        errands_.send([old = std::make_shared<std::vector<LitTexels>>(std::exchange(work_->texels, {}))] {});
         handed_on_ = 0;
     }
 }
@@ -181,8 +217,7 @@ void LandLight::update(Place eye) {
     bottom_ = bottom;
     if (begins) {
         low_ = box_for(eye);
-        work_ = std::make_shared<Work>();
-        work_->light = std::make_unique<CellLight>(looks, Int3{rules_.wide, high_, rules_.wide});
+        work_ = std::make_shared<Work>(Int3{rules_.wide, high_, rules_.wide});
         shown_low_ = kNowhere;
     }
     const Int3 low = box_for(eye);

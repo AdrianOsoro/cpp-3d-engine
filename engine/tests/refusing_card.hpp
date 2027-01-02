@@ -8,11 +8,14 @@
 
 #include <atomic>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace {
 
 int calls = 0, fail_at = -1;  // which call is refused, counted from 0
+int fail_many = 1;            // and how many with it, one after another
+int pictures_taken = 0;       // by the card, without a refusal
 // CardWatch waits for the card in threads of its own. When they ask is chance, so they are not counted among the others: then
 // call 57 is the same one in every game.
 const std::thread::id drawing_thread = std::this_thread::get_id();
@@ -35,7 +38,8 @@ bool refuse(const char* name) {
         return watch_refused;
     }
     const int call = calls++;
-    if (fail_at < 0 || call < fail_at || (call > fail_at && !for_ever)) {
+    if (fail_at < 0 || call < fail_at || (call >= fail_at + fail_many && !for_ever)) {
+        pictures_taken += std::string_view(name) == "SDL_SubmitGPUCommandBufferAndAcquireFence" ? 1 : 0;
         return false;
     }
     if (call == fail_at) {

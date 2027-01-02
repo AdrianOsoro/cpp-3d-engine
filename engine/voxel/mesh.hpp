@@ -51,13 +51,15 @@ class Borders {
 public:
     Borders() = default;  // all unknown
     static Borders of(const PackedSection& section, CellsView cells);
+    static Borders of_side(const PackedSection& section, Side side);  // the others stay unknown, and must not be asked for
     // On that side, with u and v as in looks.hpp.
     CellId at(Side side, int u, int v) const {
-        return cells_.empty() ? everywhere_ : cells_[index_of(side) << 10 | static_cast<std::size_t>(v) << 5 | static_cast<std::size_t>(u)];
+        return cells_.empty() ? everywhere_ : cells_[(index_of(side) << 10) - first_ + static_cast<std::size_t>(v << 5 | u)];
     }
 
 private:
     CellId everywhere_ = kUnknown;
+    std::size_t first_ = 0;      // where cells_ begins, if it is one side alone
     std::vector<CellId> cells_;  // empty if all are the same
 };
 
@@ -93,8 +95,12 @@ private:
     static std::size_t cell_at(int x, int y, int z) { return row_at(y, z) * kPadded + static_cast<std::size_t>(x); }
     void take_cells(CellsView cells, const std::array<const Borders*, 6>& neighbours, std::span<const RimCell> rim);
     void sort_cells(const LookTable& looks);
+    auto key_on(const LookTable& looks, Side side, int plane) const;
     void cube_faces(const LookTable& looks, Side side);
     void skirt(const LookTable& looks, Side side);
+    // A step along u and along v in cells_, on a plane across this side's axis.
+    static std::size_t along_u(Side side) { return cell_at(u_axis_of(side) == 0 ? 1 : 0, 0, u_axis_of(side) == 2 ? 1 : 0); }
+    static std::size_t along_v(Side side) { return cell_at(0, v_axis_of(side) == 1 ? 1 : 0, v_axis_of(side) == 2 ? 1 : 0); }
     void shape_faces(const LookTable& looks);
     void join_pieces();
     ShadingCells shading_near(std::span<const Vertex> vertices) const;

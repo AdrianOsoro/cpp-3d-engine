@@ -26,7 +26,7 @@ namespace {
 std::string memory_in_words(const LoadState& state, const PictureNumbers& picture) {
     const auto files = std::distance(std::filesystem::directory_iterator("/proc/self/fd"), std::filesystem::directory_iterator()) - 1;  // without the one that looks
     const struct mallinfo2 heap = mallinfo2();
-    return std::format("{} MB in all, {} MB in use, {} MB of world, {} MB on the card, {} files open", memory_now() / 1'000'000,
+    return std::format("{} MB in all, {} MB in use, {} MB of world, {} MB on the card for the meshes of the land, {} files open", memory_now() / 1'000'000,
                        (heap.uordblks + heap.hblkhd) / 1'000'000, state.memory / 1'000'000,
                        picture.reserved_bytes / 1'000'000, files);
 }

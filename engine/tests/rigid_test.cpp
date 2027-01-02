@@ -354,6 +354,108 @@ void test_threads() {
     std::println("threads: 1000 bodies end the same on 1, 4 and 16, to the last bit");
 }
 
+// What sleeps may be pushed by something that was still a hair away when the step began. Then it is awake, and has that speed; once it slept on with it, and started
+// off when something else woke it, long after.
+void test_nobody_sleeps_with_speed() {
+    int struck = 0;
+    for (int run = 0; run < 40; ++run) {
+        World world;
+        world.add(ground({0, -0.5, 0}));
+        const BodyId sleeper = world.add(crate({0, 0.5, 0}));
+        for (int i = 0; i < 60; ++i) {
+            world.step(kStep);
+        }
+        CHECK(world.asleep(sleeper));
+        Setup s = crate({-1.2 - run * 0.0021, 0.5, 0}, {0.1f, 0.1f, 0.1f});
+        s.solid.shape = Shape::ball, s.velocity = {5, 0, 0}, s.bounce = 1;
+        world.add(s);
+        for (int i = 0; i < 20; ++i) {
+            world.step(kStep);
+            CHECK(!world.asleep(sleeper) || (world.velocity(sleeper) == Vec3{} && world.spin(sleeper) == Vec3{}));
+            struck += world.asleep(sleeper) ? 0 : 1;
+        }
+    }
+    CHECK(struck > 40);
+}
+
+// A safe on a cardboard box: however much heavier what lies on top is, and also if it fell on it, the light ones below give no more than under twenty
+// times their weight, 1 cm each. Rollers that are so light still roll: a slab on four of them goes down a slope as the formula says.
+void test_heavy_on_light() {
+    for (const float times : {20.0f, 200.0f, 1e4f, 1e5f}) {
+        for (const int layers : {1, 5}) {
+            for (const double falls : {0.0, 1.0}) {
+                World world;
+                world.add(ground({0, -0.5, 0}));
+                std::vector<BodyId> light;
+                for (int i = 0; i < layers; ++i) {
+                    Setup s = crate({0, 0.25 + i * 0.5, 0}, {0.25f, 0.25f, 0.25f});
+                    s.density = 10;
+                    light.push_back(world.add(s));
+                }
+                Setup s = crate({0, layers * 0.5 + 0.5 + falls, 0});
+                s.density = 10 * times / 8;
+                const BodyId safe = world.add(s);
+                double highest = 0;
+                for (int i = 0; i < 60 * 8; ++i) {
+                    world.step(kStep);
+                    highest = std::max(highest, i < 40 ? 0 : world.where(safe).at.y);
+                }
+                const double sunk = layers * 0.5 + 0.5 - world.where(safe).at.y;
+                if (falls == 0) {
+                    std::println("{} light crates under something {} times as heavy: it sinks in by {:.1f} mm", layers, times, sunk * 1000);
+                }
+                CHECK(sunk < 0.01 * (layers + 1) + 0.015 && highest < layers * 0.5 + 0.5 + 0.5 && world.awake() == 0);
+                CHECK(std::ranges::all_of(light, [&](BodyId id) { return world.where(id).at.y > 0.24 && std::abs(world.where(id).at.x) < 0.01; }));
+            }
+        }
+    }
+    constexpr float kSlope = 0.2f, kRadius = 0.1f;
+    World world;
+    const Quat slope = turn_about({0, 0, 1}, -kSlope);
+    const auto lay = [&](const Solid& solid, Vec3 at, float density) { return world.add({.solid = solid, .where = {Place{} + turned(slope, at), slope}, .density = density, .rolling = 0}); };
+    lay({.half = {100, 0.5f, 20}}, {0, -0.5f, 0}, 0);
+    for (int i = 0; i < 4; ++i) {
+        lay({.shape = Shape::ball, .half = {kRadius, 0, 0}}, {static_cast<float>(i % 2) * 0.8f - 0.4f, kRadius, static_cast<float>(i / 2) * 0.8f - 0.4f}, 500);
+    }
+    const BodyId slab = lay({.half = {0.9f, 0.1f, 0.9f}}, {0, 3 * kRadius, 0}, 5000);
+    for (int i = 0; i < 30; ++i) {
+        world.step(kStep);
+    }
+    // The balls go half as fast as the slab, and each turns as well: 2/5 m r^2.
+    const float heavy = world.mass(slab), balls = 4 * 500 * 4.18879f * kRadius * kRadius * kRadius;
+    const float wanted = 0.5f * 9.81f * std::sin(kSlope) * (heavy + balls / 2) / (heavy + balls / 4 * 1.4f), is = length(world.velocity(slab));
+    std::println("a slab of {:.0f} kg on four rollers of {:.0f} goes {:.3f} m/s after half a second down a slope, the formula says {:.3f}", heavy, balls / 4, is, wanted);
+    CHECK(std::abs(is - wanted) < 0.03f * wanted);
+}
+
+// Steps of changing length, as of a game that stutters: what stands goes on standing, and what hangs hangs still, since each step begins with the forces of
+// the one before and not with its pushes.
+void test_uneven_steps() {
+    World world;
+    world.add(ground({0, -0.5, 0}));
+    std::vector<BodyId> all;
+    for (int i = 0; i < 5; ++i) {
+        all.push_back(world.add(crate({0, 0.5 + i, 0})));
+    }
+    Setup hook = ground({10, 10, 0}, {0.1f, 0.1f, 0.1f});
+    BodyId last = world.add(hook);
+    for (int i = 0; i < 4; ++i) {
+        const BodyId link = world.add(crate({10, 9.5 - i, 0}, {0.1f, 0.4f, 0.1f}));
+        world.connect({.a = last, .b = link, .at = {10, 10.0 - i, 0}});
+        all.push_back(last = link);
+    }
+    float fastest = 0;
+    for (int i = 0; i < 240; ++i) {
+        world.step(i < 120 || i % 2 == 0 ? kStep : kStep / 4);
+        for (const BodyId id : all) {
+            fastest = i < 120 ? 0 : std::max(fastest, length(world.velocity(id)));
+            world.wake(id);
+        }
+    }
+    std::println("with steps that are now whole, now a quarter as long, a tower and a chain move with {:.4f} m/s at most", fastest);
+    CHECK(fastest < 0.005f);
+}
+
 // How many fit into the 2 ms for physics. Not a check: a busy computer would fail it.
 void bench() {
     for (const unsigned threads : {1u, 4u, 8u}) {
@@ -455,5 +557,8 @@ int main(int count, char** words) {
     test_waking();
     test_heap();
     test_threads();
+    test_nobody_sleeps_with_speed();
+    test_heavy_on_light();
+    test_uneven_steps();
     std::println("rigid bodies: all good");
 }

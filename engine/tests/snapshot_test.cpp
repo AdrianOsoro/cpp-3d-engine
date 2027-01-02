@@ -169,6 +169,11 @@ void test_far_from_the_middle() {
     CHECK(worst < 1e-3);
 }
 
+// Where a number does not fit, a static_assert would not compile if what happens were not defined.
+constexpr bool same_metres(double at, std::int32_t wanted) { return whole_metres({at, -at, 0}, 7) == std::array<std::int32_t, 4>{wanted, static_cast<std::int32_t>(-std::int64_t{wanted}), 0, 7}; }
+static_assert(same_metres(0, 0) && same_metres(204800, 204800) && same_metres(2147483647, 2147483647) && same_metres(-2147483647, -2147483647));
+static_assert(same_metres(4294967296.0 + 5, 5) && same_metres(3e9, 3'000'000'000 - 4'294'967'296) && same_metres(kFarthestPlace, -727379968));
+
 void test_materials_and_views() {
     SurfaceMaterials materials;
     const MaterialId oak = materials.add({.surface = {.red = 0.5F}, .colour = TextureId{3}});
@@ -209,16 +214,22 @@ public:
     void forget(MaterialId material) override { materials_.remove(material); }
     TextureId keep(const Image& colours) override { must_fit(colours); return textures_.add(1); }
     TextureId keep(const Relief& relief) override { must_fit(relief); return textures_.add(2); }
+    TextureId keep(const NumberImage& numbers) override { must_fit(numbers); return textures_.add(3); }
     void change(TextureId, const Image&) override {}
     void change(TextureId, const Relief&) override {}
+    void change(TextureId, const NumberImage&) override {}
     void forget(TextureId texture) override { textures_.remove(texture); }
+    void use_waters(std::span<const Water> waters) override { sorts = waters.size(); }
+    void use_patterns(const Patterns& patterns) override { sorts += patterns.images.size(); }
     void draw(const Snapshot& snapshot, std::span<const View> views) override {
+        seconds = snapshot.seconds;
         for (const MeshId mesh : snapshot.meshes()) {
             drawn += meshes_.find(mesh) == nullptr ? 0 : views.size();
         }
     }
     void forget_view(ViewId) override {}
-    std::size_t drawn = 0;
+    std::size_t drawn = 0, sorts = 0;
+    double seconds = 0;
 
 private:
     Handles<MeshId, std::size_t> meshes_;
@@ -238,9 +249,15 @@ void test_renderer() {
     snapshot.add({.at = {}, .mesh = round, .material = oak});
     snapshot.add({.at = {}, .mesh = gone, .material = oak});
     const std::array<View, 2> views{View{.id = ViewId{1}}, View{.id = ViewId{2}}};
+    renderer.use_waters(std::array{Water{}, Water{}});
+    renderer.use_patterns({.images = {Image{.width = 1, .height = 1, .rgba = {1, 2, 3, 255}}}, .reliefs = {}});
+    snapshot.seconds = 1e6 + 0.25;
     renderer.draw(snapshot, views);
     renderer.forget_view(ViewId{2});
     CHECK(counter.drawn == 2);  // the mesh that is there, in both
+    CHECK(counter.sorts == 3 && counter.seconds == 1e6 + 0.25);
+    snapshot.clear();
+    CHECK(snapshot.seconds == 0);
 }
 
 }  // namespace

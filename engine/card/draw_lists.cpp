@@ -5,10 +5,11 @@
 
 #include "engine/base/must.hpp"
 #include "engine/card/view_state.hpp"
+#include "engine/voxel/looks.hpp"  // only how large cells and sections are
 
 namespace engine {
 
-void CardPainter::Parts::list_commands(ViewState& view, const Camera& camera, std::span<const DrawItem> items) {
+void CardParts::list_commands(CardView& view, const Camera& camera, std::span<const DrawItem> items) {
     view.section_places.clear();
     view.thing_places.clear();
     for (auto* const lists_of_blocks : {&view.solid_commands, &view.cut_out_commands, &view.thing_solid_commands, &view.thing_cut_out_commands}) {
@@ -102,7 +103,7 @@ void CardPainter::Parts::list_commands(ViewState& view, const Camera& camera, st
     }
 }
 
-void CardPainter::Parts::find_old_place(ViewState& view, const DrawItem& item, const Camera& camera) {
+void CardParts::find_old_place(CardView& view, const DrawItem& item, const Camera& camera) {
     const SeenThing now{item.thing, item.mesh, item.corner, item.cell};
     const Camera* const old = view.smoother->old_camera();
     const auto same = std::ranges::lower_bound(view.seen_before, now.key(), {}, &SeenThing::key);
@@ -122,7 +123,7 @@ void CardPainter::Parts::find_old_place(ViewState& view, const DrawItem& item, c
     view.seen_now.push_back(now);
 }
 
-void CardPainter::Parts::send_lists(ViewState& view, SDL_GPUCommandBuffer* buffer) {
+void CardParts::send_lists(CardView& view, SDL_GPUCommandBuffer* buffer) {
     if (view.numbers.commands == 0) {
         return;
     }
@@ -175,7 +176,7 @@ void CardPainter::Parts::send_lists(ViewState& view, SDL_GPUCommandBuffer* buffe
     }
 }
 
-std::uint64_t CardPainter::Parts::content_of(const ViewState& view, const Camera& camera) const {
+std::uint64_t CardParts::content_of(const CardView& view, const Camera& camera) const {
     std::uint64_t sum = mixed(changes + view.changes, reinterpret_cast<std::uintptr_t>(cloud_map.get()));
     const auto add = [&]<typename Number>(Number number) {
         if constexpr (sizeof(Number) == 8) {

@@ -152,6 +152,9 @@ void test_undeclared() {
         CHECK(said([&](Things& t, Jobs&, float) { static_cast<void>(t.get<const Hunger>(some)); }).contains("not named"));
         CHECK(said([&](Things& t, Jobs&, float) { static_cast<void>(t.get<Where>(some)); }).contains("writes"));
         CHECK(said([&](Things& t, Jobs&, float) { CHECK(t.get<const Where>(some) != nullptr && t.get<Speed>(some) != nullptr); }).empty());
+        CHECK(said([&](Things& t, Jobs&, float) { t.set(some, Hunger{7}); }).contains("not named"));
+        CHECK(said([&](Things& t, Jobs&, float) { t.set(some, Where{7}); }).contains("writes") && things.get<Where>(some)->x == 0);
+        CHECK(said([&](Things& t, Jobs&, float) { CHECK(t.set(some, Speed{7})); }).empty() && things.get<Speed>(some)->x == 7);
         // Also from the parts of a loop, on whichever thread they run.
         CHECK(said([&](Things& t, Jobs& j, float) { t.each<const Where>(j, [&](const Where&) { static_cast<void>(t.get<const Hunger>(some)); }); }).contains("not named"));
         CHECK(said([](Things& t, Jobs&, float) { t.make(Where{}); }).contains("add_alone"));

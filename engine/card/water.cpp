@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "engine/card/view_state.hpp"
+#include "engine/voxel/section.hpp"  // only how large cells and sections are
 
 namespace engine {
 
@@ -158,7 +159,7 @@ Waters::Waters(SDL_GPUDevice* device, std::span<const Water> waters, SDL_GPUSamp
     const CardShader only_depths = make_shader(device_, "only depths", kNothingFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {});
     const auto bed = [&](const char* name, std::span<const std::uint32_t> vertex, const ShaderReads& reads) { return make_pipeline(device_, name, as_the_land(make_shader(device_, name, vertex, SDL_GPU_SHADERSTAGE_VERTEX, reads), only_depths)); };
     bed_ = bed("beds of the waters", kWorldVert, {.buffers = 3, .uniforms = 1});
-    bed_of_shapes_ = bed("shapes in the waters", kShapeVert, {.buffers = 2, .uniforms = 2});
+    bed_of_shapes_ = bed("shapes in the waters", kShapeVert, {.buffers = 3, .uniforms = 2});
     bed_of_models_ = bed("models in the waters", kModelVert, {.buffers = 3, .uniforms = 2});
     SDL_GPUSamplerCreateInfo info{};
     info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
@@ -182,7 +183,7 @@ void WatersInView::lay(std::span<const WaterSurface> surfaces, double seconds) {
     seconds_ = seconds;
 }
 
-void WatersInView::list(const CardPainter::Parts& parts, const Camera& camera, std::span<const DrawItem> items) {
+void WatersInView::list(const CardParts& parts, const Camera& camera, std::span<const DrawItem> items) {
     commands_.clear();
     water_runs_.clear();
     bed_runs_.clear();
@@ -207,8 +208,8 @@ void WatersInView::list(const CardPainter::Parts& parts, const Camera& camera, s
     // the water does not change when the eye turns.
     float finest = std::numeric_limits<float>::max();
     const auto water_of = [&](const DrawItem& item) {
-        const CardPainter::Parts::Kept* const mesh = parts.kept.find(item.mesh);
-        return mesh != nullptr && mesh->starts[CardPainter::Parts::kWater + 1] > mesh->starts[CardPainter::Parts::kWater] ? mesh : nullptr;
+        const CardParts::Kept* const mesh = parts.kept.find(item.mesh);
+        return mesh != nullptr && mesh->starts[CardParts::kWater + 1] > mesh->starts[CardParts::kWater] ? mesh : nullptr;
     };
     for (const DrawItem& item : items) {
         finest = water_of(item) != nullptr ? std::min(finest, item.cell) : finest;
@@ -221,11 +222,11 @@ void WatersInView::list(const CardPainter::Parts& parts, const Camera& camera, s
             const auto away = [&](float at) { return gap(static_cast<double>(at), static_cast<double>(at) + edge); };
             beds_end_ = std::min(beds_end_, static_cast<float>(std::hypot(away(low.x), away(low.y), away(low.z))));
         }
-        const CardPainter::Parts::Kept* const mesh = water_of(item);
+        const CardParts::Kept* const mesh = water_of(item);
         if (mesh == nullptr) {
             continue;
         }
-        const std::uint32_t from = mesh->starts[CardPainter::Parts::kWater], count = mesh->starts[CardPainter::Parts::kWater + 1] - from;
+        const std::uint32_t from = mesh->starts[CardParts::kWater], count = mesh->starts[CardParts::kWater + 1] - from;
         commands_.push_back({count * 6, 1, 0, static_cast<Sint32>((mesh->first + from) * 4), i});
         if (item.cell == finest) {
             // With those beside and below, where the banks may lie.
@@ -247,7 +248,7 @@ void WatersInView::list(const CardPainter::Parts& parts, const Camera& camera, s
 }
 
 // What may lie behind the water, as far as one can see into it. `whole`: metres along a section of the finest water.
-void WatersInView::find_beds(const CardPainter::Parts& parts, std::span<const DrawItem> items, double whole) {
+void WatersInView::find_beds(const CardParts& parts, std::span<const DrawItem> items, double whole) {
     if (with_bed_.empty() && seen_.empty()) {
         return;
     }
@@ -259,8 +260,8 @@ void WatersInView::find_beds(const CardPainter::Parts& parts, std::span<const Dr
     std::ranges::for_each(sorted_, [](auto& list) { list.clear(); });
     for (std::uint32_t i = 0; i < items.size(); ++i) {
         const DrawItem& item = items[i];
-        const CardPainter::Parts::Kept* const mesh = parts.kept.find(item.mesh);
-        if (mesh == nullptr || mesh->starts[CardPainter::Parts::kCutOut] == 0) {
+        const CardParts::Kept* const mesh = parts.kept.find(item.mesh);
+        if (mesh == nullptr || mesh->starts[CardParts::kCutOut] == 0) {
             continue;
         }
         const double edge = static_cast<double>(item.cell) * kSectionEdge;
@@ -278,7 +279,7 @@ void WatersInView::find_beds(const CardPainter::Parts& parts, std::span<const Dr
             lies_there = lies_there || (beside(one.corner.x, one.along.x, one.across.x, item.corner.x) && beside(one.corner.z, one.along.z, one.across.z, item.corner.z));
         }
         if (lies_there) {
-            sorted_[mesh->block].push_back({mesh->starts[CardPainter::Parts::kCutOut] * 6, 1, 0, static_cast<Sint32>(mesh->first * 4), i});
+            sorted_[mesh->block].push_back({mesh->starts[CardParts::kCutOut] * 6, 1, 0, static_cast<Sint32>(mesh->first * 4), i});
         }
     }
     for (std::uint32_t block = 0; block < sorted_.size(); ++block) {
@@ -289,7 +290,7 @@ void WatersInView::find_beds(const CardPainter::Parts& parts, std::span<const Dr
     }
 }
 
-void WatersInView::run(SDL_GPURenderPass* pass, const CardPainter::Parts& parts, const CardPainter::ViewState& view, std::span<const Run> runs) const {
+void WatersInView::run(SDL_GPURenderPass* pass, const CardParts& parts, const CardView& view, std::span<const Run> runs) const {
     for (const Run& one : runs) {
         const std::array<SDL_GPUBuffer*, 3> read{parts.blocks[one.block].buffer.get(), view.places.get(), parts.materials.get()};
         SDL_BindGPUVertexStorageBuffers(pass, 0, read.data(), 3);
@@ -297,7 +298,7 @@ void WatersInView::run(SDL_GPURenderPass* pass, const CardPainter::Parts& parts,
     }
 }
 
-void WatersInView::draw_beds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const CardPainter::ViewState& view, std::uint32_t first_command) {
+void WatersInView::draw_beds(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const CardView& view, std::uint32_t first_command) {
     first_command_ = first_command;
     const bool shapes = view.shapes.any_in_view(), models = view.models.any_in_view(), water = !water_runs_.empty() || !seen_.empty();
     bed_seen_ = water && (!bed_runs_.empty() || shapes || models);
@@ -340,7 +341,7 @@ void WatersInView::tell(SDL_GPUCommandBuffer* buffer, const Waters& all, Place e
     SDL_PushGPUFragmentUniformData(buffer, 2, &frame, sizeof(frame));
 }
 
-std::size_t WatersInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye) {
+std::size_t WatersInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardParts& parts, const CardView& view, Place eye) {
     if (water_runs_.empty() && seen_.empty()) {
         return 0;
     }

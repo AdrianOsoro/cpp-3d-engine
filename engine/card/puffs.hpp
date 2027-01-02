@@ -32,14 +32,14 @@ public:
     std::uint64_t content() const;
 
     void remember(const FrameUniform& leaning, const FrameUniform& straight) { leaning_ = leaning, straight_ = straight; }  // of this picture
-    void draw_in_scene(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye) const;
-    void draw_after(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye, SDL_GPUTexture* light) const;
+    void draw_in_scene(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardParts& parts, const CardView& view, Place eye) const;
+    void draw_after(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const CardView& view, Place eye, SDL_GPUTexture* light) const;
 
 private:
     struct OnCard {  // as in puff.glsl
         std::array<float, 4> place, streak, colour, shape;
     };
-    void draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, const CardPainter::ViewState& view, Place eye, SDL_GPUTexture* depths) const;
+    void draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardParts& parts, const CardView& view, Place eye, SDL_GPUTexture* depths) const;
 
     SDL_GPUDevice* device_;
     std::span<const Puff> given_;

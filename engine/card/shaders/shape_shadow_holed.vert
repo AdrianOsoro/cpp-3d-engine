@@ -14,6 +14,6 @@ void main() {
     const ShapeThing thing = things[first.x + gl_InstanceIndex];
     on_image = corner.normal.zw;
     layer = first.y;
-    cut = thing.over.w;
+    cut = surfaces[thing.made.x].over.w;
     gl_Position = onto_map(place_in(thing, corner.at.xyz) + shift.xyz);
 }

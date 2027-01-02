@@ -21,6 +21,12 @@ constexpr std::uint32_t kShapeHoledVert[] =
 constexpr std::uint32_t kShapeHoledFrag[] =
 #include "shape_shadow_holed.frag.inc"
     ;
+constexpr std::uint32_t kShapeMappedVert[] =
+#include "shape_mapped_shadow.vert.inc"
+    ;
+constexpr std::uint32_t kShapeMappedFrag[] =
+#include "shape_mapped_shadow.frag.inc"
+    ;
 constexpr std::uint32_t kShadowFrag[] =
 #include "shadow.frag.inc"
     ;
@@ -45,13 +51,19 @@ CardPipeline map_pipeline(SDL_GPUDevice* device, const char* name, const CardSha
 
 }  // namespace
 
+CardPipeline make_mapped_shadow_program(SDL_GPUDevice* device, bool of_lamp) {
+    const char* const name = "shadow of shapes with maps";
+    return map_pipeline(device, name, make_shader(device, name, kShapeMappedVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 5, .uniforms = 2}),
+                        make_shader(device, name, kShapeMappedFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), of_lamp);
+}
+
 ShadowPrograms make_shadow_programs(SDL_GPUDevice* device, bool of_lamp) {
     const CardShader vertex = make_shader(device, "shadow", kShadowVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 1});
     const CardShader nothing = make_shader(device, "shadow of solids", kShadowFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {});
     const CardShader holes = make_shader(device, "shadow with holes", kShadowCutOutFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.uniforms = 1});
     const CardShader of_models = make_shader(device, "shadow of models", kModelShadowVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 2});
     const CardShader of_shapes = make_shader(device, "shadow of shapes", kShapeShadowVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 2});
-    const CardShader of_holed = make_shader(device, "shadow of shapes with holes", kShapeHoledVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 2});
+    const CardShader of_holed = make_shader(device, "shadow of shapes with holes", kShapeHoledVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 2});
     const CardShader holes_in_shapes = make_shader(device, "shadow of shapes with holes", kShapeHoledFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1});
     return {.solid = map_pipeline(device, "shadow of solids", vertex, nothing, of_lamp),
             .cut_out = map_pipeline(device, "shadow with holes", vertex, holes, of_lamp),

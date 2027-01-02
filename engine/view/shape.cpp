@@ -54,6 +54,12 @@ void must_fit(const Shape& shape) {
     if (!shape.skin.empty() && shape.skin.size() != shape.corners.size()) {
         throw std::invalid_argument("a shape has a skin for other corners than its own");
     }
+    if (!shape.extra.empty() && shape.extra.size() != shape.corners.size()) {
+        throw std::invalid_argument("a shape has second places on pictures for other corners than its own");
+    }
+    if (std::ranges::any_of(shape.extra, [](const ShapeExtra& e) { return !std::isfinite(e.texture[0]) || !std::isfinite(e.texture[1]); })) {
+        throw std::invalid_argument("a corner of a shape lies nowhere on its second picture");
+    }
     for (const SkinCorner& c : shape.skin) {
         if (c.shares[0] + c.shares[1] + c.shares[2] + c.shares[3] != 255) {
             throw std::invalid_argument("a corner of a shape follows its bones more or less than wholly");

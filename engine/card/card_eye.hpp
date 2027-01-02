@@ -23,13 +23,13 @@ public:
     void let_pass(double seconds) { seconds_ += seconds; }
     void run(SDL_GPUCommandBuffer* buffer, const EyeProgram& program, SDL_GPUTexture* small, float exposure, const CardSampler& nearest, const CardSampler& mixing);
     void handed_in();
-    SDL_GPUTexture* picture() const { return kept_[now_].get(); }  // one pixel; what the exposure is multiplied by
+    SDL_GPUTexture* picture() const { return kept_[ran_ ? 1 - now_ : now_].get(); }  // after run(): one pixel; what the exposure is multiplied by
 
 private:
     SDL_GPUDevice* device_;
     std::optional<EyeRules> eye_;
     std::array<CardTexture, 2> kept_;  // in turns
-    std::size_t now_ = 0;
+    std::size_t now_ = 0;             // that of the last picture that was handed in
     double seconds_ = 0;  // since the last picture
     bool first_ = true, ran_ = false;
 };

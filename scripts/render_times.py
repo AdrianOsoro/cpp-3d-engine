@@ -6,6 +6,8 @@ from pathlib import Path
 LINE = re.compile(r"card clock\s+(.+?)\s+(\d+) times,\s+([\d.]+) ms, 99 % under\s+([\d.]+)")
 START_ONLY = ("send ", "draw the clouds", "soften the clouds", "clouds to mirror", "no clouds", "corners of", "triangles of", "materials")
 
+WHOLE = ("a whole picture", "a picture until hand-in")  # sums, each once a picture: see card_clock.cpp
+
 
 def passes(file):
     """For each pass: its milliseconds in one picture. A pass that runs several times in a picture counts that often."""
@@ -13,7 +15,7 @@ def passes(file):
     pictures = found.get("light to colours", (0,))[0]
     if not pictures:
         return {}
-    return {name: (usual if name == "a whole picture" or times < 1.5 * pictures else usual * times / pictures, most) for name, (times, usual, most) in found.items() if not name.startswith(START_ONLY)}
+    return {name: (usual if name in WHOLE or times < 1.5 * pictures else usual * times / pictures, most) for name, (times, usual, most) in found.items() if not name.startswith(START_ONLY)}
 
 
 def main():

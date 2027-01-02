@@ -97,6 +97,7 @@ private:
     std::vector<float> carries_;     // kilos that rest on each wheel when it stands level
     std::vector<std::size_t> beside_;  // the other wheel of its axle, or itself
     std::vector<Standing> near_;
+    std::vector<World::Carried> held_up_;  // what it did in the last step that it was awake, to itself and to the road: for when something strikes it
     Gearbox gears_;
     float steer_ = 0, goes_ = 0;  // -1 to 1; metres a second at the beginning of this step
 };

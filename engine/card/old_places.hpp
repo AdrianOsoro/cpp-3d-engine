@@ -20,7 +20,7 @@ public:
     // For each picture, in this order. `before`: what was handed in last has to do with this picture. What is kept counts only once the
     // card has taken the work, as in TimeSmoother.
     void begin(bool before);
-    // `now`: its parts, counted from the eye. `who`: 0 if nobody says. `kind`: its model, for one number may stand for a thing of each.
+    // `now`: its parts, counted from the eye. `who`: 0 if nobody says. `kind`: its model, for one number may stand for a thing of each; or its part, see ShapeRun.
     void add(std::uint64_t who, std::uint32_t kind, std::span<const Placement> now);
     void send(SDL_GPUCommandBuffer* buffer);
     void handed_in();
@@ -40,8 +40,13 @@ private:
         std::vector<Seen> seen;
         std::vector<Placement> placements;
     };
+    const Seen* find(const Seen& wanted);  // in before_
     SDL_GPUDevice* device_;
-    Picture now_, before_;  // the second by key()
+    Picture now_, before_;
+    // Nearly always things come in the same order as in the picture before. So the one after the last that was found is asked first, and only when that is
+    // another one is anything sorted.
+    std::size_t next_ = 0;
+    std::vector<Seen> sorted_;  // before_.seen by key(); empty until somebody wants it
     std::vector<Placement> thens_;
     CardBuffer buffer_;
     CardTransfer way_;

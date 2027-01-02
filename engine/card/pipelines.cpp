@@ -70,13 +70,13 @@ struct Into {
     bool only_first = false;  // the others are there, and stay as they are
 };
 
-enum class Does : std::uint8_t { hides, hides_from_both_sides, leaves_depth, leaves_depth_from_both_sides, meets_depth, meets_depth_from_both_sides, tints, outlines, fills_rest, finishes, mixes, lies_on_top, connects, connects_through };
+enum class Does : std::uint8_t { hides, hides_from_both_sides, leaves_depth, leaves_depth_from_both_sides, meets_depth, meets_depth_from_both_sides, tints, tints_from_behind, outlines, fills_rest, finishes, mixes, lies_on_top, connects, connects_through };
 
 CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, Does what, SDL_GPUSampleCount samples, SDL_GPUTextureFormat format, Into into = {}) {
     const bool connects = what == Does::connects || what == Does::connects_through;
     SDL_GPUColorTargetDescription target{};
     target.format = format;
-    if (what == Does::tints || what == Does::outlines || what == Does::lies_on_top || what == Does::mixes || connects) {
+    if (what == Does::tints || what == Does::tints_from_behind || what == Does::outlines || what == Does::lies_on_top || what == Does::mixes || connects) {
         target.blend_state.enable_blend = true;
         target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
         target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
@@ -89,7 +89,7 @@ CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader&
     info.fragment_shader = fragment.get();
     info.primitive_type = connects ? SDL_GPU_PRIMITIVETYPE_LINELIST : SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     const bool only_depth = what == Does::leaves_depth || what == Does::leaves_depth_from_both_sides, meets = what == Does::meets_depth || what == Does::meets_depth_from_both_sides;
-    info.rasterizer_state.cull_mode = what == Does::hides || what == Does::tints || what == Does::leaves_depth || what == Does::meets_depth ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
+    info.rasterizer_state.cull_mode = what == Does::hides || what == Does::tints || what == Does::leaves_depth || what == Does::meets_depth ? SDL_GPU_CULLMODE_BACK : what == Does::tints_from_behind ? SDL_GPU_CULLMODE_FRONT : SDL_GPU_CULLMODE_NONE;
     info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
     info.rasterizer_state.enable_depth_clip = true;
     if (only_depth) {
@@ -119,6 +119,7 @@ CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader&
 Does does(Cover cover) {
     switch (cover) {
         case Cover::clear: return Does::tints;
+        case Cover::clear_back: return Does::tints_from_behind;
         case Cover::holed: return Does::hides_from_both_sides;
         case Cover::ahead: return Does::leaves_depth;
         case Cover::meets: return Does::meets_depth;
@@ -179,7 +180,7 @@ void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipe
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
 }
 
-CardPainter::Parts::WorldPrograms CardPainter::Parts::world_programs(SDL_GPUSampleCount with, bool over_time) const {
+CardParts::WorldPrograms CardParts::world_programs(SDL_GPUSampleCount with, bool over_time) const {
     WorldPrograms made;
     const Into into{.pictures = over_time ? 2U : 1U, .only_first = true};  // only what moves says how
     const CardShader world = make_shader(device, "world", kWorldVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1});
@@ -203,7 +204,7 @@ CardPainter::Parts::WorldPrograms CardPainter::Parts::world_programs(SDL_GPUSamp
     return made;
 }
 
-void CardPainter::Parts::make_pipelines() {
+void CardParts::make_pipelines() {
     programs = world_programs(samples, false);
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
     flat_boxes = pipeline(device, "flat boxes", make_shader(device, "flat boxes", kFlatVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 1, .uniforms = 1}), make_shader(device, "flat boxes", kFlatFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}),
@@ -236,7 +237,7 @@ CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTexture
 
 constexpr int kLargest = 16384;  // pixels along one side: what the cards of today can do
 
-void CardPainter::Parts::resize(ViewState& view, int wide, int high) {
+void CardParts::resize(CardView& view, int wide, int high) {
     if (wide <= 0 || high <= 0) {
         throw std::invalid_argument("a picture needs a size");
     }
@@ -273,7 +274,6 @@ void CardPainter::Parts::resize(ViewState& view, int wide, int high) {
         view.waters.take_beds({});  // first, as all pictures of the old size
         view.waters.take_beds(waters->bed_picture(view.scene));
     }
-    view.picture = make_texture(device, "picture", kPictureFormat, kDrawnAndRead, wide, high);
     if (view.share < 1) {
         view.small = make_texture(device, "picture, not yet enlarged", kFinePictureFormat, kDrawnAndRead, view.scene.width, view.scene.height);
         if (!view.enlarger || view.made_for != view.how) {
@@ -282,6 +282,8 @@ void CardPainter::Parts::resize(ViewState& view, int wide, int high) {
         }
         view.enlarger->resize(view.scene, {wide, high});
     }
+    // Last: as long as it is not there, the next one to draw knows that the card refused something, and asks for all of it again.
+    view.picture = make_texture(device, "picture", kPictureFormat, kDrawnAndRead, wide, high);
 }
 
 }  // namespace engine
