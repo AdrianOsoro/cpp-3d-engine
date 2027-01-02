@@ -1,11 +1,16 @@
 // What a street of parked and driving cars costs, from 5 to 150 metres away: memory on the card, calls, triangles, and with card_clock.cpp the card's time.
-//   engine_far_bench [OPTIONS] [MODEL.shape ...]      the models take turns along the street; without any, cars that are made here
+//   engine_far_bench [OPTIONS] [MODEL.shape | FOLDER ...]      the models take turns along the street; without any, cars that are made here. A folder is of a car
+//                           that scripts/prepare-cars.sh has made ready: its body, and its wheels where car.txt says
 //     --plain               pictures are kept with four bytes a point, as on a card that cannot read packed ones
 //     --detail PIXELS       so many may what is far away be off (0.5); 0: all is drawn as it was made
 //     --show-levels         each level of detail has a colour
 //     --pictures FOLDER     pictures of one car at 5, 15, 40 and 100 metres, and of the street
+//     --row FILE            a picture of all models side by side
 //     --change FOLDER       the first car drives away slowly, drawn with levels of detail and as it was made side by side: says where a change of level is seen, and saves the worst
 //     --one METRES          instead of the street only the first car, so far away
+//     --without WHAT        shadows, occlusion, mirrors or glow, to see what that costs; may be said several times
+//     --share SHARE         of the pixels each way, 0.5 to 1
+//     --small TIMES         a picture so many times smaller each way, of the same triangles: what is left is the cost of corners and calls
 //     --drive HOW_MANY      so many pictures of the street in a row, 1/60 s each (300)
 //   CARD_CLOCK_PICTURES=times.txt SDL_VULKAN_LIBRARY=build/engine/libengine_card_clock.so build/engine/engine_far_bench --drive 300 car.shape
 #include <algorithm>
@@ -31,6 +36,7 @@
 #include "engine/render/levels_of_detail.hpp"
 #include "engine/scene/scene.hpp"
 #include "engine/tests/made_car.hpp"
+#include "engine/tools/lab/car_facts.hpp"
 #include "engine/tools/view_model/drawing.hpp"
 #include "engine/tools/view_model/models.hpp"
 #include "engine/tools/view_model/png.hpp"
@@ -49,11 +55,26 @@ constexpr double kSecond = 1.0 / 60;
 struct Options {
     bool plain = false;
     CardLook look = viewer::kLook;
-    std::filesystem::path pictures, change;
+    std::filesystem::path pictures, change, row;
     int drive = 300;
+    int small = 1;
     double one = 0;  // metres
     std::vector<std::filesystem::path> models;
 };
+
+void leave_out(CardLook& look, std::string_view what) {
+    if (what == "shadows") {
+        look.shadows = ShadowQuality::off;
+    } else if (what == "occlusion") {
+        look.occlusion = false;
+    } else if (what == "mirrors") {
+        look.mirrors = false;
+    } else if (what == "glow") {
+        look.glow = false;
+    } else {
+        throw std::invalid_argument("nothing that could be left out is called " + std::string(what));
+    }
+}
 
 Options read_options(int argc, char** argv) {
     Options out;
@@ -68,8 +89,16 @@ Options read_options(int argc, char** argv) {
             out.look.show_levels = true;
         } else if (word == "--pictures") {
             out.pictures = next();
+        } else if (word == "--row") {
+            out.row = next();
         } else if (word == "--change") {
             out.change = next();
+        } else if (word == "--without") {
+            leave_out(out.look, next());
+        } else if (word == "--share") {
+            out.look.share = std::stod(next());
+        } else if (word == "--small") {
+            out.small = std::max(std::stoi(next()), 1);
         } else if (word == "--one") {
             out.one = std::stod(next());
         } else if (word == "--drive") {
@@ -78,6 +107,7 @@ Options read_options(int argc, char** argv) {
             out.models.push_back(std::filesystem::absolute(word));
         }
     }
+    out.look.detail /= static_cast<float>(out.small);  // so many pixels are so many times as much
     return out;
 }
 
@@ -100,10 +130,20 @@ class Street {
 public:
     Street(CardRenderer& renderer, const Options& options) : renderer_(renderer), scene_(kinds_), models_(scene_, renderer, {}, [](const std::string& what) { std::println(stderr, "{}", what); }) {
         for (const std::filesystem::path& file : options.models) {
-            models_.load(file.string());
-            const std::span<const ModelPiece> pieces = models_.pieces({.path = file.string()});
-            cars_.emplace_back(pieces.begin(), pieces.end());
-            sizes_.push_back(to_metres(file));
+            cars_.emplace_back();
+            if (!std::filesystem::is_directory(file)) {
+                put_together(file, {});
+                sizes_.push_back(to_metres(file));
+                continue;
+            }
+            put_together(file / "body.shape", {});
+            const InputFile facts(file / "car.txt");
+            const Bytes text = facts.read(0, facts.size());
+            const auto wheels = lab::read_car_facts({text.begin(), text.end()}).wheels;
+            for (std::size_t i = 0; i < wheels.size(); ++i) {
+                put_together(file / std::format("wheel_{}.shape", i), wheels[i].at);
+            }
+            sizes_.push_back(1);
         }
         if (cars_.empty()) {
             const made_car::Car car = made_car::car();
@@ -133,7 +173,7 @@ public:
         std::uint32_t part = 0;
         const float size = sizes_[which % sizes_.size()];
         for (const ModelPiece& piece : cars_[which % cars_.size()]) {
-            into.add({.at = at, .turn = turn, .size = {size, size, size}, .mesh = piece.mesh, .material = piece.material, .id = InstanceId{number}, .part = part++, .stays = stays ? 1U : 0U});
+            into.add({.at = at + turned(turn, piece.at.at * size), .turn = turn, .size = {size, size, size}, .mesh = piece.mesh, .material = piece.material, .id = InstanceId{number}, .part = part++, .stays = stays ? 1U : 0U});
         }
     }
     // Two rows that stand, and five cars on the way between them.
@@ -153,8 +193,19 @@ public:
         }
     }
 
-private:
+    std::size_t cars() const { return cars_.size(); }
+
     static Quat turned_by(float angle) { return {0, std::sin(angle / 2), 0, std::cos(angle / 2)}; }
+
+private:
+    void put_together(const std::filesystem::path& file, Vec3 at) {
+        models_.load(file.string());
+        for (ModelPiece piece : models_.pieces({.path = file.string()})) {
+            piece.at = {.at = at, .turn = {}};
+            cars_.back().push_back(piece);
+        }
+    }
+
     CardRenderer& renderer_;
     Descriptions kinds_;
     Scene scene_;
@@ -192,6 +243,23 @@ void take_pictures(CardRenderer& renderer, const Street& street, const std::file
     street.fill(snapshot, 0);
     settle(looking({0.5, 1.6, 0}, {0, 1.2, -30}));
     save(folder / "street.png", renderer);
+}
+
+void take_row(CardRenderer& renderer, const Street& street, const std::filesystem::path& file) {
+    constexpr double kBeside = 2.9;
+    constexpr float kAside = 0.55F;  // so that each shows its face and its side
+    const double half = kBeside * static_cast<double>(street.cars()) / 2;
+    Snapshot snapshot;
+    street.begin(snapshot, 0);
+    for (std::size_t i = 0; i < street.cars(); ++i) {
+        street.add(snapshot, i, {kBeside * (static_cast<double>(i) + 0.5) - half, 0, 0}, Street::turned_by(3.1415927F + kAside), i + 1, true);
+    }
+    constexpr int kWide = 3840, kHigh = 900;
+    const View view{.camera = Camera::looking({0, 3.6, 2.3 * half}, {0, 1, 0}, 60, kWide, kHigh), .width = kWide, .height = kHigh};
+    for (int i = 0; i < viewer::kSettled; ++i) {
+        renderer.draw(snapshot, {&view, 1});
+    }
+    write_file(file, viewer::png_of(kWide, kHigh, renderer.rgb(ViewId{})));
 }
 
 // How much more of the picture changes from one moment to the next than it does without levels: the worst square of 8 x 8 pixels, the mean of its numbers.
@@ -273,7 +341,8 @@ void drive(Card& card, CardRenderer& renderer, const Street& street, const Optio
         } else {
             street.fill(snapshot, seconds);
         }
-        const View view = looking({0.5, 1.6, -1.5 * std::sin(seconds)}, {0, 1.2, -30 - 1.5 * std::sin(seconds)});
+        View view = looking({0.5, 1.6, -1.5 * std::sin(seconds)}, {0, 1.2, -30 - 1.5 * std::sin(seconds)});
+        view.width /= options.small, view.height /= options.small;
         const Stopwatch watch;
         renderer.draw(snapshot, {&view, 1});
         if (i >= 0) {
@@ -308,6 +377,9 @@ int main(int argc, char** argv) try {
     const Street street(renderer, options);
     if (!options.pictures.empty()) {
         take_pictures(renderer, street, options.pictures, options.models.size());
+    }
+    if (!options.row.empty()) {
+        take_row(renderer, street, options.row);
     }
     if (!options.change.empty()) {
         watch_changes(renderer, street, options);
