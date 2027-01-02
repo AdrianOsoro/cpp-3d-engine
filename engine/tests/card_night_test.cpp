@@ -108,9 +108,9 @@ void test_upper_end(Card& card) {
     stage.painter.draw_shadows(ShadowQuality::off);
     struct Case {
         float sun, most;  // times the exposure
-        bool lamps = true;  // or the switch is off: then it is the sun at any time
+        bool lamps = true;  // the switch says nothing of what the picture itself shows
     };
-    for (const auto& [sun, most, lamps] : {Case{1.25F, 1.25F}, {0.7F, 0.7F}, {0.01F, 4.0F}, {0.05F, 0.05F, false}}) {
+    for (const auto& [sun, most, lamps] : {Case{1.25F, 1.25F}, {0.7F, 0.7F}, {0.01F, 4.0F}, {0.01F, 4.0F, false}}) {
         stage.painter.mirror_lamps(lamps);
         Daylight day = night();
         day.to_sun = {0, -1, 0};  // it lights nothing here
@@ -127,7 +127,7 @@ void test_upper_end(Card& card) {
         const Pixel image = seen_at(camera, {0, -1, 0});
         const float once = back_from_around({.red = 0, .green = 0, .blue = 0, .rough = 0.02F}, -unit(Place{0, -1, 0} - camera.eye).y).mirrored.x, counts = stage.light_at(image.x, image.y) / once * kExposure;
         std::println("white in the sun is {:.2f} times as bright as what the eye shows as white: a far brighter lamp counts in varnish as {:.2f}; it should be {:.2f}", sun, counts, most);
-        CHECK(std::abs(counts / most - 1) < (lamps ? 0.05F : 0.2F));  // the last is four steps of 255 dark
+        CHECK(std::abs(counts / most - 1) < 0.05F);
     }
 }
 
