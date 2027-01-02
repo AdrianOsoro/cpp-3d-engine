@@ -15,9 +15,7 @@ layout(location = 0) out vec4 colour;
 
 void main() {
     const bool glows = material.a >= 2.0;
-    colour = vec4(glows ? hazy(material.rgb * frame.sun_light.w, from_eye) : hazy(light_from(material.rgb, look, normalize(normal), normalize(normal), from_eye, 1.0, true, vec3(0.0)), from_eye), glows ? material.a - 2.0 : material.a);
-    if (material.a == 1.0 || material.a == 3.0) {  // solid: nothing is mixed, so this number is free
-        colour.a = note_beside(colour.rgb, from_eye);
-    }
+    colour.rgb = hazy(glows ? material.rgb * frame.sun_light.w : light_from(material.rgb, look, normalize(normal), normalize(normal), from_eye, 1.0, true, vec3(0.0)), from_eye);
+    colour.a = note_beside(colour.rgb, from_eye);  // nothing is mixed here, so this number is free
     moved = way_back(from_eye);
 }

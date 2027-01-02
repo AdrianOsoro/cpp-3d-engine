@@ -128,6 +128,14 @@ double gap(double low, double high) { return std::max({low, -high, 0.0}); }  // 
 
 }  // namespace
 
+std::pair<Vec3, Vec3> box_of(const WaterSurface& surface, Place eye) {
+    const Vec3 corner = surface.corner - eye, far = corner + surface.along + surface.across;
+    const auto low = [](float a, float b, float c, float d) { return std::min({a, b, c, d}); };
+    const auto high = [](float a, float b, float c, float d) { return std::max({a, b, c, d}); };
+    const Vec3 a = corner + surface.along, b = corner + surface.across;
+    return {{low(corner.x, a.x, b.x, far.x), low(corner.y, a.y, b.y, far.y), low(corner.z, a.z, b.z, far.z)}, {high(corner.x, a.x, b.x, far.x), high(corner.y, a.y, b.y, far.y), high(corner.z, a.z, b.z, far.z)}};
+}
+
 WaterPrograms Waters::programs(SDL_GPUSampleCount samples, bool over_time) const {
     if (!any()) {
         return {};
@@ -138,7 +146,7 @@ WaterPrograms Waters::programs(SDL_GPUSampleCount samples, bool over_time) const
 }
 
 std::uint64_t WatersInView::content() const {
-    if (water_runs_.empty() && seen_.empty()) {
+    if (!any_in_view()) {
         return 0;
     }
     std::uint64_t sum = mixed(1, std::bit_cast<std::uint64_t>(seconds_));
@@ -185,7 +193,7 @@ void WatersInView::lay(std::span<const WaterSurface> surfaces, double seconds) {
 
 void WatersInView::list(const CardParts& parts, const Camera& camera, std::span<const DrawItem> items) {
     commands_.clear();
-    water_runs_.clear();
+    of_cells_ = 0;
     bed_runs_.clear();
     with_bed_.clear();
     seen_.clear();
@@ -194,14 +202,8 @@ void WatersInView::list(const CardParts& parts, const Camera& camera, std::span<
         return;
     }
     std::ranges::copy_if(laid_, std::back_inserter(seen_), [&](const WaterSurface& one) {
-        const Vec3 corner = one.corner - camera.eye;
-        const std::array<Vec3, 4> corners{corner, corner + one.along, corner + one.across, corner + one.along + one.across};
-        Vec3 low = corner, high = corner;
-        for (const Vec3 at : corners) {
-            low = {std::min(low.x, at.x), std::min(low.y, at.y), std::min(low.z, at.z)};
-            high = {std::max(high.x, at.x), std::max(high.y, at.y), std::max(high.z, at.z)};
-        }
-        return dot(corner, cross(one.along, one.across)) < 0 && camera.sees(low, high);
+        const auto [low, high] = box_of(one, camera.eye);
+        return dot(one.corner - camera.eye, cross(one.along, one.across)) < 0 && camera.sees(low, high);
     });
     // Land in less detail has water that hides its bed (see Look::hides_ground). So before the nearest of it begins, one must not see
     // into the water any more, or a line would show there. Any land counts, not only water: it begins equally far away on all sides, so
@@ -237,13 +239,7 @@ void WatersInView::list(const CardParts& parts, const Camera& camera, std::span<
         }
     }
     std::ranges::reverse(commands_);  // from far to near
-    for (std::uint32_t i = 0; i < commands_.size(); ++i) {
-        const std::uint32_t block = parts.kept.find(items[commands_[i].first_instance].mesh)->block;
-        if (water_runs_.empty() || water_runs_.back().block != block) {
-            water_runs_.push_back({block, i, 0});
-        }
-        ++water_runs_.back().count;
-    }
+    of_cells_ = commands_.size();
     find_beds(parts, items, static_cast<double>(finest) * kSectionEdge);
 }
 
@@ -300,7 +296,7 @@ void WatersInView::run(SDL_GPURenderPass* pass, const CardParts& parts, const Ca
 
 void WatersInView::draw_beds(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const CardView& view, std::uint32_t first_command) {
     first_command_ = first_command;
-    const bool shapes = view.shapes.any_in_view(), models = view.models.any_in_view(), water = !water_runs_.empty() || !seen_.empty();
+    const bool shapes = view.shapes.any_in_view(), models = view.models.any_in_view(), water = any_in_view();
     bed_seen_ = water && (!bed_runs_.empty() || shapes || models);
     if (!bed_seen_) {
         return;
@@ -341,35 +337,32 @@ void WatersInView::tell(SDL_GPUCommandBuffer* buffer, const Waters& all, Place e
     SDL_PushGPUFragmentUniformData(buffer, 2, &frame, sizeof(frame));
 }
 
-std::size_t WatersInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardParts& parts, const CardView& view, Place eye) {
-    if (water_runs_.empty() && seen_.empty()) {
-        return 0;
-    }
-    const NamedWork work(buffer, "water");
+void WatersInView::begin(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardParts& parts, const CardView& view, Place eye, PaneKind kind) const {
+    const bool cells = kind == PaneKind::water_of_cells;
     const SDL_GPUTextureSamplerBinding of_sky{parts.sky_table.get(), parts.mixing.get()};
     const std::array<SDL_GPUTextureSamplerBinding, 2> pictures{{{parts.waters->wave_map_.get(), parts.waters->repeating_.get()}, {beds_.get(), parts.waters->nearest_.get()}}};
-    const auto begin = [&](const CardPipeline& pipeline, float ends_at) {
-        SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
-        SDL_BindGPUFragmentSamplers(pass, 0, &of_sky, 1);
-        view.shadows.bind(pass);
-        parts.bind_mirrored_clouds(pass, 3);
-        SDL_BindGPUFragmentSamplers(pass, 4, pictures.data(), pictures.size());
-        parts.bind_mirror(view, pass, 6);
-        tell(buffer, *parts.waters, eye, ends_at);
-    };
-    if (!water_runs_.empty()) {
-        begin(parts.waters->programs_.cells, beds_end_);
-        run(pass, parts, view, water_runs_);
+    SDL_BindGPUGraphicsPipeline(pass, (cells ? parts.waters->programs_.cells : parts.waters->programs_.surfaces).get());
+    parts.bind_corners(pass);
+    SDL_BindGPUFragmentSamplers(pass, 0, &of_sky, 1);
+    view.shadows.bind(pass);
+    parts.bind_mirrored_clouds(pass, 3);
+    SDL_BindGPUFragmentSamplers(pass, 4, pictures.data(), pictures.size());
+    parts.bind_mirror(view, pass, 6);
+    tell(buffer, *parts.waters, eye, cells ? beds_end_ : kNever);
+}
+
+std::size_t WatersInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardParts& parts, const CardView& view, Place eye, const Pane& water) const {
+    if (water.kind == PaneKind::water_of_cells) {
+        const Run one{water.block, water.first, water.count};
+        run(pass, parts, view, {&one, 1});
+        return 1;
     }
-    if (!seen_.empty()) {
-        begin(parts.waters->programs_.surfaces, kNever);
-        for (const WaterSurface& one : seen_) {
-            const SurfacePlace place{four(one.corner - eye, static_cast<float>(std::clamp<int>(one.water, 1, kMostWaters) - 1)), four(one.along, 0), four(one.across, 0)};
-            SDL_PushGPUVertexUniformData(buffer, 1, &place, sizeof(place));
-            SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
-        }
+    for (const WaterSurface& one : std::span(seen_).subspan(water.first, water.count)) {
+        const SurfacePlace place{four(one.corner - eye, static_cast<float>(std::clamp<int>(one.water, 1, kMostWaters) - 1)), four(one.along, 0), four(one.across, 0)};
+        SDL_PushGPUVertexUniformData(buffer, 1, &place, sizeof(place));
+        SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
     }
-    return water_runs_.size() + seen_.size();
+    return water.count;
 }
 
 }  // namespace engine

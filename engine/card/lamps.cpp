@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <iterator>
+#include <utility>
 
 #include "engine/base/profiler.hpp"
 #include "engine/card/painter_parts.hpp"
@@ -35,8 +37,8 @@ void Lamps::put(SDL_GPUCopyPass* pass, OnCard& one, std::span<const std::byte> f
     SDL_UploadToGPUBuffer(pass, &from, &region, true);
 }
 
-void Lamps::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, std::span<const float> marks) {
-    shadowed_ = 0;
+void Lamps::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, std::span<const float> marks, const std::optional<Place>& around) {
+    shadowed_ = near_ = 0;
     if (lamps_.empty()) {
         return;  // FrameUniform::shown says so, and nobody looks
     }
@@ -60,7 +62,25 @@ void Lamps::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, std::span<c
         }
     }
     grid_.fill(camera, plain_);
-    const std::span<const std::byte> boxes = std::as_bytes(std::span(grid_.boxes())), numbers = std::as_bytes(grid_.lists()), places = std::as_bytes(std::span(seen_));
+    numbers_.assign(grid_.lists().begin(), grid_.lists().end());
+    if (around) {  // the nearest ones are kept in order while all go by
+        const Vec3 there = *around - camera.eye;
+        std::array<std::pair<float, std::uint32_t>, kNear> nearest;
+        for (std::uint32_t i = 0; i < lamps_.size(); ++i) {
+            const std::array<float, 4>& where = seen_[std::size_t{2} * i];
+            const Vec3 way = Vec3{where[0], where[1], where[2]} - there;
+            const std::pair one{dot(way, way), i};
+            if (near_ == kNear && one >= nearest.back()) {
+                continue;
+            }
+            near_ = std::min(near_ + 1, kNear);
+            const auto last = nearest.begin() + static_cast<std::ptrdiff_t>(near_) - 1, place = std::upper_bound(nearest.begin(), last, one);
+            std::move_backward(place, last, last + 1);
+            *place = one;
+        }
+        std::ranges::transform(std::span(nearest).first(near_), std::back_inserter(numbers_), &std::pair<float, std::uint32_t>::second);
+    }
+    const std::span<const std::byte> boxes = std::as_bytes(std::span(grid_.boxes())), numbers = std::as_bytes(std::span(numbers_)), places = std::as_bytes(std::span(seen_));
     make_room(lists_, boxes.size() + numbers.size());
     make_room(places_, places.size());
     const CopyPass pass(buffer, "send lamps");

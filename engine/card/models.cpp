@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#include <tuple>
 
 #include "engine/base/must.hpp"
 #include "engine/card/painter_parts.hpp"
@@ -19,6 +20,10 @@ constexpr std::uint32_t kModelVert[] =
     ;
 constexpr std::uint32_t kModelFrag[] =
 #include "model.frag.inc"
+    ;
+
+constexpr std::uint32_t kGlassFrag[] =
+#include "model_glass.frag.inc"
     ;
 
 constexpr std::uint32_t kMovesVert[] =
@@ -40,12 +45,28 @@ static_assert(sizeof(Group) == 3 * sizeof(Word));
 
 Word word(Vec3 v, std::uint32_t last) { return {std::bit_cast<std::uint32_t>(v.x), std::bit_cast<std::uint32_t>(v.y), std::bit_cast<std::uint32_t>(v.z), last}; }
 
+// A box round all the glass of a thing, which stands as the first part that has some.
+Placement round_glass(const Models::Kept& model, std::span<const Placement> parts) {
+    const Models::Kept::Glass& first = model.glass.front();
+    const Placement into_first = into_box(parts[first.part], {-1, -1, -1}, {1, 1, 1});
+    Vec3 low = first.low, high = first.high;
+    for (const Models::Kept::Glass& glass : std::span(model.glass).subspan(1)) {
+        for (unsigned corner = 0; corner < 8; ++corner) {
+            const Vec3 at = into_first.put(parts[glass.part].put({(corner & 1U) != 0 ? glass.low.x : glass.high.x, (corner & 2U) != 0 ? glass.low.y : glass.high.y, (corner & 4U) != 0 ? glass.low.z : glass.high.z}));
+            low = {std::min(low.x, at.x), std::min(low.y, at.y), std::min(low.z, at.z)};
+            high = {std::max(high.x, at.x), std::max(high.y, at.y), std::max(high.z, at.z)};
+        }
+    }
+    return into_box(parts[first.part], low, high);
+}
+
 }  // namespace
 
 Models::Programs Models::programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time) {
     const CardShader corners = make_shader(device, "models", kModelVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 2});
     const CardShader sides = make_shader(device, "models", kModelFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = kPicturesOfLit, .buffers = 2, .uniforms = 2});
-    return {make_scene_pipeline(device, "models", corners, sides, Cover::whole, samples, over_time), make_scene_pipeline(device, "models of glass", corners, sides, Cover::clear, samples, over_time),
+    const CardShader glass = make_shader(device, "models of glass", kGlassFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = kPicturesOfLit, .buffers = 2, .uniforms = 2});
+    return {make_scene_pipeline(device, "models", corners, sides, Cover::whole, samples, over_time), make_scene_pipeline(device, "models of glass", corners, glass, Cover::clear, samples, over_time),
             over_time ? make_moving_pipeline(device, "models that move", make_shader(device, "models that move", kMovesVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 4, .uniforms = 2}),
                                              make_shader(device, "models that move", kMovesFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = kPicturesOfLit, .buffers = 2, .uniforms = 3}), Cover::whole, samples)
                       : CardPipeline{}};
@@ -66,17 +87,39 @@ ModelHandle Models::keep(const BoxModel& model) {
         words.push_back(word({m.rough, m.metal, 0}, 0));
     }
     Kept kept{.buffer = {}, .boxes = static_cast<std::uint32_t>(model.boxes.size()), .parts = static_cast<std::uint32_t>(model.parts.size()), .colours = static_cast<std::uint32_t>(model.colours),
-              .variants = static_cast<std::uint32_t>(model.variants), .any_clear = std::ranges::any_of(model.palette, [](const Material& m) { return m.opacity < 1; }), .around = {}};
-    for (std::size_t part = 0; part < model.parts.size(); ++part) {
+              .variants = static_cast<std::uint32_t>(model.variants), .glass = {}, .around = {}};
+    // Round those boxes of a part that are `wanted`. Its `low` is above its `high` if there are none.
+    const auto box_round = [&](std::size_t part, const auto& wanted) {
         Vec3 low{1e30F, 1e30F, 1e30F}, high = low * -1;
         for (const ModelBox& box : model.boxes) {
-            if (box.part == part) {
+            if (box.part == part && wanted(box)) {
                 low = {std::min(low.x, box.low.x), std::min(low.y, box.low.y), std::min(low.z, box.low.z)};
                 high = {std::max(high.x, box.high.x), std::max(high.y, box.high.y), std::max(high.z, box.high.z)};
             }
         }
+        return std::pair{low, high};
+    };
+    const auto ball = [](std::pair<Vec3, Vec3> box) {  // or -1 if there is none
+        const auto [low, high] = box;
         const Vec3 half = (high - low) * 0.5F;
-        kept.around.push_back(low.x > high.x ? Caster{{}, -1} : Caster{(low + high) * 0.5F, std::sqrt(dot(half, half))});  // -1: it has no boxes
+        return low.x > high.x ? Caster{{}, -1} : Caster{(low + high) * 0.5F, std::sqrt(dot(half, half))};
+    };
+    // Of any variant: each has its own colours, one after another.
+    const auto clear = [&](const ModelBox& box) {
+        return std::ranges::any_of(box.colour, [&](std::size_t colour) {
+            for (; colour < model.palette.size(); colour += model.colours) {
+                if (model.palette[colour].opacity < 1) {
+                    return true;
+                }
+            }
+            return false;
+        });
+    };
+    for (std::uint32_t part = 0; part < kept.parts; ++part) {
+        kept.around.push_back(ball(box_round(part, [](const ModelBox&) { return true; })));
+        if (const auto box = box_round(part, clear); box.first.x <= box.second.x) {
+            kept.glass.push_back({part, ball(box), box.first, box.second});
+        }
     }
     if (kept.boxes > 0) {
         kept.buffer = filled(device_, "model", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, std::as_bytes(std::span(words)));
@@ -98,7 +141,7 @@ std::uint64_t ModelsInView::content() const {
     return sum;
 }
 
-void ModelsInView::send(SDL_GPUCommandBuffer* buffer, bool before) {
+void ModelsInView::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, bool before) {
     old_.begin(before);
     shown_.clear();
     panes_.clear();
@@ -144,9 +187,20 @@ void ModelsInView::send(SDL_GPUCommandBuffer* buffer, bool before) {
             const std::uint32_t variant = group.variants[i] % shown.model->variants;
             std::memcpy(to + variants_from + (shown.first_thing + i) * sizeof(variant), &variant, sizeof(variant));
         }
-        for (std::uint32_t i = 0; shown.model->any_clear && !shown.only_shadow && i < shown.things; ++i) {
-            const auto& m = group.placements[std::size_t{i} * shown.model->parts].m;
-            panes_.push_back({m[3] * m[3] + m[7] * m[7] + m[11] * m[11], static_cast<std::uint32_t>(g), i});
+        for (std::uint32_t i = 0; !shown.model->glass.empty() && !shown.only_shadow && i < shown.things; ++i) {
+            // All its glass is drawn at once, so its place is the middle of all: a bus has windows at both ends.
+            Vec3 low{1e30F, 1e30F, 1e30F}, high = low * -1;
+            const std::span<const Placement> parts = group.placements.subspan(std::size_t{i} * shown.model->parts, shown.model->parts);
+            for (const auto& [part, glass, part_low, part_high] : shown.model->glass) {
+                const Vec3 at = parts[part].put(glass.middle);
+                low = {std::min(low.x, at.x - glass.radius), std::min(low.y, at.y - glass.radius), std::min(low.z, at.z - glass.radius)};
+                high = {std::max(high.x, at.x + glass.radius), std::max(high.y, at.y + glass.radius), std::max(high.z, at.z + glass.radius)};
+            }
+            const Vec3 middle = (low + high) * 0.5F, half = (high - low) * 0.5F;
+            const float radius = std::max({half.x, half.y, half.z}), far = 0.01F * std::sqrt(dot(middle, middle));  // the picture may be shifted by a part of a pixel
+            if (camera.sees(low - Vec3{far, far, far}, high + Vec3{far, far, far})) {
+                panes_.push_back({dot(middle, middle), static_cast<std::uint32_t>(g), i, middle, radius, round_glass(*shown.model, parts)});
+            }
         }
     }
     SDL_UnmapGPUTransferBuffer(device_, way_.get());
@@ -158,7 +212,7 @@ void ModelsInView::send(SDL_GPUCommandBuffer* buffer, bool before) {
             }
         }
     }
-    std::ranges::stable_sort(panes_, std::ranges::greater{}, &Pane::distance);
+    std::ranges::sort(panes_, {}, [](const PlacedPane& pane) { return std::tuple(-pane.distance, pane.shown, pane.thing); });  // not stable_sort(), which asks the heap for room
     if (all_.programs().moving) {
         for (const ModelGroup& group : groups_) {
             const std::size_t parts = group.variants.empty() ? 0 : group.placements.size() / group.variants.size();
@@ -217,13 +271,10 @@ void ModelsInView::draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* 
     }
 }
 
-void ModelsInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
-    if (panes_.empty()) {
-        return;
-    }
+void ModelsInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::size_t first, std::size_t count) {
     const NamedWork work(buffer, "models of glass");
     SDL_BindGPUGraphicsPipeline(pass, all_.programs().clear.get());
-    for (const Pane& pane : panes_) {
+    for (const PlacedPane& pane : std::span(panes_).subspan(first, count)) {
         triangles_ += draw(buffer, pass, shown_[pane.shown], pane.thing, 1, true);
         ++calls_;
     }
