@@ -825,9 +825,10 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   a surface sends from a lamp to the eye is the same if the two change places (Kulla and Conty, "Revisiting physically based shading at Imageworks", 2017).
   `engine_surface_test` puts white, black and metal things of ten roughnesses in light that is the same from everywhere: what comes back is right to 0.002.
 - **Glass and water have one order, whatever they are made of.** `render/panes` sorts the panes of cells, models and shapes and all water from far to near. Of boxes along the
-  axes the eye can tell which may hide the other; what turns goes between them by its middle. `engine_card_panes_test` draws four kinds behind each other in all 24 orders
+  axes the eye can tell which may hide the other; what turns goes between them by its middle,
+  and what lies in another thing after that one's far side and before its near one: a bottle in a tram before the windscreen, seen from the driver's seat. `engine_card_panes_test` draws four kinds behind each other in all 24 orders
   and works out the colour by hand: 1 of 255 steps off at most. 10,000 panes of cells, a lake and 200 things are in order after about a millisecond (`engine_pane_order_test`). What is closed all round is one body of
-  glass with two surfaces, also if its material asks for both sides; only an open sheet is drawn from both. Metal lets nothing through: clear metal hides what is behind it as far as it is metal.
+  glass with two surfaces, also if its material asks for both sides; only an open sheet, and a body that the eye is in, show their backs. What only fades, such as paper, is no glass and always shows them. Metal lets nothing through: clear metal hides what is behind it as far as it is metal.
 - **Lamps are mirrored as brightly as they are.** A single look that meets a small bright thing would leave a speck, so what it brings has an upper end: by day as bright as what is white in the sun, and when the sun has gone
   down four times what the eye still tells from white. Varnish mirrors each lamp that reaches it, and the picture of the surroundings is lit by the 16 lamps nearest to it, varnish there too. `mirror_lamps(false)`, or a tick
   under "Light" in the lab, takes the lamps out of varnish and surroundings; things that glow and stand in the picture are mirrored all the same. `engine_card_night_test` has the numbers.
