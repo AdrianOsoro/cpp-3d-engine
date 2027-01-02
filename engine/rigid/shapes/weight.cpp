@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <numbers>
 #include <stdexcept>
+#include <string>
 
 #include "engine/base/trig.hpp"
 
@@ -14,7 +16,7 @@ namespace {
 
 constexpr float kPi = std::numbers::pi_v<float>;
 
-using Rows = std::array<std::array<double, 3>, 3>;
+using Rows = InertiaTable;
 
 // Turns that make a symmetric table diagonal, one pair of axes after another (Jacobi's method). Four rounds leave nothing that a float could hold.
 Quat axes_of(Rows& m) {
@@ -83,8 +85,54 @@ Together together(std::span<const Heavy> parts) {
             }
         }
     }
-    const Quat turn = axes_of(all);
-    return {{static_cast<float>(mass), {static_cast<float>(all[0][0]), static_cast<float>(all[1][1]), static_cast<float>(all[2][2])}}, {middle, turn}};
+    return along_own_axes(mass, middle, all);
+}
+
+Together along_own_axes(double mass, Vec3 middle, InertiaTable inertia) {
+    const Quat turn = axes_of(inertia);
+    return {{static_cast<float>(mass), {static_cast<float>(inertia[0][0]), static_cast<float>(inertia[1][1]), static_cast<float>(inertia[2][2])}}, {middle, turn}};
+}
+
+Heavy checked(const OwnWeight& own) {
+    constexpr double kRounding = 1e-5;  // of the largest inertia
+    const auto refuse = [](const std::string& why) { throw std::invalid_argument("no body can weigh that: " + why); };
+    if (!(own.mass > 0) || !std::isfinite(1 / own.mass) || !std::isfinite(own.mass)) {
+        refuse(std::format("its mass is {} kg", own.mass));
+    }
+    if (!std::isfinite(own.middle.x) || !std::isfinite(own.middle.y) || !std::isfinite(own.middle.z)) {
+        refuse(std::format("its middle is at {} {} {}", own.middle.x, own.middle.y, own.middle.z));
+    }
+    InertiaTable table{};
+    double most = 0;
+    for (std::size_t i = 0; i < 3; ++i) {
+        const Vec3 row = own.inertia.row[i];
+        table[i] = {static_cast<double>(row.x), static_cast<double>(row.y), static_cast<double>(row.z)};
+        for (const double number : table[i]) {
+            if (!std::isfinite(number)) {
+                refuse(std::format("row {} of its inertia is {} {} {}", i, row.x, row.y, row.z));
+            }
+            most = std::max(most, std::abs(number));
+        }
+    }
+    for (const auto& [i, k] : {std::array<std::size_t, 2>{0, 1}, {1, 2}, {2, 0}}) {
+        if (std::abs(table[i][k] - table[k][i]) > kRounding * most) {
+            refuse(std::format("its inertia has {} in row {}, column {}, but {} in row {}, column {}", table[i][k], i, k, table[k][i], k, i));
+        }
+        table[i][k] = table[k][i] = (table[i][k] + table[k][i]) / 2;
+    }
+    const Together all = along_own_axes(static_cast<double>(own.mass), own.middle, table);
+    const Vec3 main = all.weight.heavy;
+    const float largest = std::max({main.x, main.y, main.z});
+    for (const float one : {main.x, main.y, main.z}) {
+        if (!(one > 0) || !std::isfinite(1 / one)) {
+            refuse(std::format("its inertia about one of its own axes is {} kg m2", one));
+        }
+    }
+    const double others = static_cast<double>(main.x) + static_cast<double>(main.y) + static_cast<double>(main.z) - static_cast<double>(largest);
+    if (static_cast<double>(largest) > others + kRounding * static_cast<double>(largest)) {
+        refuse(std::format("about its own axes its inertia is {}, {} and {} kg m2, and one of them is more than the two others together", main.x, main.y, main.z));
+    }
+    return {all.weight, all.at};
 }
 
 }  // namespace engine::rigid

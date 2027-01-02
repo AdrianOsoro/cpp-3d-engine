@@ -8,15 +8,26 @@
 
 namespace engine::rigid {
 
+Heavy weight_in(const Setup& s) {
+    if (!s.weight) {
+        return {weight_of(s.solid, s.density), {}};
+    }
+    if (s.ground) {
+        throw std::invalid_argument("ground never moves, so it cannot have a weight of its own");
+    }
+    return checked(*s.weight);
+}
+
 BodyId World::add_whole(std::span<const Setup> parts, Vec3 velocity, Vec3 spin) {
     if (parts.empty() || std::ranges::any_of(parts, [](const Setup& s) { return s.ground != nullptr; })) {
         throw std::invalid_argument("a whole is made of solids, not of ground");
     }
     const Place from = parts.front().where.at;
-    const bool moves = std::ranges::all_of(parts, [](const Setup& s) { return s.density > 0; });
+    const bool moves = std::ranges::all_of(parts, [](const Setup& s) { return s.density > 0 || s.weight; });
     std::vector<Heavy> heavy;
     for (const Setup& s : parts) {
-        heavy.push_back({weight_of(s.solid, moves ? s.density : 1), {s.where.at - from, evened(s.where.turn)}});
+        const Heavy own = moves || s.weight ? weight_in(s) : Heavy{weight_of(s.solid, 1), {}};
+        heavy.push_back({own.weight, Local{s.where.at - from, evened(s.where.turn)} * own.at});
     }
     const Together all = together(heavy);
     const std::uint32_t lead = take_slot();

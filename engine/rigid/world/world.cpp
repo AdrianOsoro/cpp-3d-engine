@@ -57,11 +57,15 @@ void World::dress(Body& b, const Setup& s) {
 }
 
 BodyId World::add(const Setup& s) {
+    const Heavy own = weight_in(s);
+    if (own.at.at != Vec3{} || own.at.turn != Quat{}) {  // it spins about another middle or other axes than those of its solid: a whole of one limb
+        return limb(add_whole({&s, 1}, s.velocity + cross(s.spin, engine::turned(evened(s.where.turn), own.at.at)), s.spin), 0);
+    }
     const std::uint32_t slot = take_slot();
     Body& b = bodies_[slot];
     dress(b, s);
-    if (const Weight weight = weight_of(s.solid, s.density); weight.mass > 0 && !s.ground) {
-        b.per_kilo = 1 / weight.mass, b.heavy = weight.heavy;
+    if (own.weight.mass > 0 && !s.ground) {
+        b.per_kilo = 1 / own.weight.mass, b.heavy = own.weight.heavy;
         b.velocity = s.velocity, b.spin = s.spin;
         is_awake(slot);
     }
@@ -72,6 +76,9 @@ BodyId World::add(const Setup& s) {
 }
 
 bool World::remove(BodyId id) {
+    if (alive(id) && limbs(whole(id)) == 1) {
+        id = whole(id);  // its only limb is all of it
+    }
     if (!alive(id) || bodies_[id.slot].lead != id.slot) {
         return false;
     }

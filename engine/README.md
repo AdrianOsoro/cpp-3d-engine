@@ -894,6 +894,10 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   along it; `meet()` what a box, a ball or a capsule would touch at a place. Both take the layers that count (`Setup::layers`, 32 kinds as the game
   likes) and a body to leave out. The ways are calculated, not tried in small steps: 2601 lines and balls end within 0.01 mm of the surface, also 300 km from
   the middle (`engine_ask_test`). Among 2000 bodies a line takes 11 us, because it looks at each of them once.
+- **A body may weigh what you say.** `Setup::weight` takes a mass, the middle of the weight and a table of inertia, as measured or as a modelling program gives them: a loaded die, a
+  hammer, a boat with lead in its keel. `where()` and `velocity()` are still those of the middle of the solid. What no thing can weigh is refused, with the reason and the number. A
+  loaded ball rocks as the formula says to 0.1 %, and a top goes round to 0.1 % (`engine_own_weight_test`). The same test found that wholes of several solids that lie askew could get a wrong
+  inertia, by up to 5 %: the search for their own axes went round in circles for 26 of 5000 tables. Mended.
 - **Joints give a little, on purpose.** A joint (`rigid/world/joint.hpp`) is solved with the contacts, in the same rounds, and pulls back what is off like a
   damped spring. Joints that do not give at all were tried: a chain of thirty links, struck once, flew to pieces. The price: with twice a link's
   weight at its end such a chain gets 2 % longer when it swings, with twenty times 7 %. A rope joint beside it, from the first link to the weight, brings

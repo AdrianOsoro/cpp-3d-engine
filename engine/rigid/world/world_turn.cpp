@@ -66,7 +66,7 @@ void World::turn_on(Body& b, float part) {
     for (int i = 0; i < goes; ++i) {
         const float some = part / static_cast<float>(goes);
         const Quat from = b.where.turn;
-        if (b.solid.shape == Shape::ball) {
+        if (b.solid.shape == Shape::ball && b.heavy.x == b.heavy.y && b.heavy.y == b.heavy.z) {
             b.where.turn = turn(from, b.spin, some);
         } else {
             const Vec3 m = momentum(from, b.spin), before = spin_of(from, m);

@@ -27,6 +27,7 @@
 #include "engine/base/rotation.hpp"
 #include "engine/rigid/shapes/ground.hpp"
 #include "engine/rigid/shapes/touch.hpp"
+#include "engine/rigid/shapes/weight.hpp"
 #include "engine/rigid/world/box_row.hpp"
 #include "engine/rigid/world/box_tree.hpp"
 #include "engine/rigid/world/joint.hpp"
@@ -46,6 +47,7 @@ struct Setup {
     float rolling = 0.05f;     // what slows a rolling ball: like friction, but far less. As a football on grass; steel on steel has 0.001
     bool sleeps = true;        // false: it never falls asleep, nor does what it touches or is joined to
     std::shared_ptr<const Ground> ground{};  // then it is this, not `solid`, and never moves, whatever its density. Many may share one
+    std::optional<OwnWeight> weight{};  // what it weighs, and then `density` does not count. Its place and its speed are still those of the middle of the solid
 };
 
 struct Rules {
@@ -108,7 +110,7 @@ public:
     struct Contact;
     explicit World(Rules rules = {}) : rules_(rules) {}
 
-    BodyId add(const Setup& setup);
+    BodyId add(const Setup& setup);  // throws std::invalid_argument if nothing can have the weight that it was given
     bool remove(BodyId id);    // what lay on it wakes up, and its joints are gone. Not one limb alone: only the whole
     // Several solids that hold together for good, as one body: it moves only if each of them has weight. `velocity` is that of their common middle.
     // Each stays a body in the eyes of all who ask what is where, a limb; what is done to it is done to the whole.
