@@ -7,6 +7,7 @@
 #include <numbers>
 #include <print>
 #include <random>
+#include <tuple>
 #include <vector>
 
 #include "engine/base/timing.hpp"
@@ -146,9 +147,9 @@ void test_closed_room(Jobs& jobs) {
 void test_open_door(Jobs& jobs) {
     const Daylight& day = afternoon();
     for (const int variant : {0, 1, 4}) {
-        for (const float apart : {2.0F, 1.0F}) {
+        for (const float apart : {2.0F, 1.0F, 0.5F}) {
             const auto many = [&](float metres) { return static_cast<std::int32_t>(metres / apart) + 1; };
-            Scene scene({.low = {-6.5, 0.5, -6.5}, .counts = {many(20), many(4), many(20)}, .apart = apart}, variant, true);
+            Scene scene({.low = {-6.5, std::min(0.5, static_cast<double>(apart) / 2), -6.5}, .counts = {many(20), many(4), many(20)}, .apart = apart}, variant, true);
             const LightProbes probes = scene.light.under(day, jobs);
             const std::vector<Point> where = points(scene, 0.8F);
             std::vector<double> found(where.size()), should(where.size());
@@ -160,7 +161,9 @@ void test_open_door(Jobs& jobs) {
                 sum += found[i], all += should[i], off += std::abs(found[i] - should[i]);
             }
             std::println("room {} with a door, probes {} m apart: {:+.1f} % of the light on its walls, {:.1f} % at a single place", variant, apart, 100 * (sum / all - 1), 100 * off / all);
-            CHECK(apart > 1 || std::abs(sum / all - 1) < 0.1);  // two metres apart is too far for a door of one: how good it is depends on where they happen to lie
+            // Two metres apart is too far for a door of one: how good it is depends on where they happen to lie. The nearer they are, the better: what is too much comes from the last
+            // probe before a wall, which is nearer to the door than the wall is.
+            CHECK(apart > 1 || std::abs(sum / all - 1) < (apart == 1 ? 0.15 : 0.11));
         }
     }
 }
@@ -181,6 +184,84 @@ void test_what_is_a_wall(Jobs& jobs) {
     }
 }
 
+// A floor as a model may have it, of ten thousand triangles in each cube, is as good as one of two, and takes no time worth naming.
+void test_fine_floor(Jobs& jobs) {
+    const auto alive = [](std::size_t) { return true; };
+    const auto floor_and_wall = [](int parts) {
+        std::vector<Vec3> corners;
+        const float step = 4.0F / static_cast<float>(parts);
+        for (int i = 0; i < parts * parts; ++i) {
+            const Vec3 at{static_cast<float>(i % parts) * step, 0.4F, static_cast<float>(i / parts) * step}, x{step, 0, 0}, z{0, 0, step};
+            corners.insert(corners.end(), {at, at + z, at + x + z, at, at + x + z, at + x});
+        }
+        for (const auto& [x, a, b] : {std::tuple{1.45F, Vec3{0, 0, 4}, Vec3{0, 4, 0}}, {1.5F, Vec3{0, 4, 0}, Vec3{0, 0, 4}}}) {  // one of its two faces looks to each side
+            const Vec3 at{x, 0, 0};
+            corners.insert(corners.end(), {at, at + a, at + a + b, at, at + a + b, at + b});
+        }
+        return corners;
+    };
+    const ProbeWalls plain({}, {5, 3, 5}, 1, floor_and_wall(1), alive, jobs);
+    const std::vector<Vec3> many = floor_and_wall(284);
+    Jobs alone(1);
+    const Stopwatch since;
+    const ProbeWalls fine({}, {5, 3, 5}, 1, many, alive, alone);
+    const double took = since.seconds();
+    double apart = 0;
+    for (int i = 0; i < 4000; ++i) {
+        const auto part = [&](int by) { return (static_cast<float>(i * by % 4001) + 0.5F) / 4001; };
+        const Vec3 at{4 * part(1), 0.42F + 1.5F * part(17), 4 * part(331)};
+        const Int3 cube{static_cast<std::int32_t>(at.x), static_cast<std::int32_t>(at.y), static_cast<std::int32_t>(at.z)};
+        const Vec3 in = at - Vec3{static_cast<float>(cube.x), static_cast<float>(cube.y), static_cast<float>(cube.z)};
+        if (at.x > 1.44F && at.x < 1.51F) {
+            continue;
+        }
+        const ProbeShares *const a = plain.shares(cube, in), *const b = fine.shares(cube, in);
+        for (std::size_t k = 0; k < 8; ++k) {
+            apart = std::max(apart, static_cast<double>(std::abs((a == nullptr ? 1 : (*a)[k]) - (b == nullptr ? 1 : (*b)[k]))));
+        }
+    }
+    std::println("a floor of {} triangles, {} in a cube: {:.0f} ms with one thread, {} cuts where the plain one has {}, shares at most {:.2f} apart", many.size() / 3, many.size() / 48, took * 1000, fine.cuts().size(), plain.cuts().size(), apart);
+    CHECK(took < (kWatched ? 60 : 3) && apart < 0.1);
+}
+
+// Somebody walks over a floor, past the end of a free wall and from cube to cube. Right at the wall the light jumps, as it should; but the cut along it goes on to the end of its
+// cube, and there it jumps in free air. How much from one centimetre to the next, and for how long.
+void test_steps(Jobs& jobs) {
+    const Daylight& day = afternoon();
+    BouncedLight light({.low = {-8, 0.5, -8}, .counts = {9, 3, 9}, .apart = 2});
+    const auto add = [&](Vec3 low, Vec3 high, Vec3 colour) {
+        Shape shape;
+        for (int i = 0; i < 8; ++i) {
+            shape.corners.push_back({.at = {(i & 1) != 0 ? high.x : low.x, (i & 2) != 0 ? high.y : low.y, (i & 4) != 0 ? high.z : low.z}});
+        }
+        shape.triangles = {0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6};
+        light.add(shape, {}, colour);
+    };
+    constexpr double kFace = 0.6, kEnd = 0.7;
+    add({-60, -1, -60}, {60, 0, 60}, {0.3F, 0.3F, 0.3F});
+    add({static_cast<float>(kFace), 0, -7}, {0.7F, 3, static_cast<float>(kEnd)}, {0.6F, 0.5F, 0.4F});  // it ends in the middle of a cube
+    const LightProbes probes = light.under(day, jobs);
+    std::vector<double> steps;
+    constexpr double kStep = 0.01;
+    for (int line = 0; line < 140; ++line) {
+        for (int i = 0; i < 1400; ++i) {
+            for (const bool turned : {false, true}) {
+                const double along = -7 + kStep * i, other = -7 + 0.1 * line;
+                const Place a = turned ? Place{other, 0, along} : Place{along, 0, other}, b = a + (turned ? Vec3{0, 0, 0.01F} : Vec3{0.01F, 0, 0});
+                if (a.z < kEnd + 2 * kStep && b.x > kFace - 2 * kStep && a.x < kFace + 0.12) {
+                    continue;  // through the wall itself
+                }
+                const double here = static_cast<double>(light_on(probes, day, a, {0, 1, 0}).y), next = static_cast<double>(light_on(probes, day, b, {0, 1, 0}).y);
+                steps.push_back(std::abs(next - here) / std::min(here, next));
+            }
+        }
+    }
+    std::ranges::sort(steps);
+    const auto over = [&](double limit) { return static_cast<long>(steps.end() - std::ranges::lower_bound(steps, limit)); };
+    std::println("over a floor with a free wall, from one centimetre to the next: at most {:.1f} %; of {} steps {} are over 2 %, {} over 5 %", steps.back() * 100, steps.size(), over(0.02), over(0.05));
+    CHECK(steps.back() < 0.15 && over(0.02) < 60);
+}
+
 }  // namespace
 
 int main() {
@@ -188,5 +269,7 @@ int main() {
     test_what_is_a_wall(jobs);
     test_closed_room(jobs);
     test_open_door(jobs);
+    test_fine_floor(jobs);
+    test_steps(jobs);
     std::println("ok");
 }

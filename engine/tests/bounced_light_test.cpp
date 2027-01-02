@@ -103,6 +103,40 @@ void test_room(Jobs& jobs) {
     CHECK(near(light_on(probes, day, {2.2, 0, 3.1}, {0, 1, 0}).y, 2, 0.01F));
 }
 
+// White walls send light on for a long time: with 0.98 there is fifty times as much in the end as they shine with. And nothing throws back more than it gets,
+// whatever colour it is said to have, or the light would grow without end.
+void test_white_room(Jobs& jobs) {
+    const auto in_room = [&](float back) {
+        BouncedLight light({.low = {0.5, 0.5, 0.5}, .counts = {5, 5, 5}, .apart = 1});
+        light.add(box({0, 0, 0}, {5, 5, 5}, true), {}, {back, back, back}, {1, 1, 1});
+        const Daylight day = dark();
+        return light_on(light.under(day, jobs), day, {2.2, 0, 3.1}, {0, 1, 0}).y;
+    };
+    const float white = in_room(0.98F), whiter = in_room(3);
+    std::println("in a room that throws back 0.98 there is {:.2f} times what its walls shine with, of 50; and {:.2f} if it is said to throw back three times what it gets", white, whiter);
+    CHECK(near(white, 50, 0.5F));
+    CHECK(whiter == white);
+}
+
+// A closed white room with a small lamp in it, beside ground in full sun: what the lamp gives is the same by day and by night.
+void test_room_beside_sun(Jobs& jobs) {
+    BouncedLight light({.low = {-6.5, 0.5, -6.5}, .counts = {8, 3, 8}, .apart = 2});
+    light.add(box({-60, -1, -60}, {60, 0, 60}), {}, {0.5F, 0.5F, 0.5F});
+    constexpr float kThick = 0.1F, kWide = 5, kHigh = 3;
+    const Vec3 white{0.9F, 0.9F, 0.9F};
+    for (const auto& [low, high] : {std::pair{Vec3{-kThick, 0.01F, -kThick}, Vec3{kWide + kThick, kThick, kWide + kThick}}, {Vec3{-kThick, kHigh, -kThick}, Vec3{kWide + kThick, kHigh + kThick, kWide + kThick}},
+                                    {Vec3{-kThick, 0, -kThick}, Vec3{0, kHigh, kWide + kThick}}, {Vec3{kWide, 0, -kThick}, Vec3{kWide + kThick, kHigh, kWide + kThick}},
+                                    {Vec3{0, 0, -kThick}, Vec3{kWide, kHigh, 0}}, {Vec3{0, 0, kWide}, Vec3{kWide, kHigh, kWide + kThick}}}) {
+        light.add(box(low, high), {}, white);
+    }
+    const Lamp lamp{.at = {2.1, 2.2, 2.7}, .light = {0.02F, 0.02F, 0.02F}, .reach = 20};
+    light.use_lamps({&lamp, 1});
+    const auto inside = [&](const Daylight& day) { return static_cast<double>(light_on(light.under(day, jobs), day, {3.3, kThick, 1.9}, {0, 1, 0}).y); };
+    const double by_night = inside(dark()), by_day = inside(afternoon());
+    std::println("in a closed room with a lamp there is {:.5f} by night and {:.5f} by day, {:+.2f} %", by_night, by_day, 100 * (by_day / by_night - 1));
+    CHECK(by_night > 0 && std::abs(by_day / by_night - 1) < 0.005);
+}
+
 // A lamp in a white room as round as a ball, wherever it hangs there: on each wall lies what comes from the lamp itself and what the walls throw on, and of that
 // every one sends the same to every other. With I from the lamp at one metre, a radius r and walls that throw back a, all that the walls send to a face is
 // a I / r^2 / (1 - a); from a lamp in the middle there is I / r^2 / (1 - a) in all.
@@ -201,7 +235,7 @@ void test_street(Jobs& jobs) {
 
 // One walks along a street that goes on beyond the grid of probes, and out of it: the light follows what stands there, and no line on the ground shows where a grid
 // ends. What it should be is known from a grid that is long enough for all of it.
-void test_edge(Jobs& jobs) {
+void test_edge(Jobs& jobs, int high) {
     const auto build = [](BouncedLight& light) {
         light.add(box({-400, -1, -400}, {400, 0, 400}), {}, {0.3F, 0.3F, 0.3F});
         for (int i = -12; i <= 12; ++i) {
@@ -210,13 +244,13 @@ void test_edge(Jobs& jobs) {
             light.add(box({x - 5, 0, -14}, {x + 5, 7, -6}), {}, {0.3F, 0.35F, 0.5F});
         }
     };
-    BouncedLight light({.low = {-20, 0.5, -11}, .counts = {21, 5, 12}, .apart = 2}), everywhere({.low = {-20, 0.5, -11}, .counts = {81, 5, 12}, .apart = 2});
+    BouncedLight light({.low = {-20, 0.5, -11}, .counts = {21, high, 12}, .apart = 2}), everywhere({.low = {-20, 0.5, -11}, .counts = {81, high, 12}, .apart = 2});
     build(light), build(everywhere);
     const Daylight& day = afternoon();
     const LightProbes is = light.under(day, jobs), should = everywhere.under(day, jobs);
     double worst = 0, off = 0;
-    for (const auto& [normal, high] : {std::pair{Vec3{0, 1, 0}, 0.0}, {Vec3{0, -1, 0}, 1.0}, {Vec3{1, 0, 0}, 1.5}, {Vec3{-1, 0, 0}, 1.5}, {Vec3{0, 0, 1}, 1.5}, {Vec3{0, 0, -1}, 1.5}}) {
-        const auto seen = [&](const LightProbes& all, double x) { return static_cast<double>(light_on(all, day, {x, high, 0}, normal).y); };
+    for (const auto& [normal, above] : {std::pair{Vec3{0, 1, 0}, 0.0}, {Vec3{0, -1, 0}, 1.0}, {Vec3{1, 0, 0}, 1.5}, {Vec3{-1, 0, 0}, 1.5}, {Vec3{0, 0, 1}, 1.5}, {Vec3{0, 0, -1}, 1.5}}) {
+        const auto seen = [&](const LightProbes& all, double x) { return static_cast<double>(light_on(all, day, {x, above, 0}, normal).y); };
         double worst_here = 0, where = 0;
         for (double x = 0; x < 90; x += 0.5) {
             const auto change = [&](const LightProbes& all) { return std::abs(seen(all, x + 1) / seen(all, x) - 1); };  // from one metre to the next
@@ -228,8 +262,84 @@ void test_edge(Jobs& jobs) {
         std::println("  a face to {} {} {}: at most {:.2f} % a metre, {} m along", normal.x, normal.y, normal.z, worst_here * 100, where);
         worst = std::max(worst, worst_here);
     }
-    std::println("over the edge of the probes: the light changes by at most {:.2f} % a metre more than it should, and is never more than {:.1f} % off", worst * 100, off * 100);
+    std::println("over the edge of the probes, {} of them high: the light changes by at most {:.2f} % a metre more than it should, and is never more than {:.1f} % off", high, worst * 100, off * 100);
     CHECK(worst < 0.02);
+}
+
+// At the last probes of the fine grid stands a pillar with one of them in it, or a wall goes through: nobody knows what lies behind, but no line on the ground shows it.
+void test_edge_with_something(Jobs& jobs, bool pillar) {
+    BouncedLight light({.low = {-10, 0.5, -10}, .counts = {11, 3, 11}, .apart = 2});
+    light.add(box({-60, -1, -60}, {60, 0, 60}), {}, {0.4F, 0.4F, 0.4F});
+    light.add(box({-9, 0, -9}, {4, 5, -3}), {}, {0.6F, 0.2F, 0.1F});
+    if (pillar) {
+        light.add(box({9.5F, 0, -0.5F}, {10.3F, 4, 0.5F}), {}, {0.5F, 0.5F, 0.5F});
+    } else {
+        light.add(box({9, 0, -2.9F}, {9.1F, 4, 2.9F}), {}, {0.5F, 0.5F, 0.5F});
+    }
+    const Daylight& day = afternoon();
+    const LightProbes probes = light.under(day, jobs);
+    constexpr double kStep = 0.05;
+    double outwards = 0, along = 0;
+    for (double x = 10.4; x < 24; x += kStep) {
+        for (double z = -6; z < 6; z += kStep) {
+            const auto at = [&](double a, double b) { return static_cast<double>(light_on(probes, day, {a, 0, b}, {0, 1, 0}).y); };
+            const double here = at(x, z);
+            outwards = std::max(outwards, std::abs(at(x + kStep, z) / here - 1)), along = std::max(along, std::abs(at(x, z + kStep) / here - 1));
+        }
+    }
+    std::println("beyond {} at the edge the light changes by at most {:.2f} % in five centimetres outwards, {:.2f} % along the edge", pillar ? "a pillar" : "a wall", outwards * 100, along * 100);
+    // Right beside the pillar, where the nearest probe lies in it, two cubes each take the mean of their own others, and for a metre and a half one can tell where they meet.
+    CHECK(outwards < 0.02 && along < (pillar ? 0.11 : 0.02));
+}
+
+// A street with a hundred lamps. One that goes out or changes its colour costs no more than light that goes from wall to wall, one that is carried about only its own rays; and
+// all of it is the same as if it were worked out for the first time.
+void test_many_lamps(Jobs& jobs) {
+    const auto build = [](BouncedLight& light) {
+        light.add(box({-60, -1, -60}, {60, 0, 60}), {}, {0.3F, 0.3F, 0.3F});
+        for (int i = 0; i < 24; ++i) {
+            const float x = static_cast<float>(i % 6) * 7 - 20, z = static_cast<float>(i / 6) * 9 - 15;
+            light.add(box({x, 0, z}, {x + 4, 3 + static_cast<float>(i % 3), z + 5}), {}, {0.5F, 0.45F, 0.4F});
+        }
+    };
+    std::vector<Lamp> lamps(100);
+    for (std::size_t i = 0; i < lamps.size(); ++i) {
+        lamps[i] = {.at = {static_cast<double>(i % 10) * 4 - 19, 2.7, static_cast<double>(i / 10) * 4 - 18}, .light = {1, 0.8F, 0.5F}, .reach = 24};
+    }
+    const ProbeBox grid{.low = {-20, 0.5, -20}, .counts = {21, 5, 21}, .apart = 2};
+    BouncedLight light(grid);
+    build(light);
+    const Daylight day = daylight_at(unit({-0.9F, 0.2F, 0}));
+    const auto took = [&](BouncedLight& of) {
+        const auto began = std::chrono::steady_clock::now();
+        of.under(day, jobs);
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+    };
+    const auto as_new = [&] {
+        BouncedLight fresh(grid);
+        build(fresh), fresh.use_lamps(lamps);
+        fresh.under(day, jobs);
+        const auto same = [](const Probe& a, const Probe& b) { return a.light == b.light && a.counts == b.counts; };
+        return std::ranges::equal(light.last().probes, fresh.last().probes, same) && std::ranges::equal(light.last().wide_probes, fresh.last().wide_probes, same);
+    };
+    const double without = took(light);
+    light.use_lamps(lamps);
+    const double first = took(light);
+    lamps[40].light = {}, lamps[41].light = {0.1F, 0.2F, 2};
+    light.use_lamps(lamps);
+    const double coloured = took(light);
+    CHECK(as_new());
+    lamps[50].at.x += 0.5;
+    light.use_lamps(lamps);
+    const double moved = took(light);
+    CHECK(as_new());
+    lamps.erase(lamps.begin() + 7), lamps.push_back(lamps[3]);
+    light.use_lamps(lamps);
+    const double swapped = took(light);
+    CHECK(as_new());
+    std::println("{} probes: {:.0f} ms without lamps and for the first time; {:.0f} ms more with a hundred lamps, {:.0f} ms when two change their colour, {:.0f} ms when one moves, {:.0f} ms when one is taken away",
+                 light.last().count(), without, first, coloured, moved, swapped);
+    CHECK(coloured < first / 3 && moved < first / 3);
 }
 
 void test_wrong() {
@@ -244,11 +354,17 @@ int main() {
     test_tree();
     Jobs jobs;
     test_room(jobs);
+    test_white_room(jobs);
+    test_room_beside_sun(jobs);
     test_lamp(jobs);
     test_lamp_behind_wall(jobs);
     test_open(jobs);
     test_street(jobs);
-    test_edge(jobs);
+    test_edge(jobs, 5);
+    test_edge(jobs, 4);
+    test_edge_with_something(jobs, true);
+    test_edge_with_something(jobs, false);
+    test_many_lamps(jobs);
     test_wrong();
     std::println("ok");
 }

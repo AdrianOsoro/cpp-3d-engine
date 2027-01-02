@@ -5,9 +5,12 @@
 #include <functional>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
+
+#include "engine/view/triangle_tree.hpp"
 
 namespace engine {
 
@@ -22,6 +25,9 @@ constexpr float kSame = 0.005F;         // planes no further apart are one
 constexpr float kWorthIt = 0.002F;    // of all the doubt in a cube: a cut that takes less away is none
 constexpr int kRoundCorners = 2;        // light that no probe brings to a place comes from places that it sees, so many times over
 constexpr std::size_t kNearest = 16;    // places are asked for it, the nearest ones: a hollow that is closed finds none
+constexpr float kClose = 1.0F / 64;     // points beside one plane no further apart are one
+constexpr std::size_t kMostBeside = 2000;  // of those points; if there are more, they lie further apart
+constexpr float kLarger = 1e-4F;        // of a wall's size
 constexpr float kLittle = 1e-5F;
 
 using Three = std::array<Vec3, 3>;
@@ -104,6 +110,7 @@ public:
         // Of two cuts that are as good the first is taken, so their order hangs on where they lie and not on how the walls are made up.
         std::ranges::stable_sort(planes_, {}, [](const Plane& plane) { return std::tuple{std::round(plane.normal.x * 1e3F), std::round(plane.normal.y * 1e3F), std::round(plane.normal.z * 1e3F), plane.far}; });
         if (!walls_.empty()) {
+            make_tree();
             ask_all(space);
         }
     }
@@ -153,22 +160,22 @@ private:
         walls_.push_back({corner, across, left, same});
     }
 
-    // The first wall on the way from `from` to `from + way`, or none. After Moeller and Trumbore, "Fast, Minimum Storage Ray/Triangle Intersection" (1997).
-    const Wall* first(Vec3 from, Vec3 way) const {
-        const Wall* found = nullptr;
-        float nearest = 1;
+    // All walls as a tree, for a floor may be made of ten thousand triangles in one cube. Each is a little larger than it is, or light would pass between two.
+    void make_tree() {
+        std::vector<Vec3> corners;
+        corners.reserve(3 * walls_.size());
         for (const Wall& wall : walls_) {
-            const float leans = -dot(way, wall.across);
-            if (leans == 0) {
-                continue;
-            }
-            const Vec3 to = from - wall.corner[0], beside = cross(to, way);
-            const float at = dot(to, wall.across) / leans, u = dot(wall.corner[2] - wall.corner[0], beside) / leans, v = -dot(wall.corner[1] - wall.corner[0], beside) / leans;
-            if (at >= 0 && at < nearest && u >= -kLittle && v >= -kLittle && u + v <= 1 + kLittle) {  // a little over its edges, or light would pass between two
-                nearest = at, found = &wall;
+            const Vec3 middle = (wall.corner[0] + wall.corner[1] + wall.corner[2]) * (1.0F / 3);
+            for (const Vec3 corner : wall.corner) {
+                corners.push_back(corner + (corner - middle) * kLarger);
             }
         }
-        return found;
+        tree_ = TriangleTree(corners);
+    }
+    // The first wall on the way from `from` to `from + way`, or none.
+    const Wall* first(Vec3 from, Vec3 way) const {
+        const std::uint32_t which = tree_.first(from, way, 1).which;
+        return which == TriangleTree::kNone ? nullptr : &walls_[which];
     }
 
     void ask(Vec3 at, bool evenly) {
@@ -190,9 +197,16 @@ private:
             const auto part = [&](int step, std::size_t axis) { return space.low[axis] + (space.high[axis] - space.low[axis]) * (static_cast<float>(step) + 0.5F) / kEach; };
             ask({part(i % kEach, 0), part(i / kEach % kEach, 1), part(i / (kEach * kEach), 2)}, true);
         }
-        // And right beside each wall, before all in its corners: there the light is asked for, and a room may have no more than a narrow edge in this cube.
+        // And right beside each wall, before all in its corners: there the light is asked for, and a room may have no more than a narrow edge in this cube. Where many walls meet
+        // in one plane, as in a finely divided floor, one point stands for all that lie close together.
+        struct Beside {
+            Vec3 at, off;
+            std::size_t side;  // of which plane
+        };
+        std::vector<Beside> beside;
         for (const Wall& wall : walls_) {
             const Vec3 off = unit(wall.across) * kBeside;
+            const std::size_t side = 2 * wall.plane + (off.x + off.y * 1.001F + off.z * 1.002F < 0 ? 1 : 0);
             Vec3 middle{};
             for (std::size_t i = 0; i < wall.left.many; ++i) {
                 middle = middle + wall.left.corner[i] * (1 / static_cast<float>(wall.left.many));
@@ -200,10 +214,27 @@ private:
             for (std::size_t i = 0; i < wall.left.many; ++i) {
                 const Vec3 inwards = middle - wall.left.corner[i];
                 if (const float far = length(inwards); far > kLittle) {
-                    ask(wall.left.corner[i] + inwards * std::min(1.5F * kBeside / far, 1.0F) + off, false);
-                    ask(wall.left.corner[i] + inwards * 0.5F + off, false);
+                    beside.push_back({wall.left.corner[i] + inwards * std::min(1.5F * kBeside / far, 1.0F), off, side});
+                    beside.push_back({wall.left.corner[i] + inwards * 0.5F, off, side});
                 }
             }
+        }
+        std::vector<Beside> few;
+        for (float close = kClose; few.empty() || few.size() > kMostBeside; close *= 2) {
+            few.clear();
+            std::set<std::tuple<std::size_t, int, int, int>> taken;
+            const auto step = [&](float x) { return static_cast<int>(std::floor(x / close)); };
+            for (const Beside& one : beside) {
+                if (taken.emplace(one.side, step(one.at.x), step(one.at.y), step(one.at.z)).second) {
+                    few.push_back(one);
+                }
+            }
+            if (few.empty()) {
+                break;
+            }
+        }
+        for (const Beside& one : few) {
+            ask(one.at + one.off, false);
         }
     }
 
@@ -311,6 +342,7 @@ private:
     std::vector<Plane> planes_;
     std::unordered_map<std::int32_t, std::vector<std::size_t>> shelves_;  // planes by how far they are, in steps of kSame
     std::vector<Wall> walls_;
+    TriangleTree tree_;  // of them
     std::vector<Asked> asked_;
     float all_doubt_ = 0;
 };

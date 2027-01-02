@@ -27,12 +27,20 @@ vec3 on_face(vec3 normal, InStack it) {
     return found.rgb / found.a;  // never 0: what has probes that count for nothing is read from a small grid
 }
 
+// How much the corners that hold on beyond the grid have to say there: a bit for each in `corners`. `part`: how far the point is from one to the next.
+float held_by(uint corners, vec3 part) {
+    const vec4 on_low = vec4((uvec4(corners) >> uvec4(0u, 2u, 4u, 6u)) & 1u), on_high = vec4((uvec4(corners) >> uvec4(1u, 3u, 5u, 7u)) & 1u), along = mix(on_low, on_high, part.x);
+    const vec2 up = mix(along.xz, along.yw, part.y);
+    return mix(up.x, up.y, part.z);
+}
+
 // In one grid. `low`, `size`: as `frame` has them; `first`: of its pictures; `cubes`: of those that say how each cube of eight probes is read; `slowly`: there is
 // another grid round it.
 // What they say is a place in the stack, and as the fourth number what lies there. 0: read the grid itself. 2: a small grid, two points each way, for this
 // cube or for one piece of it, because some of its probes count for nothing there. 3: no probe here knows anything. 1: walls cut
 // this cube (view/probe_walls.hpp), and there a tree begins, 16 points in a row. Each of them is a plane, longer than 1 by as much as it is far to the point
-// for what lies before it, with that for what lies behind it next; or the end, which is such a place again, with 1000 more.
+// for what lies before it, with that for what lies behind it next; or the end, which is such a place again, with 1000 more. What lies behind the point of the fourth number
+// says for each corner of the cube whether it holds on beyond the grid (holding_corners() in view/light_probes.hpp).
 InStack in_grid(vec3 from_eye, vec3 side, vec4 low, vec3 grid, float first, float cubes, bool slowly) {
     const vec3 there = (from_eye - low.xyz) * low.w, at = there + side * 0.3, last = grid - 1.0, beyond = max(-at, at - last), held = clamp(at, vec3(0.0), last);
     const vec2 steps = slowly ? clamp(last.xz * 0.6, 1.0, 16.0) : vec2(1.0), holds = (0.5 + steps - beyond.xz) / steps, size = vec2(textureSize(probes, 0).xy);
@@ -42,7 +50,12 @@ InStack in_grid(vec3 from_eye, vec3 side, vec4 low, vec3 grid, float first, floa
         return it;
     }
     vec4 to = texelFetch(probes, ivec3(cube.xz, cubes + cube.y), 0);
-    const vec3 asked = there + side * 0.015;
+    const vec3 asked = there + side * 0.015, outside = max(-asked, asked - last);
+    const float out_by = clamp(max(outside.x, max(outside.y, outside.z)) * 2.0 - 1.0, 0.0, 1.0);  // further out nobody has looked which side of a wall a point is on
+    if (out_by > 0.0) {
+        it.counts *= 1.0 - out_by * (1.0 - held_by(uint(fract(to.w) * 256.0 + 0.5), held - cube));
+    }
+    to.w = floor(to.w);
     if (to.w == 1.0) {
         const ivec3 tree = ivec3(to.xyz);
         to = texelFetch(probes, tree, 0);
@@ -53,9 +66,7 @@ InStack in_grid(vec3 from_eye, vec3 side, vec4 low, vec3 grid, float first, floa
         to.w -= 1000.0;
     }
     if (to.w == 2.0) {
-        const vec3 outside = max(-asked, asked - last);
         it.at = (to.xy + 0.5 + held.xz - cube.xz) / size, it.first = to.z, it.stride = 2.0;
-        it.counts *= step(max(outside.x, max(outside.y, outside.z)), 0.5);  // further out nobody has looked which side of a wall a point is on
     } else if (to.w == 3.0) {
         it.counts = 0.0;
     }
@@ -78,12 +89,14 @@ AmongProbes among_probes(vec3 from_eye, vec3 side, float open) {
     }
     return place;
 }
+const float kLittleSky = 4.0;  // one over how much of the sky that is
 vec3 light_around_on(AmongProbes place, vec3 normal) {
     vec3 light = vec3(0.0);
     if (place.fine.counts < 1.0) {
         light = sky_light_on(normal) * place.open;
         if (place.wide.counts > 0.0) {
-            light = mix(light, on_face(normal, place.wide), place.wide.counts);
+            // The coarse grid knows no walls. In a closed house of cells the sky reaches nothing, and then it is dark; where a little of it does, all that the grid says holds.
+            light = mix(light, on_face(normal, place.wide) * min(place.open * kLittleSky, 1.0), place.wide.counts);
         }
     }
     return place.fine.counts > 0.0 ? mix(light, on_face(normal, place.fine), place.fine.counts) : light;

@@ -11,6 +11,7 @@
 
 #include "engine/app/game.hpp"
 #include "engine/app/live_numbers.hpp"
+#include "engine/draw/debug_lines.hpp"
 #include "engine/platform/action_table.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/view/flight.hpp"
@@ -50,6 +51,7 @@ struct Options {
     bool smooth_over_time = false;  // edges, see AppRules
     bool clouds = false;
     bool panel = false;  // in a test: with the knobs in the picture
+    bool probes = false;  // the light that surfaces throw on each other as lines, see engine/draw/probe_lines.hpp
     bool words = false;  // in a test: a changed word would make every approved picture wrong
     std::filesystem::path picture, like, approve;
     std::filesystem::path record, replay;
@@ -104,12 +106,16 @@ private:
     static Light usual_light();
     void light_as_usual();
     void use_light(const engine::Daylight& day, bool waits);  // for this scene. `waits`: until the thrown light is worked out as well
+    engine::BouncedLight* thrown_light() { return light_goes_on_ ? scene_->thrown_light() : nullptr; }
+    void throw_light(const engine::LightProbes& light);
     void follow_light();  // when something in the scene stands elsewhere now or a lamp goes on, or the sun has moved
     bool light_changed_ = false;
     Light light_ = usual_light();
     engine::Daylight day_;
     std::uint64_t day_number_ = 0, lit_ = 0;  // another one for each day; and the revision of the thrown light that is shown
-    bool throws_ = false;
+    bool throws_ = false, light_goes_on_ = true;  // the second: a knob, for with and without
+    bool shows_probes_;
+    engine::DebugLines probe_lines_;
     std::unique_ptr<engine::LightBeside> beside_;
     bool takes_part_ = false;  // sits in what the scene lets one drive
     int steps_ = 0, steps_wanted_ = 0;

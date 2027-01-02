@@ -3,11 +3,12 @@
 //
 // The grid cuts the world into cubes with a probe at each corner. Where a wall goes through a cube, the cube is cut along that wall, and again along the next
 // one, until in each piece every point sees the same probes: a small tree of planes. In most cubes nothing stands, and they need none. So a point right beside
-// a wall is as surely on its own side as one in the middle of the room, however thin the wall is. Compared with the picture of depths round each probe of
-// Majercik and others (2019), in six closed rooms with walls of 10 cm in full sun: that one let 3.4 % of the light outside through, 50 % at the worst place, in
-// 459 KB; this lets 0.000 % through in 6 KB, and a look takes half as long.
+// a wall is as surely on its own side as one in the middle of the room, however thin the wall is: in closed rooms with walls of 10 cm in full sun there is no light of
+// outside (probe_walls_test).
 //
-// Only what is flat and large in its cube is a wall: a ball or a leaf would only break the light on other things into facets.
+// Only what is flat and large in its cube is a wall: all triangles in one plane together, of kWall (0.06) of a step squared at least, which is 24 by 100 cm with probes two metres
+// apart. A ball or a leaf would only break the light on other things into facets. So a round wall of many narrow facets keeps nothing apart: whoever wants a dark round
+// tower makes it of facets that are wide enough, or puts a plain box round it into the light alone.
 #pragma once
 
 #include <array>
@@ -47,6 +48,8 @@ public:
     bool empty() const { return cubes_.empty(); }
     // `cube`: of its low corner. `at`: from there, in steps of the grid; it may lie outside by kOutside. Nullptr: all its probes count.
     const ProbeShares* shares(Int3 cube, Vec3 at) const;
+
+    bool is_whole(Int3 cube) const { return cubes_[(static_cast<std::size_t>(cube.y) * static_cast<std::size_t>(counts_.z) + static_cast<std::size_t>(cube.z)) * static_cast<std::size_t>(counts_.x) + static_cast<std::size_t>(cube.x)] == kWhole; }
 
     // For a painter's own copy. For each cube kWhole, or a number as in Cut; x goes fastest, then z, then y, one less each way than there are probes.
     std::span<const std::int32_t> cubes() const { return cubes_; }

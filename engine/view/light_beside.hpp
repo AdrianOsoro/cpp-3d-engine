@@ -21,11 +21,13 @@ public:
     LightBeside& operator=(const LightBeside&) = delete;
 
     // `light`: what stands there now; only read, and only before this returns. `number`: another one for each other day. True: last() is new.
-    // What changes while the last errand is still at it is taken up as soon as that is done.
+    // What changes while the last errand is still at it is taken up as soon as that is done. If one fails, for want of memory perhaps, the log says so, the old light
+    // stays, and it is tried again: after kFirstWait updates, and after twice as many each further time it fails.
     bool update(const BouncedLight& light, const Daylight& day, std::uint64_t number);
     // What is shown already is the light of these, because someone has waited for it.
     void is_known(const BouncedLight& light, std::uint64_t number) { revision_ = light.revision(), number_ = number, asked_ = true; }
     LightProbes last() const;  // stays until the next update()
+    static constexpr int kFirstWait = 60, kLongestWait = 60 * 64;
     bool settled() const { return !under_way_; }
 
 private:
@@ -34,6 +36,7 @@ private:
     std::shared_ptr<Work> work_;
     std::uint64_t revision_ = 0, number_ = 0;  // of what was asked for last
     bool under_way_ = false, asked_ = false;
+    int wait_ = kFirstWait, waits_ = 0;  // how long after the next failure, and how long it still is
 };
 
 }  // namespace engine

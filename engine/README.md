@@ -841,10 +841,12 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   questions in each pixel. What stands in the same tree as the shapes throws such light too: models of boxes (`BouncedLight::add`) and land of cells
   (`add_cells`, view/cells_in_light.hpp); `engine_cells_in_light_test` builds one room of each, and the light in it is the same. Only shapes are in the picture of
   the surroundings. Round the grid of probes lies one four times as coarse, so the light changes by less than 2 % a metre more than it should where the grid
-  ends. What changes is worked out beside the pictures (`LightBeside`), and none waits for it. Walls between probes of the fine grid keep their light apart, however thin they
-  are: `ProbeWalls` (view/probe_walls.hpp) cuts each cube of eight probes along the walls in it. In a closed room in full sun there is 0.000 % of the light
-  outside, where it was up to 36 % (`engine_probe_walls_test`). With a door open the walls of a room get what rays from wall to wall say, to 10 %, if the probes lie
-  one metre apart; two metres apart it can be a third too much, depending on where they happen to lie.
+  ends. What changes is worked out beside the pictures (`LightBeside`), and none waits for it. Flat walls between probes of the fine grid keep their light apart, however
+  thin they are; a round wall of facets narrower than about 24 cm a metre high is none: `ProbeWalls` (view/probe_walls.hpp) cuts each cube of eight probes along the walls in it. In a closed room in full sun there is 0.000 % of the light
+  outside, where it was up to 36 % (`engine_probe_walls_test`). With a door open the walls of a room get what rays from wall to wall say, to 13 % if the probes
+  lie one metre apart and to 10 % at half a metre; two metres apart it can be two fifths too much, depending on where they happen to lie. Past the end of a wall that stands free
+  the edge between its two sides runs on for up to one step of the grid, faintly. The lowest probes lie no more than half a step over the floor. Two knobs of the lab switch this light off
+  and show its probes, grids and walls as lines (`draw/probe_lines.hpp`; for a picture `engine_lab --probes 1`).
   It takes about 1.2 ms where water fills all of 1920 x 1080 points, and 0.3 ms for a few shiny balls. A second drawing of the whole
   world, seen from under the water, would be exact, but would cost as much again as the world does, for each height of water.
 - **A room without a window is dark.** `CellLight` (voxel/cell_light.hpp) lets the light of the sky, and of cells whose `Look::light` is not 0,

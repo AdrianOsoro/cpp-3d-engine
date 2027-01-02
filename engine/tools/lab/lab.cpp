@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string_view>
 
+#include "engine/draw/probe_lines.hpp"
 #include "engine/tools/lab/own_model.hpp"
 #include "engine/tools/lab/real_cars.hpp"
 #include "engine/tools/lab/small_picture.hpp"
@@ -62,7 +63,7 @@ Options read_options(int argc, char** argv) {
         const std::string_view value = argv[++i];
         if (word == "--scene") {
             out.scene = value;
-        } else if (word == "--steps" || word == "--threads" || word == "--larger" || word == "--words" || word == "--panel") {
+        } else if (word == "--steps" || word == "--threads" || word == "--larger" || word == "--words" || word == "--panel" || word == "--probes") {
             int number = 0;
             if (std::from_chars(value.data(), value.data() + value.size(), number).ptr != value.data() + value.size() || number < 1) {
                 throw std::invalid_argument(std::string(word) + " needs a number");
@@ -73,6 +74,8 @@ Options read_options(int argc, char** argv) {
                 out.larger = std::min(number, 6);
             } else if (word == "--panel") {
                 out.panel = true;
+            } else if (word == "--probes") {
+                out.probes = true;
             } else if (word == "--words") {
                 out.words = true;
             } else {
@@ -120,7 +123,7 @@ Options read_options(int argc, char** argv) {
     return out;
 }
 
-Lab::Lab(Host& host, const Options& options) : host_(host), options_(options) {
+Lab::Lab(Host& host, const Options& options) : host_(host), options_(options), shows_probes_(options.probes) {
     if (!options.model.empty()) {
         offer_model(options.model);
     }
@@ -244,13 +247,13 @@ void Lab::light_as_usual() {
     light_ = usual_light();
     const std::optional<Daylight> own = scene_->daylight();
     beside_ = std::make_unique<LightBeside>(host_.errands());  // another scene, another box
-    if (own || light_changed_ || scene_->thrown_light() != nullptr) {
+    if (own || light_changed_ || thrown_light() != nullptr) {
         use_light(own ? *own : daylight_at(kSun), true);
     } else {
         day_ = daylight_at(kSun), ++day_number_;
     }
-    if (scene_->thrown_light() == nullptr) {
-        host_.painter().throw_light({});
+    if (thrown_light() == nullptr) {
+        throw_light({});
     }
     light_changed_ = own.has_value();
 }
@@ -258,28 +261,36 @@ void Lab::light_as_usual() {
 void Lab::use_light(const Daylight& day, bool waits) {
     host_.painter().use_daylight(day);
     day_ = day, ++day_number_;
-    BouncedLight* const thrown = scene_->thrown_light();
+    BouncedLight* const thrown = thrown_light();
     throws_ = thrown != nullptr;
     if (thrown != nullptr && waits) {
-        host_.painter().throw_light(thrown->under(day, host_.jobs()));
+        throw_light(thrown->under(day, host_.jobs()));
         lit_ = thrown->revision();
         beside_->is_known(*thrown, day_number_);
     }
 }
 
+void Lab::throw_light(const LightProbes& light) {
+    host_.painter().throw_light(light);
+    probe_lines_.clear();
+    if (shows_probes_ && light.count() > 0) {
+        draw_probes(probe_lines_, light, {.bright = day_.exposure});
+    }
+}
+
 // A test waits, or its pictures would depend on how fast the computer is. Someone who looks on sees the old light a moment longer.
 void Lab::follow_light() {
-    BouncedLight* const thrown = scene_->thrown_light();
+    BouncedLight* const thrown = thrown_light();
     if (thrown == nullptr) {
         if (throws_) {
-            host_.painter().throw_light({});
+            throw_light({});
         }
     } else if (!options_.is_test()) {
         if (beside_->update(*thrown, day_, day_number_)) {
-            host_.painter().throw_light(beside_->last());
+            throw_light(beside_->last());
         }
     } else if (!throws_ || lit_ != thrown->revision()) {
-        host_.painter().throw_light(thrown->under(day_, host_.jobs()));
+        throw_light(thrown->under(day_, host_.jobs()));
         lit_ = thrown->revision();
     }
     throws_ = thrown != nullptr;
@@ -296,6 +307,13 @@ void Lab::show_knobs() {
         changed |= knobs.slide("sun: from", light_.round, -180, 180);
         changed |= knobs.slide("sun: strength", light_.sun, 0, 3);
         changed |= knobs.slide("eye lets in", light_.eye, 0.1F, 5);
+        const bool switched = knobs.tick("surfaces light each other", light_goes_on_), shown = knobs.tick("show its probes and walls", shows_probes_);
+        if ((switched || shown) && scene_->thrown_light() != nullptr) {
+            beside_ = std::make_unique<LightBeside>(host_.errands()), lit_ = 0, throws_ = true;  // all of it once more
+            if (!light_goes_on_) {
+                throw_light({});
+            }
+        }
         if (knobs.press("usual light")) {
             light_as_usual();
             changed = false;
@@ -351,6 +369,9 @@ void Lab::draw(Picture& picture, double share) {
     picture.casters.items.clear();  // a scene is so small that all of it can be listed anew for each picture
     scene_->draw(picture, share);
     follow_light();
+    for (const DebugLine& line : probe_lines_.lines()) {
+        picture.lines.line(line.from, line.to, line.colour, line.through_walls);
+    }
     if (options_.is_test() ? options_.words : shows_words_) {
         write(picture.flat, picture.width, picture.height);
     }

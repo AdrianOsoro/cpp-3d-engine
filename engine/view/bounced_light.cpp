@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <numbers>
 #include <stdexcept>
+
+#include "engine/view/probe_picture.hpp"
 
 namespace engine {
 
@@ -11,131 +14,37 @@ namespace {
 
 constexpr float kFar = 1000;        // metres, and then there is only the sky
 constexpr float kOff = 0.002F;      // so far before a surface a ray to the sun begins, or it would meet that surface itself
-constexpr float kAside = 0.3F;      // of the way between two probes: so far before a surface its light is looked up, or probes behind it would count
-constexpr float kBeside = 0.015F;   // of the way between two probes: so far before a surface it is asked on which side of a wall that is
-constexpr float kAtLeast = 0.02F;   // for so much what all probes say together counts, or the only one that sees a point would count for nothing if it is far
-constexpr float kHardlyAny = 0.002F; // of the brightest light there is: what comes after that nobody sees
+constexpr float kHardlyAny = 0.002F; // of the light that a probe has: by less than this its end may still move
+constexpr float kNothing = 1e-6F;   // of the brightest light there is: what is darker than this is as good as black, and need not settle
+constexpr int kAtLeastTimes = 3;    // before that there are no two changes to tell from how all later ones go on
 constexpr float kMostBehind = 0.1F; // if more of what a probe sees shows its back, the probe lies within something
 
 Vec3 times(Vec3 a, Vec3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
-
-Vec3 on_side(const std::array<Vec3, 6>& light, Vec3 n) {  // as sky_light_on()
-    return light[n.x >= 0 ? 0 : 1] * (n.x * n.x) + light[n.y >= 0 ? 2 : 3] * (n.y * n.y) + light[n.z >= 0 ? 4 : 5] * (n.z * n.z);
-}
-
-// Which of the eight of a cube count, and how much.
-struct Seen {
-    std::array<const Probe*, 8> probes{};
-    ProbeShares counts{};
-    float sum = 0;
-    bool any = false;  // some would, if walls did not stand before them
-};
-Seen sees(const ProbeBox& box, std::span<const Probe> probes, Int3 cube, const ProbeShares* shares) {
-    Seen seen;
-    for (std::size_t k = 0; k < 8; ++k) {
-        const int x = static_cast<int>(k & 1), y = static_cast<int>(k >> 1 & 1), z = static_cast<int>(k >> 2);
-        const Probe& one = probes[static_cast<std::size_t>(((cube.y + y) * box.counts.z + cube.z + z) * box.counts.x + cube.x + x)];
-        seen.probes[k] = &one, seen.any = seen.any || one.counts > 0;
-        seen.counts[k] = one.counts * (shares == nullptr ? 1 : (*shares)[k]), seen.sum += seen.counts[k];
-    }
-    return seen;
-}
-
-struct Found {
-    Vec3 light;
-    float known = 0;  // how much of it counts; for the rest there is what lies round that grid
-};
-
 std::size_t size_of(const ProbeBox& box) { return static_cast<std::size_t>(box.counts.x) * static_cast<std::size_t>(box.counts.y) * static_cast<std::size_t>(box.counts.z); }
 
-// `at`: from the box's low corner, in metres. `slowly`: there is something round this grid, and not only the sky.
-Found look_up(const ProbeBox& box, std::span<const Probe> probes, const ProbeWalls* walls, bool slowly, Vec3 at, Vec3 normal) {
-    const Vec3 in = (at + normal * (kAside * box.apart)) * (1 / box.apart);
-    const Vec3 last{static_cast<float>(box.counts.x - 1), static_cast<float>(box.counts.y - 1), static_cast<float>(box.counts.z - 1)};
-    const auto beyond = [](float x, float end) { return std::max(-x, x - end); };
-    // What the last probes say holds on beyond them, less and less: upwards and downwards for one step, to the sides, where one walks, for more than half as far as
-    // the grid is wide. So it is exact up to the last probe, and a walk over it never sees a line.
-    constexpr float kHoldsOn = 0.6F, kMostSteps = 16;
-    const auto holds = [&](float x, float end) { const float steps = slowly ? std::clamp(end * kHoldsOn, 1.0F, kMostSteps) : 1; return (0.5F + steps - beyond(x, end)) / steps; };
-    const float inside = std::clamp(std::min({1.5F - beyond(in.y, last.y), holds(in.x, last.x), holds(in.z, last.z)}), 0.0F, 1.0F);
-    if (inside == 0) {
-        return {};
-    }
-    const Vec3 held{std::clamp(in.x, 0.0F, last.x), std::clamp(in.y, 0.0F, last.y), std::clamp(in.z, 0.0F, last.z)};
-    const auto cell = [](float x, float end) { return std::min(static_cast<std::int32_t>(x), static_cast<std::int32_t>(end) - 1); };
-    const Int3 low{cell(held.x, last.x), cell(held.y, last.y), cell(held.z, last.z)};
-    const Vec3 part = held - Vec3{static_cast<float>(low.x), static_cast<float>(low.y), static_cast<float>(low.z)};
-    const Vec3 before = at * (1 / box.apart) + normal * kBeside;
-    const ProbeShares* const seen = walls == nullptr || walls->empty() ? nullptr : walls->shares(low, before - (held - part));
-    const Seen those = sees(box, probes, low, seen);
-    // So far out nobody has looked which side of a wall a point is on, and a probe that does not count lies in one.
-    const bool far_out = std::max({beyond(before.x, last.x), beyond(before.y, last.y), beyond(before.z, last.z)}) > ProbeWalls::kOutside;
-    if (!those.any || (far_out && those.sum < 8)) {
-        return {};
-    }
-    Found found{.light = {}, .known = inside};
-    const float in_all = those.sum > 0 && those.sum < 8 ? kAtLeast / those.sum : 0;  // where all eight count, as nearly everywhere, they need no such help
-    float all = in_all * those.sum;
-    for (std::size_t k = 0; k < 8 && those.sum > 0; ++k) {
-        const float near_by = ((k & 1) != 0 ? part.x : 1 - part.x) * ((k & 2) != 0 ? part.y : 1 - part.y) * ((k & 4) != 0 ? part.z : 1 - part.z);
-        all += near_by * those.counts[k];
-        if (const float share = (near_by + in_all) * those.counts[k]; share > 0) {
-            found.light = found.light + on_side(those.probes[k]->light, normal) * share;
-        }
-    }
-    found.light = found.light * (1 / std::max(all, kAtLeast));
-    return found;
+// Which three sides look that way, and how much each of them.
+std::array<std::pair<std::size_t, float>, 3> sides_of(Vec3 way) {
+    return {{{way.x >= 0 ? 0U : 1U, std::abs(way.x)}, {way.y >= 0 ? 2U : 3U, std::abs(way.y)}, {way.z >= 0 ? 4U : 5U, std::abs(way.z)}}};
 }
 
-Vec3 over(const Found& found, Vec3 round) { return found.known == 1 ? found.light : found.light * found.known + round * (1 - found.known); }
-
-// `at`: from the low corner of the fine grid.
-Vec3 light_at(const LightProbes& all, const Daylight& day, Vec3 at, Vec3 normal) {
-    const Found fine = all.probes.empty() ? Found{} : look_up(all.box, all.probes, all.walls, !all.wide_probes.empty(), at, normal);
-    if (fine.known == 1) {
-        return fine.light;
-    }
-    const Found wide = all.wide_probes.empty() ? Found{} : look_up(all.wide, all.wide_probes, nullptr, true, at - (all.wide.low - all.box.low), normal);
-    return over(fine, over(wide, sky_light_on(day, normal)));
+// Where a light ends that grew so the last three times, if each change is so many times the one before as the last was. Between white walls that is far from where it is.
+float end_of(float first, float second, float third) {
+    const float before = second - first, last = third - second, part = before == 0 ? 0 : std::clamp(last / before, 0.0F, BouncedLight::kMostBack);
+    return std::max(third + last * part / (1 - part), 0.0F);
 }
 
-// Four times as coarse, round the first one: three of its own steps further on each side, and one up and down.
+// Four times as coarse, round the first one: three of its own steps further on each side, and one up and down. One of its rows is as high as the lowest of the fine
+// one, which is known to lie over the ground: in the middle between up and down it might lie in it, and then the next one that counts is far up.
 ProbeBox round_it(const ProbeBox& box) {
     constexpr int kCoarser = 4, kFurther = 3;
     const auto many = [](int count, int further) { return (count + kCoarser - 2) / kCoarser + 1 + 2 * further; };
     ProbeBox wide{.low = {}, .counts = {many(box.counts.x, kFurther), many(box.counts.y, 1), many(box.counts.z, kFurther)}, .apart = box.apart * kCoarser};
     const auto begins = [&](double low, int fine, int coarse) { return low + 0.5 * (static_cast<double>(fine - 1) * static_cast<double>(box.apart) - static_cast<double>(coarse - 1) * static_cast<double>(wide.apart)); };
-    wide.low = {begins(box.low.x, box.counts.x, wide.counts.x), begins(box.low.y, box.counts.y, wide.counts.y), begins(box.low.z, box.counts.z, wide.counts.z)};
+    wide.low = {begins(box.low.x, box.counts.x, wide.counts.x), box.low.y - static_cast<double>(wide.apart), begins(box.low.z, box.counts.z, wide.counts.z)};
     return wide;
 }
 
 }  // namespace
-
-std::optional<std::array<Probe, 8>> as_seen(const ProbeBox& box, std::span<const Probe> probes, Int3 cube, const ProbeShares* shares) {
-    const Seen those = sees(box, probes, cube, shares);
-    if (!those.any) {
-        return {};
-    }
-    std::array<Probe, 8> eight;
-    std::ranges::fill(eight, Probe{.light = {}, .counts = kAtLeast});
-    for (std::size_t side = 0; side < 6 && those.sum > 0; ++side) {
-        Vec3 sum{};
-        for (std::size_t k = 0; k < 8; ++k) {
-            eight[k].light[side] = those.probes[k]->light[side] * those.counts[k], sum = sum + eight[k].light[side];
-        }
-        for (Probe& one : eight) {
-            one.light[side] = one.light[side] + sum * (kAtLeast / those.sum);
-        }
-    }
-    for (std::size_t k = 0; k < 8; ++k) {
-        eight[k].counts += those.counts[k];
-    }
-    return eight;
-}
-
-Vec3 light_on(const LightProbes& all, const Daylight& day, Place point, Vec3 normal) {
-    return light_at(all, day, point - all.box.low, normal);
-}
 
 BouncedLight::BouncedLight(const ProbeBox& box) : box_(box), wide_(round_it(box)) {
     const Int3 n = box.counts;
@@ -146,6 +55,9 @@ BouncedLight::BouncedLight(const ProbeBox& box) : box_(box), wide_(round_it(box)
     for (std::size_t i = 0; i < kRays; ++i) {
         const float y = 1 - (2 * static_cast<float>(i) + 1) / kRays, flat = std::sqrt(1 - y * y), round = static_cast<float>(i) * std::numbers::pi_v<float> * (3 - std::sqrt(5.0F));
         rays_[i] = {flat * std::cos(round), y, flat * std::sin(round)};
+        for (const auto& [side, leans] : sides_of(rays_[i])) {
+            leans_[side] += leans;
+        }
     }
 }
 
@@ -179,13 +91,20 @@ void BouncedLight::add(const BoxModel& model, const Transform& at, std::size_t v
 }
 
 void BouncedLight::clear() {
-    corners_.clear(), colours_.clear(), lamps_.clear(), seen_.clear();
+    parts_.clear(), lamps_.clear(), round_ = nullptr;
+    triangles_ = 0;
     ++revision_, ++standing_;
 }
 
 void BouncedLight::add_as(const Shape& shape, const Transform& at, const Colours& colours) {
     must_fit(shape);
-    const Vec3 moved = at.at - box_.low;
+    if (parts_.empty() || handed_on_) {
+        parts_.push_back(std::make_shared<Part>());
+        handed_on_ = false;
+    }
+    Part& part = *parts_.back();
+    const auto no_more = [](float back) { return std::clamp(back, 0.0F, kMostBack); };
+    const Vec3 moved = at.at - box_.low, back{no_more(colours.throws_back.x), no_more(colours.throws_back.y), no_more(colours.throws_back.z)};
     for (std::size_t i = 0; i + 2 < shape.triangles.size(); i += 3) {
         std::array<Vec3, 3> corner;
         for (std::size_t j = 0; j < 3; ++j) {
@@ -193,25 +112,25 @@ void BouncedLight::add_as(const Shape& shape, const Transform& at, const Colours
         }
         const Vec3 across = cross(corner[1] - corner[0], corner[2] - corner[0]);
         if (const float twice = length(across); twice > 0) {
-            corners_.insert(corners_.end(), corner.begin(), corner.end());
-            colours_.push_back(colours);
-            colours_.back().normal = across * (1 / twice);
+            part.corners.insert(part.corners.end(), corner.begin(), corner.end());
+            part.colours.push_back({.throws_back = back, .shines = colours.shines, .normal = across * (1 / twice), .by_day = colours.by_day});
+            ++triangles_;
         }
     }
-    seen_.clear();  // all have to look round again
+    round_ = nullptr;  // all have to look round again
     ++revision_, ++standing_;
 }
 
 void BouncedLight::use_lamps(std::span<const Lamp> lamps) {
     lamps_.assign(lamps.begin(), lamps.end());
-    lamplight_.clear();
     ++revision_;
 }
 
 void BouncedLight::stand_as(const BouncedLight& other) {
     if (standing_ != other.standing_) {
-        corners_ = other.corners_, colours_ = other.colours_, heeds_walls_ = other.heeds_walls_, standing_ = other.standing_;
-        seen_.clear();
+        parts_ = other.parts_, triangles_ = other.triangles_, heeds_walls_ = other.heeds_walls_, round_ = nullptr;
+        handed_on_ = other.handed_on_ = true;
+        standing_ = other.standing_;  // last: if memory runs out before, the next time begins anew
     }
     if (revision_ != other.revision_) {
         use_lamps(other.lamps_);
@@ -219,15 +138,17 @@ void BouncedLight::stand_as(const BouncedLight& other) {
     }
 }
 
-LightProbes BouncedLight::split(std::span<const Probe> all) const {
-    return {.box = box_, .probes = all.first(fine()), .wide = wide_, .wide_probes = all.subspan(fine()), .walls = &walls_};
+LightProbes BouncedLight::split(std::span<const Probe> all, const Round& round) const {
+    return {.box = box_, .probes = all.first(fine()), .wide = wide_, .wide_probes = all.subspan(fine()), .walls = &round.walls, .holds = round.holds};
 }
 
 LightProbes BouncedLight::last() const {
-    if (probes_.empty()) {
+    if (!done_.round) {
         return {.box = box_, .probes = {}};
     }
-    return split(probes_);
+    LightProbes all = split(done_.probes, *done_.round);
+    all.picture = done_.picture;
+    return all;
 }
 
 std::size_t BouncedLight::fine() const { return size_of(box_); }
@@ -241,142 +162,191 @@ Vec3 BouncedLight::probe_at(std::size_t number) const {
     return (box.low - box_.low) + Vec3{static_cast<float>(number % x), static_cast<float>(up), static_cast<float>(row)} * box.apart;
 }
 
+// Each time the light goes one wall further. Where that ends is told by how the last changes went on, and once this no longer moves, it is done: so a white room, where light goes
+// on a hundred times, takes a few, and one that gets a hundredth of the light outside is as exact as the street before it. (Aitken's way to the end of a series.
+// What it says is not put into the next time, or the light would swing.)
 LightProbes BouncedLight::under(const Daylight& day, Jobs& jobs) {
-    if (seen_.empty()) {
-        look_round(jobs);
+    if (!round_) {
+        std::shared_ptr<const Round> fresh = look_round(jobs);
+        of_lamps_.clear();
+        round_ = std::move(fresh);
     }
-    if (lamplight_.empty()) {
-        light_lamps(jobs);
+    ask_lamps(jobs);
+    const std::vector<Probe> first = shine_on(day, jobs);
+    std::array<std::vector<Probe>, 3> light{round_->dark, round_->dark, round_->dark};  // of the last three times, the oldest first
+    std::vector<Probe> ends = round_->dark;
+    bool moves = true;
+    for (int time = 1; moves && time <= kMostTimes; ++time) {
+        std::ranges::rotate(light, light.begin() + 1);
+        gather(day, first, light[1], light[2], jobs);
+        float brightest = 0;
+        for (const Probe& probe : light[2]) {
+            for (const Vec3 side : probe.light) {
+                brightest = std::max({brightest, side.x, side.y, side.z});
+            }
+        }
+        moves = time < kAtLeastTimes;
+        for (std::size_t i = 0; i < first.size(); ++i) {
+            for (std::size_t side = 0; side < 6; ++side) {
+                for (float Vec3::* const colour : {&Vec3::x, &Vec3::y, &Vec3::z}) {
+                    float& end = ends[i].light[side].*colour;
+                    const float next = end_of(light[0][i].light[side].*colour, light[1][i].light[side].*colour, light[2][i].light[side].*colour);
+                    moves = moves || std::abs(next - end) > kHardlyAny * next + kNothing * brightest;
+                    end = next;
+                }
+            }
+        }
     }
-    shine_on(day, jobs);
-    for (Probe& probe : probes_) {
-        probe.light = {};
-    }
-    int times = 0;
-    do {
-        gather(day, jobs);
-    } while (still_changes() && ++times < kMostTimes);
+    Done done{.round = round_, .probes = std::move(ends), .picture = nullptr};
+    done.picture = std::make_shared<const ProbePicture>(split(done.probes, *done.round));
+    done_ = std::move(done);
     return last();
 }
 
-bool BouncedLight::still_changes() const {
-    const auto largest = [](Vec3 a) { return std::max({a.x, a.y, a.z}); };
-    float brightest = 0, change = 0;
-    for (std::size_t i = 0; i < probes_.size(); ++i) {
-        for (std::size_t side = 0; side < 6; ++side) {
-            brightest = std::max(brightest, largest(probes_[i].light[side])), change = std::max(change, largest(probes_[i].light[side] - before_[i].light[side]));  // it only ever grows
-        }
+std::shared_ptr<const BouncedLight::Round> BouncedLight::look_round(Jobs& jobs) const {
+    auto round = std::make_shared<Round>();
+    std::vector<Vec3> corners;
+    corners.reserve(3 * triangles_), round->colours.reserve(triangles_);
+    for (const std::shared_ptr<Part>& part : parts_) {
+        corners.insert(corners.end(), part->corners.begin(), part->corners.end());
+        round->colours.insert(round->colours.end(), part->colours.begin(), part->colours.end());
     }
-    return change > kHardlyAny * brightest;
-}
-
-void BouncedLight::look_round(Jobs& jobs) {
-    tree_ = TriangleTree(corners_);
-    probes_.assign(count(), {}), before_ = probes_;
-    lamplight_.clear();
-    seen_.resize(count() * kRays), sent_.resize(count() * kRays);
+    round->tree = TriangleTree(corners);
+    round->dark.assign(count(), {}), round->seen.resize(count() * kRays);
     jobs.for_each(count(), [&](std::size_t number) {
         const Vec3 from = probe_at(number);
         int behind = 0;
         for (std::size_t i = 0; i < kRays; ++i) {
-            const TriangleTree::Hit hit = tree_.first(from, rays_[i], kFar);
-            seen_[number * kRays + i] = hit;
-            behind += hit.which != TriangleTree::kNone && dot(colours_[hit.which].normal, rays_[i]) > 0 ? 1 : 0;
+            const TriangleTree::Hit hit = round->tree.first(from, rays_[i], kFar);
+            round->seen[number * kRays + i] = hit;
+            behind += hit.which != TriangleTree::kNone && dot(round->colours[hit.which].normal, rays_[i]) > 0 ? 1 : 0;
         }
-        probes_[number].counts = static_cast<float>(behind) > kMostBehind * kRays ? 0.0F : 1.0F;
+        round->dark[number].counts = static_cast<float>(behind) > kMostBehind * kRays ? 0.0F : 1.0F;
     });
-    walls_ = {};
-    if (heeds_walls_ && !corners_.empty()) {
-        walls_ = ProbeWalls({}, box_.counts, box_.apart, corners_, [&](std::size_t i) { return probes_[i].counts > 0; }, jobs);
+    if (heeds_walls_ && !corners.empty()) {
+        round->walls = ProbeWalls({}, box_.counts, box_.apart, corners, [&](std::size_t i) { return round->dark[i].counts > 0; }, jobs);
     }
+    const std::span<const Probe> all(round->dark);
+    round->holds = holding_corners(box_, all.first(fine()), &round->walls);
+    return round;
 }
 
-// What the lamps give to a dull white face, without what stands between.
-Vec3 BouncedLight::from_lamps(Vec3 at, Vec3 normal) const {
-    Vec3 sum{};
-    for (const Lamp& lamp : lamps_) {
-        const Vec3 way = (lamp.at - box_.low) - at;
-        const float metres = length(way), leans = dot(way, normal);
-        if (metres < lamp.reach && leans > 0 && metres > kOff && !tree_.any(at + normal * kOff, way * (1 / metres), metres - std::max(lamp.body, kOff))) {
-            sum = sum + lamp.light * (lamp_left(metres, lamp.reach) * leans / metres);
+void BouncedLight::ask_lamps(Jobs& jobs) {
+    std::vector<OfLamp> all;
+    all.reserve(lamps_.size());
+    std::vector<std::size_t> known(lamps_.size(), of_lamps_.size());  // which of the earlier ones it is, or none
+    for (std::size_t i = 0; i < lamps_.size(); ++i) {
+        const auto same = std::ranges::find_if(of_lamps_, [&](const OfLamp& one) { return one.at == lamps_[i].at && one.reach == lamps_[i].reach && one.body == lamps_[i].body; });
+        known[i] = static_cast<std::size_t>(same - of_lamps_.begin());
+    }
+    std::vector<OfLamp> fresh;  // all that can fail comes before anything is moved
+    for (std::size_t i = 0; i < lamps_.size(); ++i) {
+        if (known[i] == of_lamps_.size()) {
+            fresh.push_back(ask(lamps_[i], jobs));
+        } else if (std::ranges::find(known.begin(), known.begin() + static_cast<std::ptrdiff_t>(i), known[i]) != known.begin() + static_cast<std::ptrdiff_t>(i)) {
+            fresh.push_back(of_lamps_[known[i]]), known[i] = of_lamps_.size();  // two in the same place
         }
     }
-    return sum;
+    auto next = fresh.begin();
+    for (const std::size_t which : known) {
+        all.push_back(std::move(which == of_lamps_.size() ? *next++ : of_lamps_[which]));
+    }
+    of_lamps_ = std::move(all);
 }
 
-void BouncedLight::light_lamps(Jobs& jobs) {
-    lamplight_.assign(seen_.size(), {});
-    if (lamps_.empty()) {
-        return;
-    }
+// What a probe gets of it from what its rays meet, as lit by the lamp, without what stands between the two.
+BouncedLight::OfLamp BouncedLight::ask(const Lamp& lamp, Jobs& jobs) const {
+    const Round& round = *round_;
+    std::vector<std::array<Vec3, 6>> gives(count());
+    std::vector<char> any(count(), 0);
+    const Vec3 at = lamp.at - box_.low;
     jobs.for_each(count(), [&](std::size_t number) {
         const Vec3 from = probe_at(number);
-        for (std::size_t i = 0; i < kRays && probes_[number].counts != 0; ++i) {
-            const TriangleTree::Hit hit = seen_[number * kRays + i];
-            if (hit.which != TriangleTree::kNone && dot(colours_[hit.which].normal, rays_[i]) < 0) {
-                const Colours& it = colours_[hit.which];
-                lamplight_[number * kRays + i] = times(it.throws_back, from_lamps(from + rays_[i] * hit.far, it.normal));
+        for (std::size_t i = 0; i < kRays && round.dark[number].counts != 0; ++i) {
+            const TriangleTree::Hit hit = round.seen[number * kRays + i];
+            if (hit.which == TriangleTree::kNone || dot(round.colours[hit.which].normal, rays_[i]) >= 0) {
+                continue;
+            }
+            const Colours& it = round.colours[hit.which];
+            const Vec3 met = from + rays_[i] * hit.far, way = at - met;
+            const float metres = length(way), leans = dot(way, it.normal);
+            if (metres < lamp.reach && leans > 0 && metres > kOff && !round.tree.any(met + it.normal * kOff, way * (1 / metres), metres - std::max(lamp.body, kOff))) {
+                for (const auto& [side, much] : sides_of(rays_[i])) {
+                    gives[number][side] = gives[number][side] + it.throws_back * (lamp_left(metres, lamp.reach) * leans / metres * much / leans_[side]);
+                }
+                any[number] = 1;
             }
         }
     });
+    OfLamp of{.at = lamp.at, .reach = lamp.reach, .body = lamp.body, .gives = {}};
+    for (std::size_t i = 0; i < gives.size(); ++i) {
+        if (any[i] != 0) {
+            of.gives.emplace_back(static_cast<std::uint32_t>(i), gives[i]);
+        }
+    }
+    return of;
 }
 
-// What each ray meets, as the sun and the lamps light it.
-void BouncedLight::shine_on(const Daylight& day, Jobs& jobs) {
+// What each probe gets before walls have lit walls: from the sky, from what shines, and from what the sun and the lamps light.
+std::vector<Probe> BouncedLight::shine_on(const Daylight& day, Jobs& jobs) const {
+    const Round& round = *round_;
     // What leaves the scene meets the world beyond it, as daylight_at() has it: the lower, the more land and houses stand before the sky. So the light does
     // not jump where the box ends.
     std::array<Vec3, kRays> sky;
     std::ranges::transform(rays_, sky.begin(), [&](Vec3 way) { const float open = std::max(way.y, 0.0F); return cloudy_sky_towards(day, {way.x, open, way.z}) * open + day.sky_light[3] * (1 - open); });
+    std::vector<Probe> first = round.dark;
     jobs.for_each(count(), [&](std::size_t number) {
-        if (probes_[number].counts == 0) {
+        if (first[number].counts == 0) {
             return;
         }
         const Vec3 from = probe_at(number);
         for (std::size_t i = 0; i < kRays; ++i) {
-            const TriangleTree::Hit hit = seen_[number * kRays + i];
-            Vec3& light = sent_[number * kRays + i];
-            if (hit.which == TriangleTree::kNone) {
-                light = sky[i];
-                continue;
+            const TriangleTree::Hit hit = round.seen[number * kRays + i];
+            Vec3 light = sky[i];
+            if (hit.which != TriangleTree::kNone) {
+                const Colours& it = round.colours[hit.which];
+                light = it.shines * (it.by_day ? day.glowing : 1);
+                const float leans = dot(it.normal, day.to_sun);
+                if (leans > 0 && dot(it.normal, rays_[i]) < 0 && !round.tree.any(from + rays_[i] * hit.far + it.normal * kOff, day.to_sun, kFar)) {
+                    light = light + times(it.throws_back, day.sun_light) * leans;
+                }
             }
-            const Colours& it = colours_[hit.which];
-            light = it.shines * (it.by_day ? day.glowing : 1) + lamplight_[number * kRays + i];
-            const float leans = dot(it.normal, day.to_sun);
-            if (leans > 0 && dot(it.normal, rays_[i]) < 0 && !tree_.any(from + rays_[i] * hit.far + it.normal * kOff, day.to_sun, kFar)) {
-                light = light + times(it.throws_back, day.sun_light) * leans;
+            for (const auto& [side, leans] : sides_of(rays_[i])) {
+                first[number].light[side] = first[number].light[side] + light * (leans / leans_[side]);
             }
         }
     });
+    for (std::size_t i = 0; i < lamps_.size(); ++i) {
+        for (const auto& [number, gives] : of_lamps_[i].gives) {
+            for (std::size_t side = 0; side < 6; ++side) {
+                first[number].light[side] = first[number].light[side] + times(gives[side], lamps_[i].light);
+            }
+        }
+    }
+    return first;
 }
 
 // One more way from wall to wall: what is met also throws back what the probes round it got the time before.
-void BouncedLight::gather(const Daylight& day, Jobs& jobs) {
-    before_.swap(probes_);
-    const LightProbes around = split(before_);
+void BouncedLight::gather(const Daylight& day, std::span<const Probe> first, std::span<const Probe> before, std::span<Probe> now, Jobs& jobs) const {
+    const Round& round = *round_;
+    const LightProbes around = split(before, round);
     jobs.for_each(count(), [&](std::size_t number) {
-        Probe& probe = probes_[number];
-        probe = {.light = {}, .counts = before_[number].counts};
+        Probe& probe = now[number];
+        probe = first[number];
         if (probe.counts == 0) {
             return;
         }
         const Vec3 from = probe_at(number);
-        std::array<float, 6> all{};
         for (std::size_t i = 0; i < kRays; ++i) {
-            const Vec3 way = rays_[i];
-            const TriangleTree::Hit hit = seen_[number * kRays + i];
-            Vec3 light = sent_[number * kRays + i];
-            if (hit.which != TriangleTree::kNone) {
-                const Colours& it = colours_[hit.which];
-                if (dot(it.normal, way) < 0) {
-                    light = light + times(it.throws_back, light_at(around, day, from + way * hit.far, it.normal));
-                }
+            const TriangleTree::Hit hit = round.seen[number * kRays + i];
+            if (hit.which == TriangleTree::kNone || dot(round.colours[hit.which].normal, rays_[i]) >= 0) {
+                continue;
             }
-            for (const auto& [side, leans] : {std::pair{way.x >= 0 ? 0U : 1U, std::abs(way.x)}, {way.y >= 0 ? 2U : 3U, std::abs(way.y)}, {way.z >= 0 ? 4U : 5U, std::abs(way.z)}}) {
-                probe.light[side] = probe.light[side] + light * leans, all[side] += leans;
+            const Colours& it = round.colours[hit.which];
+            const Vec3 light = times(it.throws_back, light_within(around, day, from + rays_[i] * hit.far, it.normal));
+            for (const auto& [side, leans] : sides_of(rays_[i])) {
+                probe.light[side] = probe.light[side] + light * (leans / leans_[side]);
             }
-        }
-        for (std::size_t side = 0; side < 6; ++side) {
-            probe.light[side] = probe.light[side] * (1 / all[side]);
         }
     });
 }

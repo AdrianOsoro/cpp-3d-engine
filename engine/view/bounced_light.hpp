@@ -8,14 +8,17 @@
 // the sun, the lamps, the sky and the probes near it, and so light goes from wall to wall. After Majercik, Guertin, Nowrouzezahrai and McGuire, "Dynamic Diffuse
 // Global Illumination with Ray-Traced Irradiance Fields" (2019), but with six numbers for each probe instead of a small picture, as Daylight has them.
 //
+// What nobody has to work out twice is kept: what each probe sees, as long as the same things stand there, and what each lamp gives, as long as it stays where it is.
+//
 // Walls between probes keep their light apart (probe_walls.hpp). What it does not know: things that move. They get this light, but throw none.
 #pragma once
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
+#include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "engine/base/ints.hpp"
@@ -25,47 +28,18 @@
 #include "engine/view/daylight.hpp"
 #include "engine/view/lamps.hpp"
 #include "engine/view/model.hpp"
-#include "engine/view/probe_walls.hpp"
+#include "engine/view/light_probes.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/triangle_tree.hpp"
 
 namespace engine {
-
-struct ProbeBox {
-    Place low;           // where the first probe is
-    Int3 counts{};       // how many there are each way, two at least
-    float apart = 2;     // metres from one to the next
-};
-
-struct Probe {
-    std::array<Vec3, 6> light{};  // on a face to each Side, as Daylight::sky_light
-    float counts = 0;             // 1, or 0 for one that lies within something: nobody may use it
-};
-
-// What a painter gets. x goes fastest, then z, then y. It points into whoever made it.
-struct LightProbes {
-    ProbeBox box;
-    std::span<const Probe> probes;  // none: there is no such light, only the sky
-    ProbeBox wide{};
-    std::span<const Probe> wide_probes{};  // of the coarse grid. None: beyond the box there is the sky at once
-    const ProbeWalls* walls = nullptr;     // what stands between the probes of the fine grid; the coarse one is for what one sees from afar. None: nothing does
-    std::size_t count() const { return probes.size() + wide_probes.size(); }
-};
-
-// The eight probes of a cube as they count for one piece of it, see ProbeWalls; without `shares` for all of it. What a probe says that is not seen from there, or
-// counts for nothing, is what the others say. A mean of their light, weighted by how near each is, divided by the mean of their `counts`, is the light in
-// that piece. With walls all round and no probe within them there is none. Nothing: none of the eight counts at all, and they know nothing.
-std::optional<std::array<Probe, 8>> as_seen(const ProbeBox& box, std::span<const Probe> probes, Int3 cube, const ProbeShares* shares);
-
-// The light from around on a dull face at a point: as shaders/probes.glsl.
-Vec3 light_on(const LightProbes& all, const Daylight& day, Place point, Vec3 normal);
 
 class BouncedLight {
 public:
     // `box`: of the fine grid. Throws std::invalid_argument if it has fewer than two probes one way, more than 2^20 of them, or no size.
     explicit BouncedLight(const ProbeBox& box);
 
-    // Something that stands still. `colour`: how much of the light it throws back, on average over its picture; `shines`: as Surface::shines. What only shows
+    // Something that stands still. `colour`: how much of the light it throws back, on average over its picture, and no more than kMostBack counts; `shines`: as Surface::shines. What only shows
     // where a lamp is should not shine here as well, or its light comes twice.
     void add(const Shape& shape, const Transform& at, Vec3 colour, Vec3 shines = {});
     void add_lit(const Shape& shape, const Transform& at, Vec3 light);  // something that only shines, with so much, whatever Daylight::glowing says
@@ -76,17 +50,19 @@ public:
     // shadows on the card or not.
     void use_lamps(std::span<const Lamp> lamps);
     // From now on the same stands here as there, with the same lamps. Of something that has not changed since the last time nothing is worked out anew. Both have
-    // the same box, and it is always the same other one.
+    // the same box, and it is always the same other one. Nothing that stands there is copied, so it takes no longer for a million triangles.
     void stand_as(const BouncedLight& other);
-    // The light of that day. The first time it takes longest, for then each probe looks round: 3,000 probes in a street about a tenth of a second.
+    // TIMES
+    // If memory runs out it throws, last() stays what it was, and the next call begins anew with what was missing.
     LightProbes under(const Daylight& day, Jobs& jobs);
     LightProbes last() const;
     const ProbeBox& box() const { return box_; }
-    std::size_t triangles() const { return colours_.size(); }
+    std::size_t triangles() const { return triangles_; }
     // Another number after everything that changes what stands there or what lights it.
     std::uint64_t revision() const { return revision_; }
+    static constexpr float kMostBack = 0.98F;  // fresh snow. What threw back all would fill a closed room with light without end
     // Whether walls keep the light of the probes behind them away. Without it light comes through those that are thinner than half the way between two probes.
-    void heed_walls(bool heeds) { heeds_walls_ = heeds, seen_.clear(), ++revision_, ++standing_; }
+    void heed_walls(bool heeds) { heeds_walls_ = heeds, round_ = nullptr, ++revision_, ++standing_; }
 
 private:
     static constexpr std::size_t kRays = 256;  // from each probe
@@ -95,31 +71,53 @@ private:
         Vec3 throws_back, shines, normal;
         bool by_day = true;  // what it shines with is counted in Daylight::glowing
     };
+    struct Part {
+        std::vector<Vec3> corners;  // three for each triangle, from the box's low corner
+        std::vector<Colours> colours;
+    };
+    // What each probe sees, and what stands between them.
+    struct Round {
+        TriangleTree tree;
+        std::vector<Colours> colours;
+        std::vector<TriangleTree::Hit> seen;  // kRays for each probe
+        std::vector<Probe> dark;              // the probes without light: which of them count
+        ProbeWalls walls;
+        std::vector<std::uint8_t> holds;
+    };
+    // What the walls throw on to the probes of a lamp that gives white light of 1, the first time. A lamp that only changes its colour needs no new one.
+    struct OfLamp {
+        Place at;
+        float reach = 0, body = 0;
+        std::vector<std::pair<std::uint32_t, std::array<Vec3, 6>>> gives;  // those probes that get any
+    };
+    struct Done {
+        std::shared_ptr<const Round> round;
+        std::vector<Probe> probes;  // first those of the fine grid
+        std::shared_ptr<const ProbePicture> picture;
+    };
     void add_as(const Shape& shape, const Transform& at, const Colours& colours);
-    void look_round(Jobs& jobs);
-    void light_lamps(Jobs& jobs);
-    Vec3 from_lamps(Vec3 at, Vec3 normal) const;
-    void shine_on(const Daylight& day, Jobs& jobs);
-    void gather(const Daylight& day, Jobs& jobs);
-    bool still_changes() const;
+    std::shared_ptr<const Round> look_round(Jobs& jobs) const;
+    void ask_lamps(Jobs& jobs);
+    OfLamp ask(const Lamp& lamp, Jobs& jobs) const;
+    std::vector<Probe> shine_on(const Daylight& day, Jobs& jobs) const;
+    void gather(const Daylight& day, std::span<const Probe> first, std::span<const Probe> before, std::span<Probe> now, Jobs& jobs) const;
     std::size_t fine() const;  // so many of the probes are in the fine grid; the others follow
     std::size_t count() const;
-    LightProbes split(std::span<const Probe> all) const;
+    LightProbes split(std::span<const Probe> all, const Round& round) const;
     Vec3 probe_at(std::size_t number) const;  // from the box's low corner
 
     ProbeBox box_, wide_;
-    std::vector<Vec3> corners_;    // three for each triangle, from the box's low corner
-    std::vector<Colours> colours_;
+    std::vector<std::shared_ptr<Part>> parts_;
+    mutable bool handed_on_ = false;  // the last of them belongs to another as well, so what comes now goes into a new one
+    std::size_t triangles_ = 0;
     std::uint64_t revision_ = 0, standing_ = 0;  // the second: of what stands there, without the lamps
-    TriangleTree tree_;
     bool heeds_walls_ = true;
-    ProbeWalls walls_;
     std::array<Vec3, kRays> rays_{};
-    std::vector<TriangleTree::Hit> seen_;  // kRays for each probe
+    std::array<float, 6> leans_{};  // how much all rays together lean to each side
     std::vector<Lamp> lamps_;
-    std::vector<Vec3> lamplight_;          // what the lamps give to what each ray meets, and it throws back; empty: not known yet
-    std::vector<Vec3> sent_;               // the light that comes along each ray without the probes' own
-    std::vector<Probe> probes_, before_;   // first those of the fine grid
+    std::shared_ptr<const Round> round_;  // none: not known yet
+    std::vector<OfLamp> of_lamps_;        // as lamps_ once under() has asked them; before that perhaps those of earlier ones
+    Done done_;
 };
 
 }  // namespace engine

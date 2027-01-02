@@ -3,11 +3,12 @@
 
 #include <array>
 #include <cstdint>
-#include <vector>
+#include <memory>
 
 #include "engine/card/named.hpp"
 #include "engine/card/parts.hpp"
-#include "engine/view/bounced_light.hpp"
+#include "engine/view/light_probes.hpp"
+#include "engine/view/probe_picture.hpp"
 
 namespace engine {
 
@@ -17,12 +18,11 @@ public:
 
     void take(const LightProbes& light);  // if the card refuses, the light stays that was there
     void send(SDL_GPUCommandBuffer* buffer);
-    void handed_in() { to_send_.clear(); }
+    void handed_in() { to_send_ = nullptr; }
     void bind(SDL_GPURenderPass* pass, std::uint32_t slot) const;
     std::array<std::array<float, 4>, 4> frame(Place eye) const;  // probes_low, probes_size, wide_low and wide_size
 
 private:
-    static constexpr Uint32 kSides = 6;
     void make_picture(const std::array<Uint32, 3>& size);
 
     SDL_GPUDevice* device_;
@@ -31,8 +31,7 @@ private:
     CardTransfer way_;
     ProbeBox box_{}, wide_{};  // their counts are 0 while there is no such light
     std::array<Uint32, 3> size_{};
-    using Half = _Float16;  // as std::float16_t, which clang does not have
-    std::vector<Half> to_send_;  // four for each point
+    std::shared_ptr<const ProbePicture> to_send_;  // none: the card has it already
 };
 
 }  // namespace engine

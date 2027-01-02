@@ -1,6 +1,7 @@
 // The thrown light of view/bounced_light.hpp as the graphics card shows it, against the same light told another way: as that of the sky.
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <memory>
@@ -13,6 +14,7 @@
 #include "engine/tests/check.hpp"
 #include "engine/view/bounced_light.hpp"
 #include "engine/view/lit_cells.hpp"
+#include "engine/view/probe_picture.hpp"
 
 using namespace engine;
 
@@ -117,6 +119,34 @@ void test_cells_do_not_darken_twice(Card& card) {
     CHECK(std::ranges::max(dark) <= 2);
 }
 
+// A house of cells beyond the fine grid: there is only the coarse one, which knows no walls, so the cells say that it is dark there. And what the sky reaches at least a little
+// gets all that the coarse one says.
+void test_cells_beyond_the_fine_grid(Card& card) {
+    ProbeBox aside = kBox;
+    aside.low.x += 30;
+    const ProbeBox wide{.low = {-19, -4, -23}, .counts = {6, 3, 5}, .apart = 8};
+    std::vector<Probe> round(6 * 3 * 5);
+    std::ranges::fill(round, Probe{.light = kSome, .counts = 1});
+    const auto with_sky = [&](std::uint8_t open) {
+        Stage stage(card);
+        stage.painter.throw_light({.box = aside, .probes = all_with(kSome), .wide = wide, .wide_probes = round});
+        std::vector<LitTexels> texels(8);
+        std::vector<LitSection> changed;
+        for (int i = 0; i < 8; ++i) {
+            LitTexels& to = texels[static_cast<std::size_t>(i)];
+            for (std::size_t k = 0; k < to.size(); k += 4) {
+                to[k] = open, to[k + 1] = to[k + 3] = 0, to[k + 2] = 255;
+            }
+            changed.push_back({.at = Int3{i & 1, i >> 1 & 1, i >> 2} - Int3{1, 1, 1}, .texels = &to});
+        }
+        stage.painter.light_cells({.low = {-1, -1, -1}, .sections = {2, 2, 2}, .glow = {1, 1, 1}, .changed = changed});
+        return std::ranges::max(at(stage.take({}), 100, 100));
+    };
+    const int closed = with_sky(0), half = with_sky(128), open = with_sky(255);
+    std::println("beyond the fine grid, in cells that the sky does not reach: {} of 255; where half of it does: {}, all of it: {}", closed, half, open);
+    CHECK(closed <= 2 && half > 60 && std::abs(half - open) <= 1);
+}
+
 // Each probe another light: every point of the ball gets what light_on() says.
 // `along`: so far beside the ball the fine grid lies, and then the coarse one round it says more and more.
 // `walled`: two walls that are not drawn go through the ball's place, so that the card has to find its way through cuts and pieces as well.
@@ -157,6 +187,14 @@ void test_as_reckoned(Card& card, double along, bool walled) {
     std::println("the grid lies {} m aside, {} cuts", along, fine_walls.cuts().size());
     CHECK(!walled || fine_walls.cuts().size() > 8);
     const Picture shown = stage.take({});
+    // How bright a picture shows a light: the same ball under the same light from everywhere, brighter and brighter.
+    std::vector<std::pair<float, Picture>> scale;
+    for (float light = 0.02F; light < 1.5F; light *= 1.15F) {
+        Light grey;
+        grey.fill({light, light, light});
+        stage.painter.throw_light({kBox, all_with(grey)});
+        scale.emplace_back(light, stage.take({}));
+    }
     const Daylight day = only({});
     double worst = 0;
     for (const auto& [x, y] : {std::pair{100, 100}, {75, 100}, {125, 100}, {100, 78}, {100, 122}, {80, 85}}) {
@@ -168,13 +206,50 @@ void test_as_reckoned(Card& card, double along, bool walled) {
         const Vec3 normal = from + way * far;
         const Vec3 light = light_on(all, day, Place{0, 2, 0} + normal, normal);
         const auto is = at(shown, x, y);
-        // How bright a picture shows a light is told by red; the other two have to stand to it as they should.
-        const auto linear = [](int value) { return std::pow(static_cast<double>(value) / 255, 2.2); };
-        const double green = linear(is[1]) / linear(is[0]) / static_cast<double>(light.y / light.x), blue = linear(is[2]) / linear(is[0]) / static_cast<double>(light.z / light.x);
-        std::println("{} {}: {} {} {}, reckoned {:.3f} {:.3f} {:.3f}, off by {:.2f} and {:.2f}", x, y, is[0], is[1], is[2], light.x, light.y, light.z, green, blue);
-        worst = std::max({worst, std::abs(green - 1), std::abs(blue - 1)});
+        const auto shows = [&](int value, std::size_t colour) {
+            const auto next = std::ranges::find_if(scale, [&](const auto& one) { return at(one.second, x, y)[colour] >= value; });
+            CHECK(next != scale.end() && next != scale.begin());
+            const double darker = at((next - 1)->second, x, y)[colour], brighter = at(next->second, x, y)[colour];
+            return std::lerp(static_cast<double>((next - 1)->first), static_cast<double>(next->first), (value - darker) / (brighter - darker));
+        };
+        const double red = shows(is[0], 0) / static_cast<double>(light.x), green = shows(is[1], 1) / static_cast<double>(light.y), blue = shows(is[2], 2) / static_cast<double>(light.z);
+        std::println("{} {}: {} {} {}, reckoned {:.3f} {:.3f} {:.3f}, shown {:.2f} {:.2f} {:.2f} times that", x, y, is[0], is[1], is[2], light.x, light.y, light.z, red, green, blue);
+        worst = std::max({worst, std::abs(red - 1), std::abs(green - 1), std::abs(blue - 1)});
     }
-    CHECK(worst < 0.12);
+    CHECK(worst < 0.04);
+}
+
+// Whoever works the light out packs it for the card as well, so the thread that draws only hands it on.
+void test_handed_on(Card& card) {
+    Stage stage(card);
+    Jobs jobs;
+    BouncedLight light({.low = {-20, 0.5, -20}, .counts = {21, 5, 21}, .apart = 2});
+    Shape wall;
+    wall.corners = {{.at = {0.3F, -1, -30}}, {.at = {0.3F, 9, -30}}, {.at = {0.3F, 9, 30}}, {.at = {0.3F, -1, 30}}};
+    wall.triangles = {0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2};
+    for (int i = -6; i < 6; ++i) {
+        light.add(wall, {{static_cast<double>(i) * 3, 0, 0}, {}}, {0.5F, 0.4F, 0.3F});
+    }
+    LightProbes packed = light.under(afternoon(), jobs), plain = packed;
+    CHECK(packed.picture != nullptr);
+    plain.picture = nullptr;
+    stage.painter.throw_light(plain);
+    const Picture should = stage.take({});
+    stage.painter.throw_light({});
+    const auto took = [&](const LightProbes& what) {
+        double least = 1e9;
+        for (int i = 0; i < 20; ++i) {
+            const auto began = std::chrono::steady_clock::now();
+            stage.painter.throw_light(what);
+            least = std::min(least, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
+        }
+        return least;
+    };
+    const double with = took(packed), without = took(plain);
+    std::println("{} probes, {} cuts, {} kB for the card: handing them on takes {:.3f} ms, and {:.3f} ms if they still have to be packed", packed.count(), packed.walls->cuts().size(), packed.picture->numbers.size() * 2 / 1024, with, without);
+    stage.painter.throw_light(packed);
+    CHECK(most_apart(stage.take({}), should) == 0);
+    CHECK(with < without / 10);
 }
 
 }  // namespace
@@ -189,6 +264,8 @@ int main() {
     keep_driver_loaded();
     test_the_same_everywhere(*card);
     test_cells_do_not_darken_twice(*card);
+    test_cells_beyond_the_fine_grid(*card);
+    test_handed_on(*card);
     for (const double along : {0.0, 4.5, 30.0}) {  // within the fine grid, between both, and only in the coarse one
         test_as_reckoned(*card, along, false);
         test_as_reckoned(*card, along, true);
