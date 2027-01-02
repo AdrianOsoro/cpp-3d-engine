@@ -627,6 +627,32 @@ void test_unknown_part(Card& card) {
     renderer.draw(snapshot, views);
 }
 
+// What the kept meshes take on the card is said after each of them, not only when there was a picture in between.
+void test_bytes(Card& card) {
+    CardRenderer renderer(card);
+    const std::array<View, 1> views{View{.camera = Camera::looking({0, 2, 0}, {5, 1, 5}, 70, 64, 40), .width = 64, .height = 40}};
+    renderer.draw({}, views);
+    const auto bytes = [&] {
+        const CardNumbers& now = renderer.numbers(ViewId{});
+        CHECK(now.mesh_bytes == now.shape_bytes && now.reserved_bytes >= now.mesh_bytes);
+        return now.mesh_bytes;
+    };
+    CHECK(bytes() == 0);
+    const auto least = [](std::size_t mesh) { return mesh_of(mesh).corners.size() * 28 + mesh_of(mesh).triangles.size() * 2; };
+    const MeshId floor = renderer.keep(mesh_of(floor_mesh));
+    const std::size_t of_floor = bytes();
+    CHECK(of_floor >= least(floor_mesh));
+    const MeshId ball = renderer.keep(mesh_of(ball_mesh));
+    const std::size_t both = bytes();
+    CHECK(both >= of_floor + least(ball_mesh));
+    renderer.draw({}, views);
+    CHECK(bytes() == both);
+    renderer.forget(ball);
+    CHECK(bytes() == of_floor);
+    renderer.forget(floor);
+    CHECK(bytes() == 0);
+}
+
 void test_mistakes(Card& card) {
     CardRenderer renderer(card);
     const auto refused = [](const auto& what) { return throws<std::invalid_argument>(what); };
@@ -740,6 +766,7 @@ int main() {
     test_two_views(*card);
     test_kept_order(*card);
     test_unknown_part(*card);
+    test_bytes(*card);
     test_mistakes(*card);
     test_same_address(*card);
 }

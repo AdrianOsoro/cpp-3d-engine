@@ -50,7 +50,13 @@ void CardRenderer::look(ViewId view, const CardLook& look) {
 }
 
 std::vector<std::uint8_t> CardRenderer::rgb(ViewId view) const { return inside_->parts.rgb(inside_->drawn(view)); }
-const CardNumbers& CardRenderer::numbers(ViewId view) const { return inside_->drawn(view).numbers; }
+const CardNumbers& CardRenderer::numbers(ViewId view) const {
+    static_cast<void>(inside_->drawn(view));  // throws if there is no picture
+    CardNumbers& out = inside_->find(view)->numbers;
+    out.mesh_bytes = out.shape_bytes = out.reserved_bytes = inside_->parts.shapes->bytes();  // its meshes are shapes, and each has buffers just as large as itself
+    out.picture_bytes = inside_->parts.shapes->textures().bytes();
+    return out;
+}
 const CardView& CardRenderer::drawn(ViewId view) const { return inside_->drawn(view); }
 
 void CardRenderer::forget_view(ViewId view) {
