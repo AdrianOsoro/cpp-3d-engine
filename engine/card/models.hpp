@@ -34,7 +34,12 @@ public:
     struct Kept {
         CardBuffer buffer;  // see model.vert
         std::uint32_t boxes = 0, parts = 0, colours = 0, variants = 0;
-        std::vector<std::pair<std::uint32_t, Caster>> glass;  // the parts that have some, and a ball round that of each
+        struct Glass {  // of one part
+            std::uint32_t part;
+            Caster ball;
+            Vec3 low, high;
+        };
+        std::vector<Glass> glass;  // of the parts that have some
         std::vector<Caster> around;  // each part, as the model has it
     };
     const Kept* find(ModelHandle model) const { return kept_.find(model); }

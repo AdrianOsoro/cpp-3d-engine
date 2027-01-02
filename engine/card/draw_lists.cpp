@@ -138,7 +138,7 @@ void CardParts::add_panes(CardView& view, const Camera& camera) {
     const auto add = [&](std::span<const PlacedPane> panes, PaneKind kind) {
         for (std::uint32_t i = 0; i < panes.size(); ++i) {
             const Vec3 round{panes[i].radius, panes[i].radius, panes[i].radius};
-            view.panes.add_thing({.low = panes[i].middle - round, .high = panes[i].middle + round, .kind = kind, .first = i});
+            view.panes.add_thing({.low = panes[i].middle - round, .high = panes[i].middle + round, .kind = kind, .first = i}, panes[i].into);
         }
     };
     if (view.framed) {

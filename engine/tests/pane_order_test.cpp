@@ -6,6 +6,7 @@
 #include <print>
 #include <vector>
 
+#include "engine/base/rotation.hpp"
 #include "engine/render/panes.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
@@ -23,12 +24,16 @@ Vec3 vec(const Three& v) { return {v[0], v[1], v[2]}; }
 
 Pane ball(Vec3 at, float radius, PaneKind kind) { return {.low = at - Vec3{radius, radius, radius}, .high = at + Vec3{radius, radius, radius}, .kind = kind}; }
 
+// The box that fits into a ball: what lies in it lies in the ball too.
+Placement box_of(const Pane& ball) { return into_box({}, ball.low * 0.79F + ball.high * 0.21F, ball.low * 0.21F + ball.high * 0.79F); }
+
 // How far along the look it is met, or -1.
 float met(const Pane& pane, Vec3 look) {
-    if (pane.is_thing()) {  // a ball
+    if (pane.is_thing()) {  // a ball, of which only what looks to the eye is drawn; or its far side, if the eye is in it
         const Vec3 middle = (pane.low + pane.high) * 0.5F;
-        const float along = dot(middle, look), rest = along * along - dot(middle, middle) + kBall * kBall;
-        return rest > 0 && along > 0 ? along - std::sqrt(rest) : -1;
+        const float radius = (pane.high.x - pane.low.x) * 0.5F, along = dot(middle, look), rest = along * along - dot(middle, middle) + radius * radius;
+        const bool within = dot(middle, middle) < radius * radius;
+        return rest > 0 && (within || along > 0) ? along + (within ? std::sqrt(rest) : -std::sqrt(rest)) : -1;
     }
     const Three low = three(pane.low), high = three(pane.high), way = three(look);
     for (std::size_t i = 0; i < 3; ++i) {
@@ -47,6 +52,7 @@ float met(const Pane& pane, Vec3 look) {
 struct World {
     std::vector<std::vector<Pane>> sections;  // from far to near
     std::vector<Pane> surfaces, things;       // the latter from far to near
+    std::size_t round_the_eye = 0;            // of them
 };
 
 // Glass on the faces of cells, balls in the middle of others: none cuts through another.
@@ -96,6 +102,26 @@ World some_world(Dice& dice) {
         const Vec3 at = Vec3{static_cast<float>(dice.next(kEdge * kWide)) + 0.5F, static_cast<float>(dice.next(kEdge * kWide)) + 0.5F, static_cast<float>(dice.next(kEdge * kWide)) + 0.5F} - eye;
         world.things.push_back(ball(at, kBall, PaneKind::shape));
     }
+    // Liquid in some of them, off their middles. And glass all round the eye, now and then with some of the others in it, where it cuts through nothing.
+    for (std::size_t i = 0; i < 3; ++i) {
+        const Vec3 off = Vec3{part(1) - 0.5F, part(1) - 0.5F, part(1) - 0.5F} * 0.25F;
+        world.things.push_back(ball((world.things[i].low + world.things[i].high) * 0.5F + off, 0.1F, PaneKind::shape));
+    }
+    for (int tries = 0, found = 0; tries < 40 && found < 2; ++tries) {
+        const float radius = 0.3F + 4 * part(1);
+        const Pane round = ball(Vec3{part(1) - 0.5F, part(1) - 0.5F, part(1) - 0.5F} * radius, radius, PaneKind::shape);
+        const Vec3 middle = (round.low + round.high) * 0.5F;
+        const auto cuts = [&](const Pane& other) { return std::ranges::all_of(std::array<std::size_t, 3>{0, 1, 2}, [&](std::size_t k) { return three(round.low)[k] <= three(other.high)[k] && three(round.high)[k] >= three(other.low)[k]; }); };
+        const auto cuts_ball = [&](const Pane& other) {
+            const Vec3 way = (other.low + other.high) * 0.5F - middle;
+            const float far = std::sqrt(dot(way, way)), edge = (other.high.x - other.low.x) * 0.5F;
+            return far - edge < radius && (far + edge > radius || !holds(box_of(round), (other.low + other.high) * 0.5F));  // or its box says too little
+        };
+        if (std::ranges::none_of(world.surfaces, cuts) && std::ranges::none_of(world.sections, [&](const std::vector<Pane>& panes) { return std::ranges::any_of(panes, cuts); }) && std::ranges::none_of(world.things, cuts_ball)) {
+            world.things.push_back(round);
+            ++found, ++world.round_the_eye;
+        }
+    }
     std::ranges::sort(world.things, std::greater{}, [](const Pane& one) { return dot(one.low + one.high, one.low + one.high); });
     for (std::uint32_t i = 0; i < world.things.size(); ++i) {
         world.things[i].first = i;
@@ -103,10 +129,23 @@ World some_world(Dice& dice) {
     return world;
 }
 
+// Whether `far`, which should have come before `near`, may hide something that may hide something, and so on, that may hide `near`: then no order is right.
+bool in_a_ring(const std::vector<Pane>& all, const Pane& far, const Pane& near) {
+    std::vector<const Pane*> reached{&far};
+    for (std::size_t i = 0; i < reached.size(); ++i) {
+        for (const Pane& next : all) {
+            if (!next.is_thing() && !std::ranges::contains(reached, &next) && may_hide(*reached[i], next)) {
+                reached.push_back(&next);
+            }
+        }
+    }
+    return !far.is_thing() && !near.is_thing() && std::ranges::contains(reached, &near);
+}
+
 void test_looks() {
     Dice dice;
     PaneOrder order;
-    std::size_t surfaces = 0, pairs = 0, wrong = 0, worlds_wrong = 0;
+    std::size_t rings = 0, round_the_eye = 0, surfaces = 0, pairs = 0, wrong = 0, worlds_wrong = 0;
     for (int n = 0; n < 300; ++n) {
         World world = some_world(dice);
         order.clear();
@@ -123,8 +162,9 @@ void test_looks() {
             order.add_surface(surface);
         }
         for (const Pane& thing : world.things) {
-            order.add_thing(thing);
+            order.add_thing(thing, box_of(thing));
         }
+        round_the_eye += world.round_the_eye;
         const std::vector<Pane> all(order.order().begin(), order.order().end());
         std::vector<Pane> single;
         for (const Pane& pane : all) {  // things that follow one another are one in the order
@@ -137,19 +177,23 @@ void test_looks() {
         for (int look = 0; look < 1500; ++look) {
             const Vec3 way = unit({static_cast<float>(dice.next(2000)) - 999.5F, static_cast<float>(dice.next(2000)) - 999.5F, static_cast<float>(dice.next(2000)) - 999.5F});
             float last = 1e9F;
+            const Pane* before_it = nullptr;
             for (const Pane& pane : single) {
                 if (const float at = met(pane, way); at > 0) {
                     ++pairs;
-                    wrong += at > last ? 1U : 0U;
-                    last = at;
+                    if (at > last) {
+                        ++(in_a_ring(single, pane, *before_it) ? rings : wrong);
+                    }
+                    last = at, before_it = &pane;
                 }
             }
         }
         worlds_wrong += wrong > before ? 1U : 0U;
     }
-    std::println("{} panes met by looks, {} sheets of water among them, {} of them drawn after a nearer one, in {} of 300 worlds", pairs, surfaces, wrong, worlds_wrong);
-    CHECK(pairs > 100'000 && surfaces > 100);
-    CHECK(wrong == 0);
+    std::println("{} panes met by looks, {} sheets of water and {} balls round the eye among them, {} of them drawn after a nearer one, in {} of 300 worlds", pairs, surfaces, round_the_eye, wrong, worlds_wrong);
+    CHECK(pairs > 100'000 && surfaces > 100 && round_the_eye > 100);
+    std::println("and {} of panes that stand in a ring", rings);
+    CHECK(wrong == 0 && rings < 20);
 }
 
 // A lake under a window of a far house, both below the eye, over glass that lies in it near by: it comes between them, though the far section was added first.
@@ -161,6 +205,42 @@ void test_lake() {
     order.add_surface(lake);
     const std::span<const Pane> all = order.order();
     CHECK(all.size() == 3 && all[0].low.y == under.low.y && all[1].kind == PaneKind::water_surface && all[2].low.y == window.low.y);
+}
+
+// A bottle in a tram whose windows are nearer by their middle; what stands beside it, which its box does not hold though a ball round it would; and liquid in a
+// bottle, seen from below.
+void test_in_each_other() {
+    const auto thing = [](PaneOrder& order, std::uint32_t number, Vec3 low, Vec3 high) { order.add_thing({.low = low, .high = high, .kind = PaneKind::shape, .first = number}, into_box({}, low, high)); };
+    const auto as = [](PaneOrder& order, std::initializer_list<std::uint32_t> wanted) {
+        std::vector<std::uint32_t> all;
+        for (const Pane& pane : order.order()) {
+            for (std::uint32_t i = 0; i < pane.count; ++i) {
+                all.push_back(pane.first + i);
+            }
+        }
+        return std::ranges::equal(all, wanted);
+    };
+    PaneOrder order;
+    thing(order, 0, {-0.1F, -0.2F, -2.1F}, {0.1F, 0.2F, -1.9F});  // the bottle, 2 m ahead
+    thing(order, 2, {-1.2F, -1, -4}, {1.2F, 1, 2});               // the tram
+    thing(order, 4, {1.4F, -0.5F, -1.2F}, {2, 0.5F, 0});          // a car beside it
+    CHECK(as(order, {4, 2, 0}));
+    order.clear();
+    thing(order, 0, {-0.1F, 2, -0.1F}, {0.1F, 2.4F, 0.1F});           // the bottle
+    thing(order, 2, {-0.09F, 2.01F, -0.09F}, {0.09F, 2.15F, 0.09F});  // and what is in it
+    CHECK(as(order, {2, 0}));
+    order.clear();
+    thing(order, 0, {-1, 1, -4}, {1, 3, -2}), thing(order, 2, {-0.5F, 1.5F, -3.5F}, {0.5F, 2.5F, -2.5F});  // one middle
+    CHECK(as(order, {2, 0}));
+    // A window of cells within the tram stands before the tram's own; one outside stands behind them, though the tram's middle lies beyond it.
+    order.clear();
+    order.add_section(std::array{Pane{.low = {3, -3, -4}, .high = {3, 3, -2}, .first = 6}});
+    thing(order, 2, {-1.2F, -1, -14}, {8, 1, 1});
+    CHECK(as(order, {2, 6}));
+    order.clear();
+    order.add_section(std::array{Pane{.low = {-9, -3, -5}, .high = {-4, 3, -5}, .first = 6}});
+    thing(order, 2, {-1.2F, -1, -14}, {1.2F, 1, 1});
+    CHECK(as(order, {6, 2}));
 }
 
 // Large panes, for which the distance of the middle says nothing.
@@ -240,6 +320,7 @@ int main() {
     test_runs();
     test_large();
     test_lake();
+    test_in_each_other();
     test_looks();
     test_quick();
 }

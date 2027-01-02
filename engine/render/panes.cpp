@@ -3,7 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <functional>
+#include <cmath>
+#include <tuple>
 
 namespace engine {
 
@@ -41,6 +42,18 @@ int side_of(const Pane& flat, const Pane& thing) {
 }
 
 }  // namespace
+
+Placement into_box(const Placement& at, Vec3 low, Vec3 high) {
+    const Vec3 half = (high - low) * 0.5F, middle = at.put((low + high) * 0.5F);
+    const Mat3 edges = flipped({{at.turned({half.x, 0, 0}), at.turned({0, half.y, 0}), at.turned({0, 0, half.z})}});
+    constexpr float kFlat = 1e-3F;  // metres
+    if (std::abs(determinant(edges)) < kFlat * kFlat * kFlat || std::ranges::any_of(flipped(edges).row, [](Vec3 edge) { return dot(edge, edge) < kFlat * kFlat; })) {
+        return kHoldsNothing;
+    }
+    const Mat3 back = inverse(edges);
+    const Vec3 shift{-dot(back.row[0], middle), -dot(back.row[1], middle), -dot(back.row[2], middle)};
+    return {{back.row[0].x, back.row[0].y, back.row[0].z, shift.x, back.row[1].x, back.row[1].y, back.row[1].z, shift.y, back.row[2].x, back.row[2].y, back.row[2].z, shift.z}};
+}
 
 bool may_hide(const Pane& front, const Pane& behind) {
     if (front.is_thing() && behind.is_thing()) {
@@ -115,10 +128,46 @@ void PaneOrder::add_surface(const Pane& pane) {
     boxes_.insert(stays, pane);
 }
 
-void PaneOrder::add_thing(const Pane& pane) { things_.push_back({pane, distance(pane), 0}); }
+void PaneOrder::add_thing(const Pane& pane, const Placement& into) {
+    const float by = std::abs(determinant({{Vec3{into.m[0], into.m[1], into.m[2]}, Vec3{into.m[4], into.m[5], into.m[6]}, Vec3{into.m[8], into.m[9], into.m[10]}}}));
+    things_.push_back({.pane = pane, .into = into, .distance = distance(pane), .size = by > 0 ? 1 / by : 0, .number = things_.size()});
+}
+
+// First what is outside all that is round the eye, then the largest thing round the eye, then what is in that but not in the next, and so on: who sits in a tram sees
+// its windows behind the bottle before him, and the street behind the windows. In each part from far to near; but a thing with others in it, seen from
+// outside, waits for the nearest of them.
+void PaneOrder::sort_things() {
+    const auto smaller = [&](const Placed& a, const Placed& b) { return std::tie(a.size, a.number) < std::tie(b.size, b.number); };
+    const auto middle = [](const Placed& one) { return (one.pane.low + one.pane.high) * 0.5F; };
+    holders_.clear();
+    for (std::size_t i = 0; i < things_.size(); ++i) {
+        if (things_[i].size > 0) {
+            holders_.push_back(i);
+        }
+    }
+    std::ranges::sort(holders_, [&](std::size_t a, std::size_t b) { return smaller(things_[a], things_[b]); });
+    for (Placed& one : things_) {
+        one.deep = 0, one.distance = distance(one.pane);
+    }
+    for (const std::size_t i : holders_) {  // the small ones first, so that what a thing waits for has been told itself
+        Placed& holder = things_[i];
+        const bool round_eye = holds(holder.into, {});
+        for (Placed& one : things_) {
+            if (holds(holder.into, middle(one)) && smaller(one, holder)) {
+                if (round_eye) {
+                    one.deep += 2;
+                } else {
+                    holder.distance = std::min(holder.distance, one.distance);
+                }
+            }
+        }
+        holder.deep += round_eye ? 1 : 0;
+    }
+    std::ranges::sort(things_, [](const Placed& a, const Placed& b) { return std::tie(a.deep, b.distance, a.size, a.number) < std::tie(b.deep, a.distance, b.size, b.number); });
+}
 
 std::span<const Pane> PaneOrder::order() {
-    std::ranges::stable_sort(things_, std::greater{}, &Placed::distance);
+    sort_things();
     all_.clear();
     const auto add = [&](const Pane& pane) {
         if (!all_.empty() && all_.back().kind == pane.kind && all_.back().block == pane.block && all_.back().first + all_.back().count == pane.first) {
@@ -137,6 +186,9 @@ std::span<const Pane> PaneOrder::order() {
             groups_.back() = round(groups_.back(), boxes_[i]);
         }
     }
+    // What is round the eye stands before all that it does not hold, and behind the rest.
+    const auto hides = [](const Placed& thing, const Pane& box) { return thing.round_eye() ? !holds(thing.into, (box.low + box.high) * 0.5F) : may_hide(thing.pane, box); };
+    const auto hidden = [&](const Placed& thing, const Pane& box) { return thing.round_eye() ? !hides(thing, box) : may_hide(box, thing.pane); };
     std::size_t latest = 0;
     for (Placed& thing : things_) {
         thing.after = boxes_.size();  // the last box that it may hide
@@ -144,7 +196,7 @@ std::span<const Pane> PaneOrder::order() {
             const std::size_t group = (thing.after - 1) / kGroup;
             if ((thing.after % kGroup == 0 || thing.after == boxes_.size()) && lies_behind(thing.pane, groups_[group])) {
                 thing.after = group * kGroup;
-            } else if (!may_hide(thing.pane, boxes_[thing.after - 1])) {
+            } else if (!hides(thing, boxes_[thing.after - 1])) {
                 --thing.after;
             } else {
                 break;
@@ -154,7 +206,7 @@ std::span<const Pane> PaneOrder::order() {
         while (thing.after < latest) {
             if (thing.after % kGroup == 0 && thing.after + kGroup <= latest && lies_behind(groups_[thing.after / kGroup], thing.pane)) {
                 thing.after += kGroup;
-            } else if (!may_hide(boxes_[thing.after], thing.pane)) {
+            } else if (!hidden(thing, boxes_[thing.after])) {
                 ++thing.after;
             } else {
                 break;
@@ -162,7 +214,9 @@ std::span<const Pane> PaneOrder::order() {
         }
         latest = std::max(latest, thing.after);
     }
-    std::ranges::stable_sort(things_, {}, &Placed::after);
+    std::size_t rank = 0;
+    std::ranges::for_each(things_, [&](Placed& thing) { thing.number = rank++; });
+    std::ranges::sort(things_, [](const Placed& a, const Placed& b) { return std::tie(a.after, a.number) < std::tie(b.after, b.number); });
     std::size_t done = 0;
     for (const Placed& thing : things_) {
         for (; done < thing.after; ++done) {
