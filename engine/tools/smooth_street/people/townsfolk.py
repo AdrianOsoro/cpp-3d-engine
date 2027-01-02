@@ -15,7 +15,7 @@ def grey(red, green, blue):
     return ("grey", (red, green, blue))
 
 
-DARK, BROWN, FAIR, RED, SILVER = grey(0.10, 0.10, 0.11), grey(0.34, 0.22, 0.14), grey(1.3, 1.0, 0.62), grey(0.85, 0.36, 0.17), grey(1.39, 1.38, 1.34)
+DARK, BROWN, FAIR, RED, SILVER = grey(0.10, 0.10, 0.11), grey(0.34, 0.22, 0.14), grey(1.3, 1.0, 0.62), grey(0.50, 0.23, 0.13), grey(1.39, 1.38, 1.34)
 EURO, AFRO, ASIA, INDIA = (0, 0, 1), (0, 1, 0), (1, 0, 0), (0.3, 0.25, 0.45)
 
 

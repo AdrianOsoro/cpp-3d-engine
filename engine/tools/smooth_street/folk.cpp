@@ -144,7 +144,13 @@ void Folk::dress(Person& one) {
     for (const KeptModel::Part& part : one.figure->kept.parts()) {
         const float little = 0.85F + 0.3F * lot(20 + ++piece);
         if (is_cloth(part.stuff)) {
-            keep(part.look, shade(kDyes[static_cast<std::size_t>(lot(40 + piece) * (static_cast<float>(kDyes.size()) - 0.01F))], little));
+            engine::SurfaceMaterial look = part.look;
+            constexpr float kDull = 0.82F;  // in their files some suits are as smooth as leather
+            look.surface.rough = std::max(look.surface.rough, kDull), look.surface.metal = 0;
+            if (look.maps) {
+                look.maps->rough = std::max(look.maps->rough, kDull), look.maps->metal = 0;
+            }
+            keep(look, shade(kDyes[static_cast<std::size_t>(lot(40 + piece) * (static_cast<float>(kDyes.size()) - 0.01F))], little));
         } else if (is_hair(part.stuff)) {
             big_hair = has_any(part.stuff, {"afro", "bob", "long0", "braid"});
             const float dark = 0.45F + 0.85F * lot(10);
