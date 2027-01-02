@@ -14,6 +14,18 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_EXPORT_COMPILE_COMMANDS": "ON", "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON", "FOR_ANY_PC": "ON" }
     },
     {
+      "name": "fastest",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/fastest",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_EXPORT_COMPILE_COMMANDS": "ON", "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON", "PROFILE": "use" }
+    },
+    {
+      "name": "watched",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/watched",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "PROFILE": "make" }
+    },
+    {
       "name": "debug",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-debug",
@@ -29,6 +41,8 @@
   "buildPresets": [
     { "name": "release", "configurePreset": "release" },
     { "name": "ship", "configurePreset": "ship" },
+    { "name": "fastest", "configurePreset": "fastest" },
+    { "name": "watched", "configurePreset": "watched" },
     { "name": "debug", "configurePreset": "debug" },
     { "name": "threads", "configurePreset": "threads", "targets": ["engine_base_test", "engine_errands_test", "engine_jobs_test", "engine_loading_test", "engine_land_changes_test", "engine_things_test", "engine_systems_test", "engine_events_test", "engine_creatures_test", "engine_world_save_test", "engine_rigid_test", "engine_rigid_scenes_test"] }
   ],
@@ -36,6 +50,7 @@
     { "name": "release", "configurePreset": "release", "filter": { "exclude": { "label": "^long$" } } },
     { "name": "long", "configurePreset": "release", "output": { "verbosity": "verbose" }, "filter": { "include": { "label": "^long$" } } },
     { "name": "ship", "configurePreset": "ship", "filter": { "exclude": { "label": "^long$" } } },
+    { "name": "fastest", "configurePreset": "fastest", "filter": { "exclude": { "label": "^long$" } } },
     { "name": "debug", "configurePreset": "debug" },
     {
       "name": "threads",

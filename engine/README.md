@@ -62,7 +62,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), numbers that are never valid again once given back (`handles`), the best way through anything that has places and steps (`search`) and leaving out its needless corners (`shortcuts`), work on all threads, and jobs that wait for others (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`), what every thread did (`profiler`), names of threads (`thread_name`), the log (`log`; inside it `log_ring`, where lines wait, and `log_end`, the last words after a crash) and checks for our own mistakes (`must`). Knows nothing of cells. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), numbers that are never valid again once given back (`handles`), the best way through anything that has places and steps (`search`) and leaving out its needless corners (`shortcuts`), work on all threads, and jobs that wait for others (`jobs`), work beside the frames (`errands`), large pages for large blocks of memory (`large_blocks`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`), what every thread did (`profiler`), names of threads (`thread_name`), the log (`log`; inside it `log_ring`, where lines wait, and `log_end`, the last words after a crash) and checks for our own mistakes (`must`). Knows nothing of cells. |
 | `measure/` | `heap_count`: how often each thread asks the heap for memory. `heap_places`: which functions do. Only in programs that want it. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk; inside it `difference` (what differs, and how it goes back into the land) and `changes_file` (the format of the file). `saved_worlds`: the list of saves. |
@@ -163,7 +163,7 @@ of a game (`SdlWindow`) still shows only what a `CardPainter` draws; `card/view_
 `GIT_SHALLOW` saves fetching the whole past, but CMake can do it for tags and branches only. With a commit, leave it out. A copy on the
 disk goes too: `add_subdirectory(../cpp-3d-engine/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
 where `scripts/get-engine-packages.sh` has unpacked them. Build with `-DCMAKE_BUILD_TYPE=Release`, or all will be slow. For what you give to others add
-`-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON`, and do not use `-march=native`; here the preset `ship` does both. Compiler and switches must
+`-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON`, and do not use `-march=native`; here the preset `ship` does both, and `scripts/fastest.sh ship` more. Compiler and switches must
 be the same for the engine and the game, which this way they are.
 
 **Who owns the cells.** A `CellMap` copies no cells. It only points into the bytes of the `PackedSection`s it was given, so whoever fills the
@@ -711,6 +711,34 @@ cmake --preset threads && cmake --build --preset threads && ctest --preset threa
 That runs the tests of `base/jobs`, `base/errands`, things, systems, creatures and saving, and those parts of loading and of changing
 the land that have real threads, in a few minutes. One more test
 makes a race on purpose, and fails if nobody notices it.
+
+### As fast as it goes
+
+```bash
+scripts/fastest.sh          # build/fastest, for this computer
+scripts/fastest.sh ship     # build/ship, for any PC since about 2013
+```
+
+builds the programs so that they write down what they do, plays the city, the lab and many things with them for some minutes, and builds them anew with
+what was learnt and with everything linked as one. Against the preset `release` the land is there 13 % sooner, and meshes, cloth and drawing many things
+take 4 to 9 % less. It costs a whole build, 11 minutes with three at once, so daily work stays with `release`. What was learnt lies in
+`build/profile`; with `--again` it is used once more, which is good enough while the code changes a little.
+
+Results stay the same to the last bit, as in every other build. To show it there is `engine_fingerprint`, one number each for the cells, the meshes and the
+light of a region, and `engine_rigid_scenes_test` ends with one number for 60 piles of bodies; the script compares them. So there is no `-ffast-math`, and no
+part of it.
+
+What was tried on 2 January 2027 (Ryzen 7 PRO 250), each alone, in the middle of four or five runs in turns:
+
+| | |
+|---|---|
+| Waking only as many threads as there is work for, and coming and going without a lock (`base/jobs`) | a step of 200 walkers 0.27 to 0.21 ms, a step of rigid bodies 16 % less with half the processor's time, cloth 8 % |
+| Large pages for blocks of 4 MB and more (`base/large_blocks`) | a big car converted in 0.56 s instead of 0.98 |
+| Checksums eight bytes at once (`base/bytes`) | reading a section 12 % less |
+| Linking everything as one, without more | nothing that could be measured, programs 17 % smaller; 17 minutes for a whole build |
+| What was learnt from playing, without linking as one | about 3 % |
+| For this processor and not for any (`-march=native` beside `x86-64-v3`) | unpacking a section took 2.7 instead of 7.8 us, so `ship` has both ways for that alone; all else within 5 % |
+| Large pages for the whole heap (`GLIBC_TUNABLES=glibc.malloc.hugetlb=1`) | within 5 % beside the above, and only whoever starts the program can ask for it |
 
 ## Playing a game again
 

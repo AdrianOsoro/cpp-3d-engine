@@ -14,6 +14,21 @@ add_compile_options(-Wall -Wextra -Wpedantic -Wconversion -Wshadow)
 option(FOR_ANY_PC "Build for PCs since about 2013 (x86-64-v3) and not only for this one" OFF)
 set(release_cpu $<IF:$<BOOL:${FOR_ANY_PC}>,x86-64-v3,native>)
 add_compile_options("$<$<CONFIG:Release>:-O3;-march=${release_cpu};-ffp-contract=off>")
+# What the compiler learns from watching the programs at work: which way a branch goes, which function is called often, how long a loop runs.
+# scripts/fastest.sh does it all. "make": programs that write down what they do; "use": they are built anew with that. It changes no result.
+set(PROFILE "" CACHE STRING "make, use or nothing")
+set(PROFILE_FOLDER ${CMAKE_SOURCE_DIR}/build/profile CACHE PATH "Where what was learnt lies")
+if(PROFILE)
+  # Several threads count at once. What was never played is built as without all this, and not for size, as is usual. What was learnt of a function
+  # stays good when only the lines before it have changed, which GCC takes for an error; if the function itself has, GCC leaves that out.
+  set(profile_make -fprofile-generate -fprofile-update=prefer-atomic)
+  set(profile_use -fprofile-use=${PROFILE_FOLDER} -fprofile-partial-training -fprofile-correction -Wno-missing-profile -Wno-coverage-mismatch)
+  add_compile_options(${profile_${PROFILE}} -fprofile-prefix-path=${CMAKE_BINARY_DIR})
+  if(PROFILE STREQUAL "make")
+    add_compile_options(-fprofile-dir=${PROFILE_FOLDER})
+    add_link_options(-fprofile-generate)
+  endif()
+endif()
 add_compile_options("$<$<CONFIG:Debug>:-O1;-ffp-contract=off;-fno-omit-frame-pointer;-fsanitize=address,undefined;-fno-sanitize-recover=all>")
 add_link_options("$<$<CONFIG:Debug>:-fsanitize=address,undefined>")
 # ThreadSanitizer, which cannot be had together with AddressSanitizer: races between threads (preset "threads").
