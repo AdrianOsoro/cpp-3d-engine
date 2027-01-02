@@ -85,11 +85,12 @@ vec4 colour_of_mapped_glass() {
     }
     const vec3 side = side_to_eye();
     const bool varnished_over = over.y > 0.0 && over.x == 0.0;
-    const float hidden = hidden_by_pane(over.x, here.look, here.upright, from_eye);
+    const vec4 at_once = mirrored_by_pane(here.look, here.upright, from_eye);
+    const float hidden = hidden_by_pane(over.x, here.look, at_once);
     if (varnished_over) {
         lay_varnish(upright_side());
     }
-    vec3 light = light_from(here.colour, here.look, here.upright, side, from_eye, here.corners, true, vec3(0.0)) + glow_here();
+    vec3 light = light_from(here.colour, here.look, at_once, here.upright, side, from_eye, here.corners, true, vec3(0.0)) + glow_here();
     if (varnished_over) {
         arrived *= here.corners, mirrors_so = kAsGlass, both_surfaces = false;
         light = varnished(light, upright_side(), side);

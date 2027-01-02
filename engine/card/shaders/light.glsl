@@ -51,10 +51,10 @@ vec3 without_glitter(vec3 light) {
     return light * min(1.0, frame.sky_light[0].w / max(dot(light, bright), 1e-6));
 }
 
-vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, float corners, bool of_model, vec3 shines) {
+// `at_once`: see mirrored_at_once(). Who knows it already hands it on.
+vec3 light_from(vec3 colour, vec2 look, vec4 at_once, vec3 normal, vec3 side, vec3 from_eye, float corners, bool of_model, vec3 shines) {
     const vec3 to_eye = -normalize(from_eye);
     const float across = max(dot(normal, to_eye), 1e-4);
-    const vec4 at_once = mirrored_at_once(look.x, across);
     vec3 sun = vec3(0.0);
     if (dot(frame.to_sun.xyz, normal) > 0.0) {  // a face turned away from the sun has none of its light to lose
         sunlit = sun_arrives(from_eye, side, normal, of_model);
@@ -90,6 +90,10 @@ vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, f
     all += light_of_shadowed_lamps(colour, look, at_once, normal, side, from_eye);  // last: see there
     from_around = of_around, in_corners = corners;
     return all;
+}
+
+vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, float corners, bool of_model, vec3 shines) {
+    return light_from(colour, look, mirrored_at_once(look.x, max(dot(normal, -normalize(from_eye)), 1e-4)), normal, side, from_eye, corners, of_model, shines);
 }
 
 // A face of a block. `apart`: near ones are to be told apart.

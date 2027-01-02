@@ -107,8 +107,9 @@ vec4 colour_of_glass() {
     const vec4 picture = texture(pictures, vec3(on_image, layer));
     const float clear = 1.0 - (1.0 - over.x) * picture.a;
     const vec2 look = vec2(rough, own.w);
-    const float hidden = hidden_by_pane(clear, look, leaning, from_eye);
-    const vec3 light = light_from(surface.rgb * picture.rgb, look, leaning, flat_side, from_eye, 1.0, true, own.rgb * frame.sun_light.w);
+    const vec4 at_once = mirrored_by_pane(look, leaning, from_eye);
+    const float hidden = hidden_by_pane(clear, look, at_once);
+    const vec3 light = light_from(surface.rgb * picture.rgb, look, at_once, leaning, flat_side, from_eye, 1.0, true, own.rgb * frame.sun_light.w);
     return through_pane(light, hidden, from_eye);
 }
 #endif

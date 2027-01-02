@@ -19,6 +19,7 @@ void main() {
         return;
     }
     const vec3 upright = normalize(normal);
-    const float hidden = hidden_by_pane(1.0 - material.a, look, upright, from_eye);
-    colour = through_pane(light_from(material.rgb, look, upright, upright, from_eye, 1.0, true, vec3(0.0)), hidden, from_eye);
+    const vec4 at_once = mirrored_by_pane(look, upright, from_eye);
+    const float hidden = hidden_by_pane(1.0 - material.a, look, at_once);
+    colour = through_pane(light_from(material.rgb, look, at_once, upright, upright, from_eye, 1.0, true, vec3(0.0)), hidden, from_eye);
 }
