@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "engine/base/no_room.hpp"
 #include "engine/platform/draw_item.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/material.hpp"
@@ -65,12 +66,6 @@ struct ShapeGroup {
     std::uint64_t stays = 0;
 };
 
-// Thrown by keep() when the painter has no memory left for another mesh. All that it holds already stays good, so whoever
-// draws the world can do with less detail.
-struct NoRoom : std::runtime_error {
-    using std::runtime_error::runtime_error;
-};
-
 class Painter {
 public:
     virtual ~Painter() = default;
@@ -98,7 +93,7 @@ public:
         std::ranges::transform(all.reliefs, std::back_inserter(patterns.reliefs), largest);
         use_patterns(patterns);  // one that has no use for the smaller ones
     }
-    virtual MeshHandle keep(const Mesh& mesh) = 0;
+    virtual MeshHandle keep(const Mesh& mesh) = 0;  // throws NoRoom if there is no memory left for it
     // From now on the handle shows nothing, whatever is kept later. To use it still is a mistake, which the log tells.
     virtual void forget(MeshHandle mesh) = 0;
     // Models of things that move. A painter that cannot draw them leaves them out.
