@@ -76,7 +76,7 @@ public:
         std::vector<CardCorner> next;  // that the card does not have yet
         std::size_t many = 0;           // corners
         std::uint64_t changes = 0;
-        std::size_t bytes = 0;  // on the card: what it was kept with
+        std::size_t bytes = 0;  // on the card
     };
     std::size_t bytes() const { return bytes_; }  // of all that are kept
     const Kept* find(ShapeHandle shape) const { return kept_.find(shape); }
@@ -171,7 +171,7 @@ public:
     bool any_in_view() const;
     bool any_clear() const { return !panes_.empty(); }  // that draw_clear() would draw
     std::span<const Caster> casters() const { return casters_; }  // of this picture
-    std::uint64_t content() const;                                // one number for all that was placed
+    std::uint64_t content() const;                                // one number for all that was placed, and for how far off it may be
 
     void handed_in();
     const OldPlaces& old() const { return old_; }
@@ -210,13 +210,17 @@ private:
     void list();  // what is shown, from groups_
     bool bends(const Kept& shape, const ShapeRun& group);
     bool list_bending(const Kept& shape, const ShapeRun& group, Shown shown);
-    // These return how many triangles that were. The first draws `things` of a group's from `from` on, the second those that are `wanted`, a call for each run of them.
+    // The first draws `things` of a group's from `from` on, the second those that are `wanted`, a call for each run of them.
     enum class Reads : std::uint8_t { plain, maps };  // what the corners' program in use asks for: with maps it has MAPPED, see shape.glsl
     using LevelOf = std::function<std::uint32_t(std::uint32_t thing)>;  // of a group
-    std::size_t draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things, std::uint32_t level) const;
-    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, const Wanted& wanted, const LevelOf& level_of) const;
+    struct Drawn {
+        std::size_t triangles = 0, calls = 0;
+        void operator+=(const Drawn& more) { triangles += more.triangles, calls += more.calls; }
+    };
+    Drawn draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things, std::uint32_t level) const;
+    Drawn draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, const Wanted& wanted, const LevelOf& level_of) const;
     // In shapes_levels.cpp:
-    void begin_levels(bool before);
+    void begin_levels();
     void choose_levels(const Kept& shape, const ShapeRun& group, bool known, bool bent);
     LevelOf levels_within(const Kept& shape, std::uint32_t first, const Allowed& allowed) const;
     static Allowed allowed_around(Vec3 from);  // in a picture of the surroundings
@@ -230,7 +234,7 @@ private:
     void bind_things(SDL_GPURenderPass* pass, Reads reads) const;  // what all calls of a program read
     void draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving);
     template <typename Takes>
-    std::size_t draw_with(const char* name, const CardPipeline& pipeline, Reads reads, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::size_t& calls, const Takes& takes) const;  // how many triangles. Without what only throws a shadow, or is clear
+    Drawn draw_with(const char* name, const CardPipeline& pipeline, Reads reads, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Takes& takes) const;  // without what only throws a shadow, or is clear
 
     Shapes& all_;
     std::vector<ShapeRun> groups_;

@@ -107,15 +107,14 @@ public:
         }
         if (cars_.empty()) {
             const made_car::Car car = made_car::car();
-            std::vector<const Shape*> shapes;
-            std::vector<float> shines;
+            std::vector<PartOfThing> parts;
             for (const made_car::Part& part : car.parts) {
-                shapes.push_back(&part.shape), shines.push_back(shine_of({.name = "", .rough = part.surface.rough, .varnish = part.surface.varnish}));
+                parts.push_back({.shape = &part.shape, .shine = shine_of({.name = "", .rough = part.surface.rough, .varnish = part.surface.varnish}), .keeps_order = part.surface.clear > 0});
             }
             Jobs jobs;
-            const std::vector<ShapeLevels> levels = levels_of(shapes, shines, &jobs);
-            for (std::size_t i = 0; i < shapes.size(); ++i) {
-                made_.push_back({.mesh = renderer.keep(*shapes[i], levels[i]), .material = renderer.keep(SurfaceMaterial{.surface = car.parts[i].surface})});
+            const std::vector<ShapeLevels> levels = levels_of(parts, &jobs);
+            for (std::size_t i = 0; i < parts.size(); ++i) {
+                made_.push_back({.mesh = renderer.keep(*parts[i].shape, levels[i]), .material = renderer.keep(SurfaceMaterial{.surface = car.parts[i].surface})});
             }
             cars_.push_back(made_), sizes_.push_back(1);
         }

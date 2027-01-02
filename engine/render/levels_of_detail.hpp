@@ -15,8 +15,16 @@ class Jobs;
 // What SimplerRules::shine should be for a surface: as much as a clear picture is mirrored in it. Nothing for what is as rough as a tyre, 1.5 for the varnish of a car, for glass and for chrome.
 float shine_of(const ShapeMaterial& material);
 
-// Of a thing of several shapes, one ShapeLevels for each of them, all with the same errors. None have any if it does not pay. `shines`: one for each shape.
-std::vector<ShapeLevels> levels_of(std::span<const Shape* const> shapes, std::span<const float> shines, Jobs* jobs = nullptr);
+// Whether one sees in which order its triangles are drawn: through glass, what comes later lies over what came before.
+bool order_is_seen(const ShapeMaterial& material);
+
+struct PartOfThing {
+    const Shape* shape = nullptr;
+    float shine = 0;           // see shine_of()
+    bool keeps_order = false;  // its triangles stay in the order in which they are, see order_is_seen(); all others go in the one that costs a card the least
+};
+// Of a thing of several shapes, one ShapeLevels for each of them, all with the same errors. None have any if it does not pay.
+std::vector<ShapeLevels> levels_of(std::span<const PartOfThing> parts, Jobs* jobs = nullptr);
 
 // Puts them into all parts of a model that has none.
 void add_levels(ShapeModel& model, Jobs& jobs);

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <numbers>
 #include <numeric>
+#include <span>
 
 #include "engine/card/shapes.hpp"
 
@@ -19,17 +20,54 @@ float nearest(const ShapesInView::Whole& whole, Vec3 from = {}) {
     return std::sqrt(dot(out, out));
 }
 
-// `more`: so many times as large as it was modelled, for what bends: a hand may be so much farther out.
-ShapesInView::Whole box_of(const Placement& at, Vec3 middle, Vec3 half, float more) {
-    ShapesInView::Whole out{.middle = at.put(middle), .ways = {}, .half = {}, .size = largest(at)};
+struct Modelled {  // the box round a thing before it is put anywhere
+    Vec3 middle, half;
+    float size = 1;  // it is so many times as large as it was modelled
+};
+
+// Where its bones have put it. A corner lies between where each of its bones would put it, so within the box round all that its bones make of the whole. Skins::around() is closer, but each part of a
+// thing follows other bones, and all parts have to get the same level.
+Modelled bent_by(std::span<const Placement> bones, const Modelled& box) {
+    Vec3 low{1e30F, 1e30F, 1e30F}, high = low * -1;
+    Modelled out{.middle = {}, .half = {}, .size = 0};
+    for (const Placement& bone : bones) {
+        const Vec3 at = bone.put(box.middle), h = box.half;
+        const auto& m = bone.m;
+        const Vec3 half{std::abs(m[0]) * h.x + std::abs(m[1]) * h.y + std::abs(m[2]) * h.z, std::abs(m[4]) * h.x + std::abs(m[5]) * h.y + std::abs(m[6]) * h.z, std::abs(m[8]) * h.x + std::abs(m[9]) * h.y + std::abs(m[10]) * h.z};
+        low = {std::min(low.x, at.x - half.x), std::min(low.y, at.y - half.y), std::min(low.z, at.z - half.z)};
+        high = {std::max(high.x, at.x + half.x), std::max(high.y, at.y + half.y), std::max(high.z, at.z + half.z)};
+        out.size = std::max(out.size, largest(bone));
+    }
+    out.middle = (low + high) * 0.5F, out.half = (high - low) * 0.5F;
+    return out;
+}
+
+ShapesInView::Whole box_of(const Placement& at, const Modelled& box) {
+    ShapesInView::Whole out{.middle = at.put(box.middle), .ways = {}, .half = {}, .size = largest(at) * box.size};
     std::array<float, 3> sizes{};
     for (std::size_t edge = 0; edge < 3; ++edge) {
         const Vec3 way{at.m[edge], at.m[4 + edge], at.m[8 + edge]};
         sizes[edge] = std::sqrt(dot(way, way));
         out.ways[edge] = sizes[edge] > 0 ? way * (1 / sizes[edge]) : Vec3{};
     }
-    out.half = Vec3{half.x * sizes[0], half.y * sizes[1], half.z * sizes[2]} * more;
+    out.half = {box.half.x * sizes[0], box.half.y * sizes[1], box.half.z * sizes[2]};
     return out;
+}
+
+// Away from the middle of the picture the same metres, as far away, are more pixels: 1 and the square of how far aside it is, where 1 ahead is 1. This is the most of any place of the box that is seen.
+float stretched(const ShapesInView::Whole& whole, const Camera& camera) {
+    const float most = camera.half_width * camera.half_width + camera.half_height * camera.half_height;
+    float aside = 0;
+    for (unsigned i = 0; i < 8; ++i) {  // what is farthest aside is a corner
+        Vec3 at = whole.middle;
+        at = at + whole.ways[0] * ((i & 1U) != 0 ? whole.half.x : -whole.half.x) + whole.ways[1] * ((i & 2U) != 0 ? whole.half.y : -whole.half.y) + whole.ways[2] * ((i & 4U) != 0 ? whole.half.z : -whole.half.z);
+        const float ahead = dot(at, camera.forward), right = dot(at, camera.right), up = dot(at, camera.up), square = right * right + up * up;
+        if (ahead <= 0 || square >= most * ahead * ahead) {
+            return 1 + most;
+        }
+        aside = std::max(aside, square / (ahead * ahead));
+    }
+    return 1 + aside;
 }
 
 }  // namespace
@@ -38,12 +76,10 @@ void ShapesInView::allow(float pixels, int height, bool shown) {
     allowed_pixels_ = pixels, height_ = static_cast<float>(height), levels_shown_ = shown;
 }
 
-void ShapesInView::begin_levels(bool before) {
+// What was chosen before counts even if nothing else of that picture does: a thing has to keep its level while an eye sways, with and without smoothing over time.
+void ShapesInView::begin_levels() {
     std::swap(chosen_, chosen_before_);
     chosen_.clear();
-    if (!before) {
-        chosen_before_.clear();
-    }
     std::ranges::sort(chosen_before_);
     order_.clear(), levels_.clear(), wholes_.clear();
     metres_for_each_ = height_ > 0 ? allowed_pixels_ * 2 * camera_.half_height / height_ : 0;
@@ -57,15 +93,16 @@ void ShapesInView::choose_levels(const Kept& shape, const ShapeRun& group, bool 
     if (!shape.has_levels() || allowed_pixels_ <= 0) {
         return;
     }
-    constexpr float kReach = 1.5F;
+    const Modelled box{.middle = shape.middle, .half = shape.half};
+    const std::size_t each = group.bones.size() / many;
     picked_.resize(many);
     for (std::uint32_t i = 0; i < many; ++i) {
         Picked& one = picked_[i];
-        one = {.whole = box_of(group.things[i].at, shape.middle, shape.half, bent ? kReach : 1), .level = 0, .thing = i};
+        one = {.whole = box_of(group.things[i].at, bent ? bent_by(group.bones.subspan(i * each, each), box) : box), .level = 0, .thing = i};
         const Chosen key{.who = known ? group.who[i] : 0, .kind = group.kind_of(i), .level = 0};
         const auto was = known ? std::ranges::lower_bound(chosen_before_, key) : chosen_before_.end();
         const std::uint32_t before = was != chosen_before_.end() && was->who == key.who && was->kind == key.kind ? was->level : 0;
-        one.level = static_cast<std::uint8_t>(one.whole.size > 0 ? level_for(shape.levels, metres_for_each_ * nearest(one.whole) / one.whole.size, before) : 0);
+        one.level = static_cast<std::uint8_t>(one.whole.size > 0 ? level_for(shape.levels, metres_for_each_ * nearest(one.whole) / stretched(one.whole, camera_) / one.whole.size, before) : 0);
         if (known && one.level > 0) {
             chosen_.push_back({key.who, key.kind, one.level});
         }

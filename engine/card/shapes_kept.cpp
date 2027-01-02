@@ -100,6 +100,7 @@ void Shapes::send_changes(SDL_GPUCommandBuffer* buffer, ShapeHandle shape) {
             kept->way = make_transfer(device_, "corners on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size);
         }
         kept->older.push_back(std::make_shared<const CardBuffer>(make_buffer(device_, "corners of a shape that changes", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, size)));
+        kept->bytes += size, bytes_ += size;  // one more place where its corners may lie
         free = std::prev(kept->older.end());
     }
     std::memcpy(check(SDL_MapGPUTransferBuffer(device_, kept->way.get(), true), "the way to the graphics card"), bytes.data(), bytes.size());

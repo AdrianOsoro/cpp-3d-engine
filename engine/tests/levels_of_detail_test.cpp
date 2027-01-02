@@ -109,6 +109,26 @@ void test_choice() {
     CHECK(changes <= 2);
 }
 
+// The order in which panes of glass lie is seen, so it stays in the levels too; all else goes in the order that suits the card.
+void test_order_of_levels(const ShapeModel& model, Jobs& jobs) {
+    std::vector<const Shape*> shapes;
+    std::vector<float> shines;
+    for (const ShapePart& part : model.parts) {
+        shapes.push_back(&part.shape), shines.push_back(shine_of(model.materials[part.material]));
+    }
+    const SimplerThing first = simpler_levels(shapes, {.shines = shines}, &jobs).at(0);
+    int panes = 0;
+    for (std::size_t i = 0; i < model.parts.size(); ++i) {
+        std::vector<std::uint32_t> as_made;
+        std::ranges::transform(first.shapes[i].shape.triangles, std::back_inserter(as_made), [&](std::uint32_t corner) { return first.shapes[i].from[corner]; });
+        const ShapeLevels& levels = model.parts[i].levels;
+        const bool same = std::ranges::equal(std::span(levels.triangles).first(levels.levels[0].count), as_made), glass = model.materials[i].clear > 0;
+        CHECK(same == glass);
+        panes += glass ? 1 : 0;
+    }
+    CHECK(panes > 0);
+}
+
 // The same triangles in another order, each piece with its own; glass is not touched.
 void test_order(const ShapeModel& model) {
     ShapeModel pieces = model;
@@ -157,5 +177,6 @@ int main() {
     test_file(model);
     test_choice();
     test_order(model);
+    test_order_of_levels(model, jobs);
     std::println("levels of detail: all good");
 }

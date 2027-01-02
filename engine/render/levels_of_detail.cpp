@@ -16,7 +16,14 @@ float shine_of(const ShapeMaterial& material) {
     return kOfAMirror * std::max(clear(material.rough), std::clamp(material.varnish, 0.0F, 1.0F) * clear(material.varnish_rough));
 }
 
-std::vector<ShapeLevels> levels_of(std::span<const Shape* const> shapes, std::span<const float> shines, Jobs* jobs) {
+bool order_is_seen(const ShapeMaterial& material) { return material.clear > 0 || (material.maps && material.maps->alpha == SurfaceAlpha::mixed); }
+
+std::vector<ShapeLevels> levels_of(std::span<const PartOfThing> parts, Jobs* jobs) {
+    std::vector<const Shape*> shapes;
+    std::vector<float> shines;
+    for (const PartOfThing& part : parts) {
+        shapes.push_back(part.shape), shines.push_back(part.shine);
+    }
     std::vector<ShapeLevels> out(shapes.size());
     std::vector<SimplerThing> made = simpler_levels(shapes, {.shines = shines}, jobs);
     if (made.empty()) {
@@ -41,7 +48,9 @@ std::vector<ShapeLevels> levels_of(std::span<const Shape* const> shapes, std::sp
             ShapeLevels& to = out[i];
             const SimplerShape& one = level.shapes[i];
             const auto first = static_cast<std::uint32_t>(to.triangles.size());
-            if (!one.shape.triangles.empty()) {
+            if (parts[i].keeps_order) {
+                std::ranges::transform(one.shape.triangles, std::back_inserter(to.triangles), [&](std::uint32_t corner) { return one.from[corner]; });
+            } else if (!one.shape.triangles.empty()) {
                 const OrderedShape ordered = in_cache_order(one.shape);
                 std::ranges::transform(ordered.shape.triangles, std::back_inserter(to.triangles), [&](std::uint32_t corner) { return one.from[ordered.from[corner]]; });
             }
@@ -56,12 +65,12 @@ void add_levels(ShapeModel& model, Jobs& jobs) {
     if (std::ranges::any_of(model.parts, [](const ShapePart& part) { return !part.levels.empty(); })) {
         return;
     }
-    std::vector<const Shape*> shapes;
-    std::vector<float> shines;
+    std::vector<PartOfThing> parts;
     for (const ShapePart& part : model.parts) {
-        shapes.push_back(&part.shape), shines.push_back(shine_of(model.materials[part.material]));
+        const ShapeMaterial& material = model.materials[part.material];
+        parts.push_back({.shape = &part.shape, .shine = shine_of(material), .keeps_order = order_is_seen(material)});
     }
-    std::vector<ShapeLevels> made = levels_of(shapes, shines, &jobs);
+    std::vector<ShapeLevels> made = levels_of(parts, &jobs);
     for (std::size_t i = 0; i < made.size(); ++i) {
         model.parts[i].levels = std::move(made[i]);
     }
@@ -74,8 +83,7 @@ void order_triangles(ShapeModel& model) {
     }
     for (std::size_t i = 0; i < model.parts.size(); ++i) {
         Shape& shape = model.parts[i].shape;
-        const ShapeMaterial& material = model.materials[model.parts[i].material];
-        if (material.clear > 0 || (material.maps && material.maps->alpha == SurfaceAlpha::mixed)) {
+        if (order_is_seen(model.materials[model.parts[i].material])) {
             continue;
         }
         if (pieces[i].empty()) {

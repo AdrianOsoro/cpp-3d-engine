@@ -56,7 +56,7 @@ void ShapesInView::place(std::span<const ShapeRun> runs) {
 }
 
 std::uint64_t ShapesInView::content() const {
-    std::uint64_t sum = groups_.size();
+    std::uint64_t sum = mixed(mixed(groups_.size(), std::bit_cast<std::uint32_t>(allowed_pixels_)), levels_shown_ ? 1 : 0);
     for (const ShapeRun& group : groups_) {
         sum = mixed(mixed(sum, static_cast<std::uint32_t>(group.shape)), (group.only_shadow ? 1U : 0U) + (group.no_shadow ? 2U : 0U) + (group.stays != 0 ? 4U : 0U));
         const Kept* const shape = all_.find(group.shape);
@@ -183,7 +183,7 @@ void ShapesInView::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, bool
         all_.send_changes(buffer, group.shape);
     }
     skins_.begin(before);
-    begin_levels(before);
+    begin_levels();
     list();
     skins_.send(buffer, all_.skin_program());
     const std::size_t sum = casters_.size();
@@ -226,11 +226,11 @@ void ShapesInView::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, bool
     SDL_UploadToGPUBuffer(pass.get(), &from, &region, true);
 }
 
-std::size_t ShapesInView::draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things, std::uint32_t level) const {
+ShapesInView::Drawn ShapesInView::draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things, std::uint32_t level) const {
     const Kept& shape = *shown.shape;
     const ShapeLevel drawn = level == 0 ? ShapeLevel{.first = 0, .count = shape.count} : shape.levels[level - 1];
     if (drawn.count == 0) {
-        return 0;
+        return {};
     }
     // Of what bends both pictures' corners lie in large buffers, at other places. gl_VertexIndex counts from where they begin now.
     SDL_GPUBuffer *const now = shown.bends ? skins_.now() : shape.corners->get(), *const then = shown.bends ? (shown.corners_were && !shown.corners_again ? skins_.before() : now) : shown.then;
@@ -247,11 +247,11 @@ std::size_t ShapesInView::draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPa
     const SDL_GPUBufferBinding indices{shape.indices.get(), 0};
     SDL_BindGPUIndexBuffer(pass, &indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
     SDL_DrawGPUIndexedPrimitives(pass, drawn.count, things, drawn.first, static_cast<Sint32>(shown.corners_at), 0);
-    return std::size_t{drawn.count} / 3 * things;
+    return {.triangles = std::size_t{drawn.count} / 3 * things, .calls = 1};
 }
 
-std::size_t ShapesInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, const Wanted& wanted, const LevelOf& level_of) const {
-    std::size_t triangles = 0;
+ShapesInView::Drawn ShapesInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, const Wanted& wanted, const LevelOf& level_of) const {
+    Drawn sum;
     const std::span<const Caster> balls = std::span(casters_).subspan(shown.first, shown.things);
     for (std::uint32_t from = 0, to = 0; from < shown.things; from = to) {
         if (!wanted(balls[from])) {
@@ -261,9 +261,9 @@ std::size_t ShapesInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* 
         const std::uint32_t level = level_of(from);
         for (to = from + 1; to < shown.things && level_of(to) == level && wanted(balls[to]); ++to) {
         }
-        triangles += draw_run(buffer, pass, reads, shown, shift, from, to - from, level);
+        sum += draw_run(buffer, pass, reads, shown, shift, from, to - from, level);
     }
-    return triangles;
+    return sum;
 }
 
 // A little farther than the picture reaches, for its edges are smoothed with what lies just outside.
@@ -290,8 +290,8 @@ void ShapesInView::bind(SDL_GPURenderPass* pass, const Shown& shown, std::uint32
 }
 
 template <typename Takes>
-std::size_t ShapesInView::draw_with(const char* name, const CardPipeline& pipeline, Reads reads, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::size_t& calls, const Takes& takes) const {
-    std::size_t triangles = 0;
+ShapesInView::Drawn ShapesInView::draw_with(const char* name, const CardPipeline& pipeline, Reads reads, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Takes& takes) const {
+    Drawn sum;
     std::optional<NamedWork> work;  // if there is any
     for (const Shown& shown : shown_) {
         if (shown.only_shadow || shown.clear || !takes(shown)) {
@@ -303,40 +303,41 @@ std::size_t ShapesInView::draw_with(const char* name, const CardPipeline& pipeli
             bind_things(pass, reads);
         }
         bind(pass, shown);
-        const std::size_t drawn = draw(buffer, pass, reads, shown, {}, [this](const Caster& ball) { return seen(ball); }, levels_of_eye(shown.first));
-        triangles += drawn;
-        calls += drawn > 0 ? 1 : 0;
+        sum += draw(buffer, pass, reads, shown, {}, [this](const Caster& ball) { return seen(ball); }, levels_of_eye(shown.first));
     }
-    return triangles;
+    return sum;
 }
 
 void ShapesInView::draw_ahead(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
-    std::size_t calls = 0;  // the numbers of the picture count what is lit
+    Drawn drawn;  // of its calls nobody asks: the numbers of the picture count what is lit
     // Those with holes last: the card can only leave out what is hidden by something whole.
     const Shapes::Programs& programs = all_.programs();
     const auto both_sides = [](const Shown& shown) { return shown.maps != nullptr && shown.maps->both_sides; };
-    ahead_ += draw_with("how near shapes are", programs.ahead, Reads::plain, buffer, pass, calls, [&](const Shown& shown) { return !shown.holed && !both_sides(shown); });
+    drawn += draw_with("how near shapes are", programs.ahead, Reads::plain, buffer, pass, [&](const Shown& shown) { return !shown.holed && !both_sides(shown); });
     if (programs.mapped) {
-        ahead_ += draw_with("how near shapes with two sides are", programs.mapped->ahead_both, Reads::plain, buffer, pass, calls, [&](const Shown& shown) { return !shown.holed && both_sides(shown); });
+        drawn += draw_with("how near shapes with two sides are", programs.mapped->ahead_both, Reads::plain, buffer, pass, [&](const Shown& shown) { return !shown.holed && both_sides(shown); });
     }
-    ahead_ += draw_with("holes of shapes", programs.cut, Reads::plain, buffer, pass, calls, [](const Shown& shown) { return shown.holed && shown.maps == nullptr; });
+    drawn += draw_with("holes of shapes", programs.cut, Reads::plain, buffer, pass, [](const Shown& shown) { return shown.holed && shown.maps == nullptr; });
     for (std::size_t i = 0; programs.mapped && i < programs.mapped->sides.size(); ++i) {
         const auto& side = programs.mapped->sides[i];
-        ahead_ += draw_with("holes of shapes with maps", side.cut, Reads::maps, buffer, pass, calls, [&](const Shown& shown) { return shown.holed && shown.maps != nullptr && &programs.mapped->of(*shown.maps) == &side; });
+        drawn += draw_with("holes of shapes with maps", side.cut, Reads::maps, buffer, pass, [&](const Shown& shown) { return shown.holed && shown.maps != nullptr && &programs.mapped->of(*shown.maps) == &side; });
     }
+    ahead_ += drawn.triangles;
 }
 
 void ShapesInView::draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving) {
     const Shapes::Programs& programs = all_.programs();
+    Drawn drawn;
     for (const bool holed : {false, true}) {
-        triangles_ += draw_with(moving ? (holed ? "moving shapes with holes" : "shapes that move") : (holed ? "shapes with holes" : "shapes"), moving ? (holed ? programs.holed_moving : programs.moving) : (holed ? programs.holed : programs.still), Reads::plain, buffer, pass, calls_,
+        drawn += draw_with(moving ? (holed ? "moving shapes with holes" : "shapes that move") : (holed ? "shapes with holes" : "shapes"), moving ? (holed ? programs.holed_moving : programs.moving) : (holed ? programs.holed : programs.still), Reads::plain, buffer, pass,
                                 [&](const Shown& shown) { return shown.maps == nullptr && shown.moves == moving && shown.holed == holed; });
     }
     for (std::size_t i = 0; programs.mapped && i < programs.mapped->sides.size(); ++i) {  // holes or not: their depth is there
         const auto& side = programs.mapped->sides[i];
-        triangles_ += draw_with(moving ? "shapes with maps that move" : "shapes with maps", moving ? side.moving : side.still, Reads::maps, buffer, pass, calls_,
+        drawn += draw_with(moving ? "shapes with maps that move" : "shapes with maps", moving ? side.moving : side.still, Reads::maps, buffer, pass,
                                 [&](const Shown& shown) { return shown.maps != nullptr && shown.moves == moving && &programs.mapped->of(*shown.maps) == &side; });
     }
+    triangles_ += drawn.triangles, calls_ += drawn.calls;
 }
 
 void ShapesInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) { draw_all(buffer, pass, false); }
@@ -354,8 +355,8 @@ void ShapesInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* p
             bind_things(pass, reads);
         }
         bind(pass, shown_[pane.shown]);
-        triangles_ += draw_run(buffer, pass, reads, shown_[pane.shown], {}, pane.thing, 1, levels_[shown_[pane.shown].first + pane.thing]);
-        ++calls_;
+        const Drawn drawn = draw_run(buffer, pass, reads, shown_[pane.shown], {}, pane.thing, 1, levels_[shown_[pane.shown].first + pane.thing]);
+        triangles_ += drawn.triangles, calls_ += drawn.calls;
     };
     for (const Pane& pane : panes_) {
         const MapPictures* const maps = shown_[pane.shown].maps;
@@ -393,7 +394,7 @@ std::size_t ShapesInView::draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURend
             } else if (those == How::holed) {
                 all_.textures().bind(pass, 0, shown.textures);
             }
-            triangles += draw(buffer, pass, reads, shown, shift, reaches, levels_within(*shown.shape, shown.first, allowed));
+            triangles += draw(buffer, pass, reads, shown, shift, reaches, levels_within(*shown.shape, shown.first, allowed)).triangles;
         }
     };
     draw_those(How::whole, programs.shapes, Reads::plain);
