@@ -45,9 +45,11 @@ float goes_in(Inside way, vec2 at_once) { return 1.0 - mirrored_in_all(vec3(way.
 #ifdef PANE
 // A pane has two surfaces. The second sends back a part of what the first let in, and that leaves through the first or goes round again: of R that one surface
 // mirrors, a pane mirrors R + (1 - R)^2 R / (1 - R^2) = 2 R / (1 + R), and (1 - R) / (1 + R) goes through. What lies on it as varnish has only one.
+// Metal has only one too, for nothing gets through to another.
 bool both_surfaces = true;
-vec3 by_pane(vec3 once) { return both_surfaces ? 2.0 / (1.0 + once) : vec3(1.0); }  // so many times as much as one surface
-float into_pane(float once) { return both_surfaces ? 1.0 / (1.0 + once) : 1.0; }
+float goes_through = 0.0;  // of the light that gets into the glass. The rest comes back in its colour. hidden_by_pane() says it
+vec3 by_second(vec3 once) { return both_surfaces ? (1.0 - once) / (1.0 + once) : vec3(0.0); }  // what it adds, as a part of what the first mirrors
+float into_pane(float once) { return (both_surfaces ? 1.0 / (1.0 + once) : 1.0) * (1.0 - goes_through); }
 #endif
 
 // How many of the tiny mirrors send light from there to the eye, and how many of them are seen. It is to be taken times what each mirrors, and the cosine to the light.
@@ -81,12 +83,14 @@ vec3 back_from_sun(vec3 colour, vec2 look, vec4 at_once, vec3 normal, vec3 to_ey
     const vec3 straight = mix(mirrors_so.rgb, colour, look.y);
     const float ends = mix(mirrors_so.w, 1.0, look.y);
     const vec3 back = comes_back(straight, ends, at_once.z);
-    vec3 mirrored = (straight + (ends - straight) * flatter(max(dot(half_way, to_sun), 0.0))) * by_tiny_mirrors(even, normal, half_way, across, along) + back * (at_once.x * from_sun.x / max(at_once.z, 1e-6));
+    const float flat_part = flatter(max(dot(half_way, to_sun), 0.0)), turned = by_tiny_mirrors(even, normal, half_way, across, along), again = at_once.x * from_sun.x / max(at_once.z, 1e-6);
+    vec3 mirrored = (straight + (ends - straight) * flat_part) * turned + back * again;
     const Inside way = inside_of(at_once);
     const float to_the_eye = goes_in(way, at_once.xy);
     float passes = to_the_eye * goes_in(way, from_sun.xy) / max(goes_in(way, at_once.zw), 1e-4);
 #ifdef PANE
-    mirrored *= by_pane(mirrored_in_all(straight, ends, back, at_once.xy));
+    const vec3 back_of_glass = comes_back(mirrors_so.rgb, mirrors_so.w, at_once.z);
+    mirrored += (1.0 - look.y) * by_second(mirrored_in_all(mirrors_so.rgb, mirrors_so.w, back_of_glass, at_once.xy)) * ((mirrors_so.rgb + (mirrors_so.w - mirrors_so.rgb) * flat_part) * turned + back_of_glass * again);
     passes *= into_pane(1.0 - to_the_eye);
 #endif
     return along * ((1.0 - look.y) * passes * colour + mirrored);
@@ -99,7 +103,8 @@ void back_from_around(vec3 colour, vec2 look, vec4 at_once, out vec3 mirrored, o
     mirrored = mirrored_in_all(straight, ends, comes_back(straight, ends, at_once.z), at_once.xy);
     inside = colour * ((1.0 - look.y) * into);
 #ifdef PANE
-    mirrored *= by_pane(mirrored);
+    const vec3 of_glass = mirrored_in_all(mirrors_so.rgb, mirrors_so.w, comes_back(mirrors_so.rgb, mirrors_so.w, at_once.z), at_once.xy);
+    mirrored += (1.0 - look.y) * of_glass * by_second(of_glass);
     inside *= into_pane(1.0 - into);
 #endif
 }

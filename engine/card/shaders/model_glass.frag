@@ -19,5 +19,6 @@ void main() {
         return;
     }
     const vec3 upright = normalize(normal);
-    colour = through_pane(light_from(material.rgb * material.a, look, upright, upright, from_eye, 1.0, true, vec3(0.0)), hidden_by_pane(1.0 - material.a, look, upright, from_eye), from_eye);
+    const float hidden = hidden_by_pane(1.0 - material.a, look, upright, from_eye);
+    colour = through_pane(light_from(material.rgb, look, upright, upright, from_eye, 1.0, true, vec3(0.0)), hidden, from_eye);
 }

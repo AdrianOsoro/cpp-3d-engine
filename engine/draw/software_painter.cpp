@@ -275,18 +275,27 @@ Vec3 SoftwarePainter::colour_of(const Face& face, Vec3 from_eye) const {
 }
 
 // As shaders/glass.glsl. A pane mirrors 2 / (1 + R) times what one surface mirrors, and 1 / (1 + R) times as much as there gets in; and black glass shows what is mirrored alone.
+// What is of metal has one surface, and nothing goes through it.
 SoftwarePainter::Pane SoftwarePainter::pane_of(const Face& face, Vec3 from_eye) const {
     Material painted = material_of(face.look), black = painted;
+    const float metal = painted.metal;
     if (painted.glows) {
         return {colour_of(face, from_eye), painted.opacity};
     }
     const std::uint32_t side = face.look >> 16 & 7;
     const Vec3 normal = side == kModelSide ? unpack_direction(face.look >> 19) : normal_of(static_cast<Side>(side));
+    const Vec3 of_metal = metal > 0 && !painted.glows ? [&] {
+        Material whole = painted;
+        whole.metal = 1;
+        return lit(whole, normal, from_eye, false, 1) * metal;
+    }()
+                                                      : Vec3{};
+    painted.metal = 0;
     painted.red *= painted.opacity, painted.green *= painted.opacity, painted.blue *= painted.opacity;
     black.red = black.green = black.blue = 0;
     black.metal = 0;
-    const float once = back_from_around(black, std::max(-dot(normal, unit(from_eye)), 1e-4F)).mirrored.x, hides = std::max(1 - (1 - painted.opacity) * (1 - once) / (1 + once), 1.0F / 64);
-    return {through_haze(day_, (lit(painted, normal, from_eye, false, 1) + lit(black, normal, from_eye, false, 1)) * (1 / ((1 + once) * hides)), from_eye), hides};
+    const float once = back_from_around(black, std::max(-dot(normal, unit(from_eye)), 1e-4F)).mirrored.x, hides = std::max(1 - (1 - metal) * (1 - painted.opacity) * (1 - once) / (1 + once), 1.0F / 64);
+    return {through_haze(day_, ((lit(painted, normal, from_eye, false, 1) + lit(black, normal, from_eye, false, 1)) * ((1 - metal) / (1 + once)) + of_metal) * (1 / hides), from_eye), hides};
 }
 
 // The sums of shaders/light.glsl, without the air before it.

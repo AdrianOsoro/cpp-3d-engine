@@ -1,11 +1,14 @@
 // What all panes have in common, whether cells, boxes or triangles make them. Define PANE before this: then surface.glsl counts both surfaces of a pane. Needs `frame`.
 #include "light.glsl"
 
-// How much a pane hides of what lies behind it. `clear`: of the light that gets in, so much goes on; the rest comes back in the colour of the glass.
+// How much a pane hides of what lies behind it. `clear`: of the light that gets in, so much goes on; the rest comes back in the colour of the glass. Nothing gets into metal.
+// To be called before the light is worked out, which has to know that too.
 // A little always, for what is mirrored is divided by it, see through_pane().
 float hidden_by_pane(float clear, vec2 look, vec3 normal, vec3 from_eye) {
     vec3 mirrored, inside;
-    back_from_around(vec3(1.0), vec2(look.x, 0.0), mirrored_at_once(look.x, max(dot(normal, -normalize(from_eye)), 1e-4)), mirrored, inside);
+    goes_through = 0.0;
+    back_from_around(vec3(1.0), look, mirrored_at_once(look.x, max(dot(normal, -normalize(from_eye)), 1e-4)), mirrored, inside);
+    goes_through = clear;
     return max(1.0 - clear * inside.x, 1.0 / 64.0);
 }
 

@@ -5,12 +5,15 @@
 #include <cmath>
 #include <memory>
 #include <print>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "engine/base/jobs.hpp"
 #include "engine/card/card_painter.hpp"
+#include "engine/draw/software_painter.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/view/model.hpp"
@@ -64,7 +67,7 @@ Mesh pane_of_cells(std::uint16_t material, std::span<const int> at) {
     return std::make_unique<Mesher>()->build(LookTable(looks), *all, {});
 }
 
-float to_light(float shown) { return (shown <= 0.04045F ? shown / 12.92F : std::pow((shown + 0.055F) / 1.055F, 2.4F)) / kExposure; }
+float to_light(float shown, float exposure = kExposure) { return (shown <= 0.04045F ? shown / 12.92F : std::pow((shown + 0.055F) / 1.055F, 2.4F)) / exposure; }
 
 class Stage {
 public:
@@ -171,6 +174,56 @@ void test_two_surfaces(Card& card) {
     }
 }
 
+// White things in light that is the same from everywhere cannot be seen: what they swallow is missing, and what they make is too much. Also where they are half
+// clear, and half or all of metal, which lets nothing through.
+void test_no_light_made(Card& card) {
+    constexpr float kLess = 0.7F;
+    Daylight day = even();
+    day.exposure = -kLess;  // without the film
+    Jobs jobs;
+    SoftwarePainter slow(kEdge, kEdge, jobs);
+    CardPainter fast(card, kEdge, kEdge, 1);
+    fast.draw_film(false), fast.draw_clouds(false, Clouds::at_once), fast.draw_shadows(ShadowQuality::off);
+    slow.use_daylight(day);
+    day.exposure = kLess;
+    fast.use_daylight(day);
+    const ShapeHandle box = fast.keep_shape(rounded_box({1, 1, 1}, 0.0001F, 8));
+    float most = 0;
+    for (const float turned : {0.0F, 60.0F, 75.0F}) {
+        const float across = std::cos(turned * 0.01745329F), aside = std::sin(turned * 0.01745329F);
+        const Camera camera = Camera::looking({static_cast<double>(5 * aside), 0, static_cast<double>(5 * across)}, {0, 0, 0}, 2, kEdge, kEdge);
+        for (const float metal : {0.0F, 0.5F, 1.0F}) {
+            for (const float opacity : {0.1F, 0.5F, 0.9F}) {
+                const Material white{.red = 1, .green = 1, .blue = 1, .opacity = opacity, .rough = 0.1F, .metal = metal};
+                const std::array materials{Material{}, white};
+                constexpr int kBack = 0;
+                const Mesh mesh = pane_of_cells(1, {&kBack, 1});
+                const auto middle = [](std::span<const std::uint8_t> picture) { return to_light(static_cast<float>(picture[(kEdge / 2 * kEdge + kEdge / 2) * 3 + 1]) / 255, kLess); };
+                std::array<float, 3> got{};
+                for (Painter* const painter : {static_cast<Painter*>(&slow), static_cast<Painter*>(&fast)}) {
+                    painter->use_materials(materials);
+                    const MeshHandle kept = painter->keep(mesh);
+                    painter->draw(camera, std::array{DrawItem{kept, {-static_cast<double>(kHalf), -static_cast<double>(kHalf), -static_cast<double>(kCell)}, kCell, 0}});
+                    got[painter == &fast ? 1 : 0] = painter == &fast ? middle(fast.rgb()) : middle(slow.rgb());
+                    painter->forget(kept);
+                }
+                const ShapeThing thing{.at = sized(placement({{0, 0, -0.005}, {}}, camera.eye), {kHalf, kHalf, 0.005F}), .surface = {.rough = 0.1F, .metal = metal, .clear = 1 - opacity}};
+                fast.place_shapes(std::array{ShapeGroup{.shape = box, .things = {&thing, 1}}});
+                fast.draw(camera, {});
+                got[2] = middle(fast.rgb());
+                fast.place_shapes({});
+                const float off = std::ranges::max(got | std::views::transform([](float light) { return std::abs(light - 1); }));
+                most = std::max(most, off);
+                if (off > 0.012F) {
+                    std::println("white, {} of it metal, covers {}, seen {} degrees from its normal: {:.3f} from 1 on the processor, {:.3f} of cells on the card, {:.3f} as a shape", metal, opacity, turned, got[0], got[1], got[2]);
+                }
+            }
+        }
+    }
+    std::println("white panes, of glass and of metal, give back all light but for {:.4f} of it at most", most);
+    CHECK(most < 0.012F);  // a step of 255 is 0.009 there
+}
+
 // What a pane adds, and how much of what is behind it passes.
 struct Measured {
     Vec3 adds, passes;
@@ -245,6 +298,7 @@ int main() {
     }
     keep_driver_loaded();
     test_two_surfaces(*card);
+    test_no_light_made(*card);
     test_orders(*card);
     test_between(*card);
 }

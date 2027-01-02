@@ -89,7 +89,7 @@ vec4 colour_of_mapped_glass() {
     if (varnished_over) {
         lay_varnish(upright_side());
     }
-    vec3 light = light_from(here.colour * (1.0 - over.x), here.look, here.upright, side, from_eye, here.corners, true, vec3(0.0)) + glow_here();
+    vec3 light = light_from(here.colour, here.look, here.upright, side, from_eye, here.corners, true, vec3(0.0)) + glow_here();
     if (varnished_over) {
         arrived *= here.corners, mirrors_so = kAsGlass, both_surfaces = false;
         light = varnished(light, upright_side(), side);
