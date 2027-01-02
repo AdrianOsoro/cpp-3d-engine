@@ -22,7 +22,7 @@ void CardParts::list_commands(CardView& view, const Camera& camera, std::span<co
         view.seen_before.clear();
     }
     view.glass_commands.clear();
-    view.glass_runs.clear();
+    view.panes.clear();
     view.numbers.triangles = 0;
     view.numbers.sections = items.size();
     view.numbers.things_seen_before = view.numbers.things_begun_anew = 0;
@@ -52,7 +52,7 @@ void CardParts::list_commands(CardView& view, const Camera& camera, std::span<co
         std::uint32_t from = 0, to = 0;  // parts that follow one another go in one command
         const auto end_command = [&](std::vector<Command>& list) {
             if (to > from) {
-                list.push_back({(to - from) * 6, 1, 0, static_cast<Sint32>((mesh.first + from) * 4), &list == &view.glass_commands ? i : place});
+                list.push_back({(to - from) * 6, 1, 0, static_cast<Sint32>((mesh.first + from) * 4), place});
                 view.numbers.triangles += std::size_t{to - from} * 2;
             }
             from = to = 0;
@@ -83,24 +83,69 @@ void CardParts::list_commands(CardView& view, const Camera& camera, std::span<co
         end_command(solid);
         add_sides(cut_out, kCutOut, kAll);
         end_command(cut_out);
-        add(view.glass_commands, kGlass);
-        end_command(view.glass_commands);
     }
     view.section_places.insert(view.section_places.end(), view.thing_places.begin(), view.thing_places.end());
     std::ranges::sort(view.seen_now, {}, &SeenThing::key);
-    std::ranges::reverse(view.glass_commands);  // from far to near
-    for (std::uint32_t i = 0; i < view.glass_commands.size(); ++i) {
-        const std::uint32_t block = kept.find(items[view.glass_commands[i].first_instance].mesh)->block;
-        if (view.glass_runs.empty() || view.glass_runs.back().block != block) {
-            view.glass_runs.push_back({block, i, 0});
-        }
-        ++view.glass_runs.back().count;
-    }
     view.waters.list(*this, camera, items);
+    list_panes(view, camera, items);
     view.numbers.commands = view.glass_commands.size() + view.waters.commands().size();
     for (std::size_t i = 0; i < blocks.size(); ++i) {
         view.numbers.commands += view.solid_commands[i].size() + view.cut_out_commands[i].size() + view.thing_solid_commands[i].size() + view.thing_cut_out_commands[i].size();
     }
+}
+
+void CardParts::list_panes(CardView& view, const Camera& camera, std::span<const DrawItem> items) {
+    std::vector<Pane>& here = view.panes_here;
+    std::uint32_t water = 0;  // commands
+    for (auto i = static_cast<std::uint32_t>(items.size()); i-- > 0;) {
+        const bool wet = water < view.waters.of_cells() && view.waters.commands()[water].first_instance == i;
+        const Kept* const mesh = kept.find(items[i].mesh);
+        if (mesh == nullptr || (mesh->glass.empty() && !wet)) {
+            continue;
+        }
+        const Vec3 corner = items[i].corner - camera.eye;
+        const float sixteenth = items[i].cell / kFine;
+        here.clear();
+        for (const Panes& glass : mesh->glass) {
+            const Pane pane{.low = corner + glass.low * sixteenth, .high = corner + glass.high * sixteenth, .kind = PaneKind::glass_of_cells, .block = mesh->block, .first = static_cast<std::uint32_t>(&glass - mesh->glass.data())};
+            const auto across = [&](Vec3 v) { return axis_of(glass.side) == 0 ? v.x : axis_of(glass.side) == 1 ? v.y : v.z; };
+            if (is_positive(glass.side) ? across(pane.low) < 0 : across(pane.high) > 0) {  // else all of it looks away
+                here.push_back(pane);
+            }
+        }
+        if (wet) {
+            here.push_back({.low = corner + mesh->water.low * sixteenth, .high = corner + mesh->water.high * sixteenth, .kind = PaneKind::water_of_cells, .block = mesh->block, .first = water++});
+        }
+        view.panes.sort_section(here);
+        for (Pane& pane : here) {
+            if (pane.kind == PaneKind::glass_of_cells) {
+                const Panes& glass = mesh->glass[pane.first];
+                pane.first = static_cast<std::uint32_t>(view.glass_commands.size());
+                view.glass_commands.push_back({glass.count * 6, 1, 0, static_cast<Sint32>((mesh->first + glass.first) * 4), i});
+                view.numbers.triangles += std::size_t{glass.count} * 2;
+            }
+        }
+        view.panes.add_section(here);
+    }
+}
+
+void CardParts::add_panes(CardView& view, const Camera& camera) {
+    const std::span<const WaterSurface> surfaces = view.waters.surfaces();
+    for (std::uint32_t i = 0; i < surfaces.size(); ++i) {
+        const auto [low, high] = box_of(surfaces[i], camera.eye);
+        view.panes.add_surface({.low = low, .high = high, .kind = PaneKind::water_surface, .first = i});
+    }
+    const auto add = [&](std::span<const PlacedPane> panes, PaneKind kind) {
+        for (std::uint32_t i = 0; i < panes.size(); ++i) {
+            const Vec3 round{panes[i].radius, panes[i].radius, panes[i].radius};
+            view.panes.add_thing({.low = panes[i].middle - round, .high = panes[i].middle + round, .kind = kind, .first = i}, panes[i].into);
+        }
+    };
+    if (view.framed) {
+        view.panes.add_thing({.low = view.framed->low - camera.eye, .high = view.framed->high - camera.eye, .kind = PaneKind::outline});
+    }
+    add(view.models.panes(), PaneKind::model);
+    add(view.shapes.panes(), PaneKind::shape);
 }
 
 void CardParts::find_old_place(CardView& view, const DrawItem& item, const Camera& camera) {
@@ -160,7 +205,7 @@ void CardParts::send_lists(CardView& view, SDL_GPUCommandBuffer* buffer) {
     std::ranges::for_each(view.cut_out_commands, put);
     std::ranges::for_each(view.thing_solid_commands, put);
     std::ranges::for_each(view.thing_cut_out_commands, put);
-    put(view.glass_commands);
+    put(view.glass_commands);  // these two by their place in PaneOrder
     put(view.waters.commands());
     put(view.old_places);
     SDL_UnmapGPUTransferBuffer(device, view.lists.get());

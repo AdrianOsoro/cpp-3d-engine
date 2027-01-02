@@ -16,6 +16,7 @@ struct CardNumbers {
     std::size_t moving_shadow_maps = 0;                                // the same, for what moves
     std::size_t lamp_shadow_maps = 0;                                  // the same, for lamps: sheets with six fields each
     std::size_t shadow_bytes = 0;                                      // on the card, for all maps of this view
+    std::size_t shape_bytes = 0, picture_bytes = 0;                    // on the card, for all shapes of triangles kept, and for all pictures on surfaces
 };
 
 enum class Clouds : std::uint8_t { at_once, little_by_little };

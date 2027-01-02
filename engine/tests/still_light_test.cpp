@@ -2,8 +2,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 #include <print>
+#include <variant>
 #include <vector>
 
 #include "engine/base/jobs.hpp"
@@ -12,6 +14,7 @@
 #include "engine/still/still_renderer.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/view/daylight.hpp"
+#include "engine/view/packed_texture.hpp"
 
 using namespace engine;
 using namespace engine::still;
@@ -228,6 +231,34 @@ void names_what_is_missing(Jobs& jobs) {
     CHECK(throws<std::invalid_argument>([&] { trace(World{}, Beyond(night()), view.camera, 0, 5, {}, jobs); }));
 }
 
+// It draws every thing whole and reads no packed picture: given either, it shows what it shows of the thing without levels and of the same picture unpacked.
+void levels_and_packed_pictures(Jobs& jobs) {
+    Image colours{16, 16, std::vector<std::uint8_t>(1024)}, other = colours;
+    for (std::size_t i = 0; i < colours.rgba.size(); ++i) {
+        colours.rgba[i] = static_cast<std::uint8_t>(i % 4 == 3 ? 255 : 40 + i / 8), other.rgba[i] = static_cast<std::uint8_t>(i % 4 == 3 ? 255 : 220 - i / 8);
+    }
+    const PackedTexture packed = packed_texture(colours, jobs), to = packed_texture(other, jobs);
+    Shape shape = plate(1);
+    for (ShapeCorner& corner : shape.corners) {
+        corner.texture = {corner.at.x / 2 + 0.5F, corner.at.z / 2 + 0.5F};
+    }
+    const ShapeLevels levels{.triangles = {0, 1, 2}, .levels = {{.first = 0, .count = 3, .error = 0.001F, .seen = 0.001F}}, .middle = {}, .half = {1, 0, 1}};
+    const auto seen = [&](bool as_it_came, bool changed) {
+        Scene scene(jobs, {.paths = 4, .even_light = kWhole});
+        StillRenderer& by = scene.renderer;
+        const TextureId colour = as_it_came ? by.keep(packed) : by.keep(std::get<Image>(plain(packed)));
+        if (changed) {
+            as_it_came ? by.change(colour, to) : by.change(colour, std::get<Image>(plain(to)));
+        }
+        SurfaceMaterial material{.surface = white()};
+        material.colour = colour;
+        scene.snapshot.add({.at = {}, .mesh = as_it_came ? by.keep(shape, levels) : by.keep(shape), .material = by.keep(material)});
+        return scene.draw(looking({0, 3, 0.01}, {}, 30)).light.pixels;
+    };
+    const auto before = seen(true, false), after = seen(true, true);
+    CHECK(before == seen(false, false) && after == seen(false, true) && before != after);
+}
+
 }  // namespace
 
 int main() {
@@ -239,6 +270,7 @@ int main() {
     day_is_as_daylight_says(jobs);
     closed_room_is_dark(jobs);
     white_furnace(jobs);
+    levels_and_packed_pictures(jobs);
     threads_change_nothing();
     names_what_is_missing(jobs);
     error_falls(jobs);

@@ -16,6 +16,7 @@
 #   engine/view, platform, draw      other parts of engine/, but never the adapter
 #                                    Who draws without cells gets no header of engine/voxel, not even by way of another: `with_cells` below names those that may
 #   engine/render                    base, animation, itself, and the headers of view/ without cells: what a picture shows, for any kind of game
+#   engine/cells                     base, voxel, render and itself: what a picture shows of worlds made of cells, and who keeps it. render never knows it
 #   engine/scene                     base, things, render and itself: things in files, and from there into a picture. Not a part of things, which has to do without render
 #   engine/still                     base, render, the headers of view/ without cells, and itself: true pictures on the processor, for any kind of game. No SDL, no card
 #   engine/still/cells               the same, and voxel and platform: what draws worlds of cells with it
@@ -152,6 +153,7 @@ set(free_of_cells ${drawing})
 list(FILTER free_of_cells INCLUDE REGEX "^view/")
 list(JOIN free_of_cells "|" free_of_cells)
 check("^engine/((base|animation|render)/|(${free_of_cells})\\.hpp$)" ${ROOT}/engine/render)
+check("^engine/(base|voxel|render|cells)/" ${ROOT}/engine/cells)
 check("^engine/(base|things|render|scene)/" ${ROOT}/engine/scene)
 # files_in() looks into folders within folders, and what has to do with cells lies in such a one.
 file(GLOB still_files ${ROOT}/engine/still/*.cpp ${ROOT}/engine/still/*.hpp)

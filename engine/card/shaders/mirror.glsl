@@ -67,7 +67,8 @@ vec4 mirrored_in_picture(vec3 from_eye, vec3 side, vec3 direction, float spread)
     }
     const vec3 a = on_picture_before(p), way = on_picture_before(p + d * ends) - a;
     // As far as the edge of the picture and no further.
-    const vec2 to_edge = (mix(vec2(0.0), vec2(1.0), greaterThan(way.xy, vec2(0.0))) - a.xy) / mix(way.xy, vec2(1e-6), lessThan(abs(way.xy), vec2(1e-6)));
+    // A look that stays in one column or row reaches no edge there, and rounding alone says on which side: so first a number to divide by, and the edge after its sign.
+    const vec2 moves = mix(way.xy, vec2(1e-6), lessThan(abs(way.xy), vec2(1e-6))), to_edge = (mix(vec2(0.0), vec2(1.0), greaterThan(moves, vec2(0.0))) - a.xy) / moves;
     const float most = min(1.0, min(to_edge.x, to_edge.y));
     if (most <= 0.0) {
         return vec4(0.0);

@@ -16,7 +16,7 @@ struct Options {
     int width = 1280, height = 800;
     From from;
     double hour = 14;
-    bool smooth = true, bare = false, careful = false;
+    bool smooth = true, bare = false, whole = false, careful = false;
     Materials materials = Materials::point_by_point;
     std::size_t movement = 0;  // counted from 0, unlike on the command line
     double second = 0;         // of that movement, where it stands still

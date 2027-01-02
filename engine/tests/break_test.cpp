@@ -262,30 +262,51 @@ void test_joined_once() {
     CHECK(plan.seams.size() == 13);
 }
 
+struct Dropped {
+    std::size_t seams, open, bodies, awake;
+};
+Dropped drop_pallet(float high) {
+    World world;
+    floor_under(world, kFar);
+    BreakPlan plan;  // a pallet: three beams and five planks across
+    std::vector<std::vector<std::uint32_t>> beams;
+    for (int i = 0; i < 3; ++i) {
+        beams.push_back(add_beam(plan, {-1, 0.05f, static_cast<float>(i) - 1}, {1, 0.05f, static_cast<float>(i) - 1}, {0, 1, 0}, 0.1f, 0.1f, 5, wood_joint));
+    }
+    for (int i = 0; i < 5; ++i) {
+        add_beam(plan, {static_cast<float>(i) * 0.4f - 0.8f, 0.115f, -1.05f}, {static_cast<float>(i) * 0.4f - 0.8f, 0.115f, 1.05f}, {0, 1, 0}, 0.2f, 0.03f, 5, wood_joint);
+    }
+    const std::size_t beams_only = plan.seams.size();
+    join_flush(plan, {1e6f, 1e7f, 1e6f});
+    CHECK(plan.seams.size() > beams_only + 14);
+    Breakable pallet(world, plan, {kFar + Vec3{0, high, 0}, turn_about(unit(Vec3{1, 0.3f, 0.5f}), high > 1 ? 0.5f : 0)});
+    run(world, pallet, 8);
+    return {pallet.plan().seams.size(), pallet.open_seams(), pallet.clumps(), world.awake()};
+}
+
 // The faster it hits the ground the more of it breaks; put down gently it stays whole.
 void test_falls() {
     std::size_t before = 0;
     for (const float high : {0.02f, 3.0f, 15.0f}) {
-        World world;
-        floor_under(world, kFar);
-        BreakPlan plan;  // a pallet: three beams and five planks across
-        std::vector<std::vector<std::uint32_t>> beams;
-        for (int i = 0; i < 3; ++i) {
-            beams.push_back(add_beam(plan, {-1, 0.05f, static_cast<float>(i) - 1}, {1, 0.05f, static_cast<float>(i) - 1}, {0, 1, 0}, 0.1f, 0.1f, 5, wood_joint));
-        }
-        for (int i = 0; i < 5; ++i) {
-            add_beam(plan, {static_cast<float>(i) * 0.4f - 0.8f, 0.115f, -1.05f}, {static_cast<float>(i) * 0.4f - 0.8f, 0.115f, 1.05f}, {0, 1, 0}, 0.2f, 0.03f, 5, wood_joint);
-        }
-        const std::size_t beams_only = plan.seams.size();
-        join_flush(plan, {1e6f, 1e7f, 1e6f});
-        CHECK(plan.seams.size() > beams_only + 14);
-        Breakable pallet(world, plan, {kFar + Vec3{0, high, 0}, turn_about(unit(Vec3{1, 0.3f, 0.5f}), high > 1 ? 0.5f : 0)});
-        run(world, pallet, 8);
-        std::println("a pallet from {} m: {} of {} seams open, {} bodies", high, pallet.open_seams(), pallet.plan().seams.size(), pallet.clumps());
-        CHECK(high > 1 ? pallet.open_seams() > before : pallet.open_seams() == 0);
-        CHECK(world.awake() == 0);
-        before = pallet.open_seams();
+        const Dropped is = drop_pallet(high);
+        std::println("a pallet from {} m: {} of {} seams open, {} bodies", high, is.open, is.seams, is.bodies);
+        CHECK(high > 1 ? is.open > before : is.open == 0);
+        CHECK(is.awake == 0);
+        before = is.open;
     }
+}
+
+// Its planks come to lie on each other in another way from each height, and in each of them they come to rest.
+void test_pieces_sleep() {
+    int restless = 0;
+    for (int i = 0; i < 40; ++i) {
+        const float high = 3 + 0.35f * static_cast<float>(i);
+        if (const Dropped is = drop_pallet(high); is.awake > 0) {
+            std::println("a pallet from {} m: {} of {} bodies are awake after eight seconds", high, is.awake, is.bodies);
+            ++restless;
+        }
+    }
+    CHECK(restless == 0);
 }
 
 void test_same_on_threads() {
@@ -329,6 +350,7 @@ int main() {
     test_joined_once();
     test_energy();
     test_falls();
+    test_pieces_sleep();
     test_same_on_threads();
     std::println("break_test: all good");
 }

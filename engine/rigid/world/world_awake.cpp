@@ -14,6 +14,8 @@ namespace {
 constexpr float kStill = 0.05f;        // metres a second at the farthest corner
 constexpr float kTrembles = 0.01f;     // metres: a jointed body that stays within that is still as well, however fast
 constexpr float kStillFor = 0.5f;      // seconds
+constexpr float kNowhere = 0.00125f;   // metres: who stays within that all the time only trembles, as thin planks on each other do for ever. Who starts with 1 cm/s2 gets farther.
+constexpr float kOfReach = 0.005f;     // but for a die that would be far: no more than that of the way from its middle to its farthest corner
 constexpr float kCreptBy = 0.01f;      // metres in that time: who goes farther is on its way. Less will not do, in a pile that settles each layer sinks into the next by 0.9 mm a second
 constexpr float kCarried = 0.5f;       // of its weight
 constexpr float kBalanced = 0.025f;    // metres a second squared that are left of lift and weight: a boat is within a millimetre of where it floats at rest
@@ -208,7 +210,7 @@ bool World::lies_still(const Body& b, Held held) const {
         case Held::by_contacts: break;
     }
     // Slow, or going nowhere: where a joint wants one thing and an edge another, a hand may tremble for ever.
-    return (fast < slow && gains < kGains * faster && gone < std::max(kCreptBy * size_of(b), kRoundedOff * b.reach)) || (jointed && gone < kTrembles);
+    return (fast < slow && gains < kGains * faster && gone < std::max(kCreptBy * size_of(b), kRoundedOff * b.reach)) || gone < (jointed ? kTrembles : std::min(kNowhere, kOfReach * b.reach));
 }
 
 void World::fall_asleep(float seconds) {
