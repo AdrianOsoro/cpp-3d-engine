@@ -242,7 +242,7 @@ void levels_and_packed_pictures(Jobs& jobs) {
     for (ShapeCorner& corner : shape.corners) {
         corner.texture = {corner.at.x / 2 + 0.5F, corner.at.z / 2 + 0.5F};
     }
-    const ShapeLevels levels{.triangles = {0, 1, 2}, .levels = {{.first = 0, .count = 3, .error = 0.001F}}, .middle = {}, .half = {1, 0, 1}};
+    const ShapeLevels levels{.triangles = {0, 1, 2}, .levels = {{.first = 0, .count = 3, .error = 0.001F, .seen = 0.001F}}, .middle = {}, .half = {1, 0, 1}};
     const auto seen = [&](bool as_it_came, bool changed) {
         Scene scene(jobs, {.paths = 4, .even_light = kWhole});
         StillRenderer& by = scene.renderer;
