@@ -161,6 +161,7 @@ void build_trees(Town& to, const MapCut& cut, const Land& land) {
     constexpr Kind kPlane{.leaves = Stuff::leaves, .tall = 15, .trunk = 0.27F, .fork = 3.6F, .wide = 5.6F, .low = 4, .boughs = 6, .clumps = 120, .cards = 8, .card = 0.52F};
     constexpr Kind kGum{.leaves = Stuff::leaves_pale, .tall = 17, .trunk = 0.24F, .fork = 6.2F, .wide = 4.2F, .low = 7, .boughs = 5, .clumps = 64, .cards = 8, .card = 0.48F};
     std::vector<Stamp> stamps;
+    stamps.reserve(8);
     for (std::uint32_t i = 0; i < 3; ++i) {
         stamps.push_back(grown(std::format("plane tree {}", i), kPlane, 11 + i));
     }

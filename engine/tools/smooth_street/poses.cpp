@@ -56,7 +56,7 @@ void Poser::walk_as(float swing, float lean, std::span<BonePose> stance) const {
 void Poser::lay(Doing what, double seconds, float of_own, std::span<BonePose> stance, std::span<BonePose> stood) const {
     const auto slow = [&](double a_second, float from) { return static_cast<float>(std::sin(6.2832 * (seconds * a_second + static_cast<double>(of_own + from)))); };
     switch (what) {
-    case Doing::nothing: break;
+    case Doing::nothing:
     case Doing::carries: break;  // walk_as() did it
     case Doing::talks: {
         const float speaks = 0.4F + 0.6F * now_and_then(seconds, 7, 0.7F, of_own), beat = slow(0.9, 0) * 0.05F + slow(1.7, 0.3F) * 0.03F;
