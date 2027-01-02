@@ -44,6 +44,7 @@ public:
         }
         return static_cast<MeshId>(new_in(meshes));
     }
+    MeshId keep(const Shape& mesh, const ShapeLevels&) override { return keep(mesh); }
     void change(MeshId, std::span<const ShapeCorner>) override {}
     void forget(MeshId one) override { CHECK(meshes.erase(static_cast<std::uint32_t>(one)) == 1); }
     MaterialId keep(const SurfaceMaterial& one) override { return looks.push_back(one), static_cast<MaterialId>(new_in(materials)); }
