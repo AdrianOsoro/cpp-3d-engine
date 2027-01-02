@@ -22,6 +22,6 @@ struct Frame {
     // Where the surroundings were taken, for surroundings.glsl: their box and that place, from the eye; w of the first: 1 if there are any.
     vec4 around_low, around_high, around_at;
     // The light that surfaces throw on each other, for probes.glsl. Where its first probe is, from the eye; w: probes for each metre, or 0 if there are none. How
-    // many each way. Then the same of the coarse grid round it.
+    // many each way; w: 1 if walls stand between its probes. Then the same of the coarse grid round it.
     vec4 probes_low, probes_size, wide_low, wide_size;
 };

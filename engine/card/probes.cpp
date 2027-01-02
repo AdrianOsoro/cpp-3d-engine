@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <ranges>
 #include <span>
 #include <utility>
 
@@ -29,7 +30,37 @@ void CardProbes::make_picture(const std::array<Uint32, 3>& size) {
     size_ = size;
 }
 
+// How walls lie behind the light in the same stack, point after point, see probes.glsl. A half float counts exactly only up to 2048, so a place is two of them.
+void CardProbes::note(const ProbeWalls* walls) {
+    walls_.clear();
+    if (walls == nullptr || walls->empty()) {
+        return;
+    }
+    constexpr std::size_t kEach = 1024, kTwo = 2;  // points for a cut, and for a piece
+    const std::size_t cuts = walls->cubes().size(), pieces = cuts + kTwo * walls->cuts().size();
+    const auto place = [&](std::int32_t number) {
+        const std::size_t at = number >= 0 ? cuts + kTwo * static_cast<std::size_t>(number) : pieces + kTwo * static_cast<std::size_t>(~number);
+        const auto high = static_cast<float>(at / kEach);
+        return std::array{static_cast<Half>(number >= 0 ? high : -high - 1), static_cast<Half>(at % kEach)};
+    };
+    for (const std::int32_t cube : walls->cubes()) {
+        const std::array<Half, 2> to = cube == ProbeWalls::kWhole ? std::array<Half, 2>{} : place(cube);
+        walls_.push_back({to[0], to[1], static_cast<Half>(cube == ProbeWalls::kWhole ? 0 : 1), 0});
+    }
+    for (const ProbeWalls::Cut& cut : walls->cuts()) {
+        const std::array<Half, 2> before = place(cut.before), behind = place(cut.behind);
+        walls_.push_back({static_cast<Half>(cut.normal.x), static_cast<Half>(cut.normal.y), static_cast<Half>(cut.normal.z), static_cast<Half>(cut.far)});
+        walls_.push_back({before[0], before[1], behind[0], behind[1]});
+    }
+    for (const ProbeShares& piece : walls->pieces()) {
+        for (const std::size_t first : {0U, 4U}) {
+            walls_.push_back({static_cast<Half>(piece[first]), static_cast<Half>(piece[first + 1]), static_cast<Half>(piece[first + 2]), static_cast<Half>(piece[first + 3])});
+        }
+    }
+}
+
 // In each picture lies what one grid has on one side at one height: first all of the fine grid, side after side, then all of the coarse one.
+// Then come the walls.
 void CardProbes::take(const LightProbes& light) {
     if (light.probes.empty()) {
         box_ = wide_ = {};
@@ -38,7 +69,10 @@ void CardProbes::take(const LightProbes& light) {
     }
     const ProbeBox none{.low = {}, .counts = {}, .apart = 1}, &wide = light.wide_probes.empty() ? none : light.wide;
     const auto larger = [](std::int32_t a, std::int32_t b) { return static_cast<Uint32>(std::max(a, b)); };
-    const std::array<Uint32, 3> size{larger(light.box.counts.x, wide.counts.x), larger(light.box.counts.z, wide.counts.z), static_cast<Uint32>(light.box.counts.y + wide.counts.y) * kSides};
+    note(light.walls);
+    std::array<Uint32, 3> size{larger(light.box.counts.x, wide.counts.x), larger(light.box.counts.z, wide.counts.z), static_cast<Uint32>(light.box.counts.y + wide.counts.y) * kSides};
+    const std::size_t a_picture = std::size_t{size[0]} * size[1], walls_at = a_picture * size[2] * 4;
+    size[2] += static_cast<Uint32>((walls_.size() + a_picture - 1) / a_picture);
     const std::size_t numbers = std::size_t{size[0]} * size[1] * size[2] * 4;
     if (size != size_) {
         CardTransfer way = make_transfer(device_, "thrown light", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, static_cast<std::uint32_t>(numbers * sizeof(Half)));
@@ -61,6 +95,7 @@ void CardProbes::take(const LightProbes& light) {
     };
     put(light.box, light.probes);
     put(wide, light.wide_probes);
+    std::ranges::copy(std::as_const(walls_) | std::views::join, to_send_.begin() + static_cast<std::ptrdiff_t>(walls_at));
     box_ = light.box, wide_ = wide;
 }
 
@@ -95,7 +130,7 @@ std::array<std::array<float, 4>, 4> CardProbes::frame(Place eye) const {
         return {};
     }
     const auto many = [](Int3 counts) { return Vec3{static_cast<float>(counts.x), static_cast<float>(counts.y), static_cast<float>(counts.z)}; };
-    return {four(box_.low - eye, 1 / box_.apart), four(many(box_.counts), 0), four(wide_.low - eye, wide_.counts.x == 0 ? 0 : 1 / wide_.apart), four(many(wide_.counts), 0)};
+    return {four(box_.low - eye, 1 / box_.apart), four(many(box_.counts), walls_.empty() ? 0.0F : 1.0F), four(wide_.low - eye, wide_.counts.x == 0 ? 0 : 1 / wide_.apart), four(many(wide_.counts), 0)};
 }
 
 }  // namespace engine

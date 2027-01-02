@@ -12,6 +12,8 @@ namespace {
 constexpr float kFar = 1000;        // metres, and then there is only the sky
 constexpr float kOff = 0.002F;      // so far before a surface a ray to the sun begins, or it would meet that surface itself
 constexpr float kAside = 0.3F;      // of the way between two probes: so far before a surface its light is looked up, or probes behind it would count
+constexpr float kBeside = 0.015F;   // of the way between two probes: so far before a surface it is asked on which side of a wall that is
+constexpr float kAtLeast = 0.002F;  // a probe that is the only one to see a point counts, however far it is
 constexpr float kHardlyAny = 0.002F; // of the brightest light there is: what comes after that nobody sees
 constexpr float kMostBehind = 0.1F; // if more of what a probe sees shows its back, the probe lies within something
 
@@ -29,7 +31,7 @@ struct Found {
 std::size_t size_of(const ProbeBox& box) { return static_cast<std::size_t>(box.counts.x) * static_cast<std::size_t>(box.counts.y) * static_cast<std::size_t>(box.counts.z); }
 
 // `at`: from the box's low corner, in metres. `slowly`: there is something round this grid, and not only the sky.
-Found look_up(const ProbeBox& box, std::span<const Probe> probes, bool slowly, Vec3 at, Vec3 normal) {
+Found look_up(const ProbeBox& box, std::span<const Probe> probes, const ProbeWalls* walls, bool slowly, Vec3 at, Vec3 normal) {
     const Vec3 in = (at + normal * (kAside * box.apart)) * (1 / box.apart);
     const Vec3 last{static_cast<float>(box.counts.x - 1), static_cast<float>(box.counts.y - 1), static_cast<float>(box.counts.z - 1)};
     const auto beyond = [](float x, float end) { return std::max(-x, x - end); };
@@ -45,17 +47,26 @@ Found look_up(const ProbeBox& box, std::span<const Probe> probes, bool slowly, V
     const auto cell = [](float x, float end) { return std::min(static_cast<std::int32_t>(x), static_cast<std::int32_t>(end) - 1); };
     const Int3 low{cell(held.x, last.x), cell(held.y, last.y), cell(held.z, last.z)};
     const Vec3 part = held - Vec3{static_cast<float>(low.x), static_cast<float>(low.y), static_cast<float>(low.z)};
+    const Vec3 before = at * (1 / box.apart) + normal * kBeside;
+    const ProbeShares* const seen = walls == nullptr || walls->empty() ? nullptr : walls->shares(low, before - (held - part));
+    if (seen != nullptr && std::max({beyond(before.x, last.x), beyond(before.y, last.y), beyond(before.z, last.z)}) > ProbeWalls::kOutside) {
+        return {};  // on which side of the wall, nobody has looked
+    }
     Found found;
     float all = 0;
     for (int corner = 0; corner < 8; ++corner) {
         const int x = corner & 1, y = (corner >> 1) & 1, z = corner >> 2;
         const Probe& one = probes[static_cast<std::size_t>(((low.y + y) * box.counts.z + low.z + z) * box.counts.x + low.x + x)];
-        const float share = (x != 0 ? part.x : 1 - part.x) * (y != 0 ? part.y : 1 - part.y) * (z != 0 ? part.z : 1 - part.z) * one.counts;
+        const float near_by = (x != 0 ? part.x : 1 - part.x) * (y != 0 ? part.y : 1 - part.y) * (z != 0 ? part.z : 1 - part.z);
+        const float share = (seen == nullptr ? near_by : std::max(near_by, kAtLeast) * (*seen)[static_cast<std::size_t>(corner)]) * one.counts;
         if (share > 0) {
             found.light = found.light + on_side(one.light, normal) * share, all += share;
         }
     }
-    if (all < 1.0F / 256) {
+    if (seen != nullptr && all == 0) {
+        return {.light = {}, .known = inside};  // walls all round, and no probe within them: no light gets there
+    }
+    if (seen == nullptr && all < 1.0F / 256) {
         return {};
     }
     return {found.light * (1 / all), inside};
@@ -65,11 +76,11 @@ Vec3 over(const Found& found, Vec3 round) { return found.known == 1 ? found.ligh
 
 // `at`: from the low corner of the fine grid.
 Vec3 light_at(const LightProbes& all, const Daylight& day, Vec3 at, Vec3 normal) {
-    const Found fine = all.probes.empty() ? Found{} : look_up(all.box, all.probes, !all.wide_probes.empty(), at, normal);
+    const Found fine = all.probes.empty() ? Found{} : look_up(all.box, all.probes, all.walls, !all.wide_probes.empty(), at, normal);
     if (fine.known == 1) {
         return fine.light;
     }
-    const Found wide = all.wide_probes.empty() ? Found{} : look_up(all.wide, all.wide_probes, true, at - (all.wide.low - all.box.low), normal);
+    const Found wide = all.wide_probes.empty() ? Found{} : look_up(all.wide, all.wide_probes, nullptr, true, at - (all.wide.low - all.box.low), normal);
     return over(fine, over(wide, sky_light_on(day, normal)));
 }
 
@@ -162,7 +173,7 @@ void BouncedLight::use_lamps(std::span<const Lamp> lamps) {
 
 void BouncedLight::stand_as(const BouncedLight& other) {
     if (standing_ != other.standing_) {
-        corners_ = other.corners_, colours_ = other.colours_, standing_ = other.standing_;
+        corners_ = other.corners_, colours_ = other.colours_, heeds_walls_ = other.heeds_walls_, standing_ = other.standing_;
         seen_.clear();
     }
     if (revision_ != other.revision_) {
@@ -171,12 +182,15 @@ void BouncedLight::stand_as(const BouncedLight& other) {
     }
 }
 
+LightProbes BouncedLight::split(std::span<const Probe> all) const {
+    return {.box = box_, .probes = all.first(fine()), .wide = wide_, .wide_probes = all.subspan(fine()), .walls = &walls_};
+}
+
 LightProbes BouncedLight::last() const {
     if (probes_.empty()) {
         return {.box = box_, .probes = {}};
     }
-    const std::span all(probes_);
-    return {.box = box_, .probes = all.first(fine()), .wide = wide_, .wide_probes = all.subspan(fine())};
+    return split(probes_);
 }
 
 std::size_t BouncedLight::fine() const { return size_of(box_); }
@@ -234,6 +248,10 @@ void BouncedLight::look_round(Jobs& jobs) {
         }
         probes_[number].counts = static_cast<float>(behind) > kMostBehind * kRays ? 0.0F : 1.0F;
     });
+    walls_ = {};
+    if (heeds_walls_ && !corners_.empty()) {
+        walls_ = ProbeWalls({}, box_.counts, box_.apart, corners_, [&](std::size_t i) { return probes_[i].counts > 0; }, jobs);
+    }
 }
 
 // What the lamps give to a dull white face, without what stands between.
@@ -297,8 +315,7 @@ void BouncedLight::shine_on(const Daylight& day, Jobs& jobs) {
 // One more way from wall to wall: what is met also throws back what the probes round it got the time before.
 void BouncedLight::gather(const Daylight& day, Jobs& jobs) {
     before_.swap(probes_);
-    const std::span old(before_);
-    const LightProbes around{.box = box_, .probes = old.first(fine()), .wide = wide_, .wide_probes = old.subspan(fine())};
+    const LightProbes around = split(before_);
     jobs.for_each(count(), [&](std::size_t number) {
         Probe& probe = probes_[number];
         probe = {.light = {}, .counts = before_[number].counts};

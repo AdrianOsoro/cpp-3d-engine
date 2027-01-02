@@ -8,8 +8,7 @@
 // the sun, the lamps, the sky and the probes near it, and so light goes from wall to wall. After Majercik, Guertin, Nowrouzezahrai and McGuire, "Dynamic Diffuse
 // Global Illumination with Ray-Traced Irradiance Fields" (2019), but with six numbers for each probe instead of a small picture, as Daylight has them.
 //
-// What it does not know: things that move. They get this light, but throw none. And light may come through a wall that is thinner than half the way from
-// one probe to the next.
+// Walls between probes keep their light apart (probe_walls.hpp). What it does not know: things that move. They get this light, but throw none.
 #pragma once
 
 #include <array>
@@ -25,6 +24,7 @@
 #include "engine/view/daylight.hpp"
 #include "engine/view/lamps.hpp"
 #include "engine/view/model.hpp"
+#include "engine/view/probe_walls.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/triangle_tree.hpp"
 
@@ -47,6 +47,7 @@ struct LightProbes {
     std::span<const Probe> probes;  // none: there is no such light, only the sky
     ProbeBox wide{};
     std::span<const Probe> wide_probes{};  // of the coarse grid. None: beyond the box there is the sky at once
+    const ProbeWalls* walls = nullptr;     // what stands between the probes of the fine grid; the coarse one is for what one sees from afar. None: nothing does
     std::size_t count() const { return probes.size() + wide_probes.size(); }
 };
 
@@ -78,6 +79,8 @@ public:
     std::size_t triangles() const { return colours_.size(); }
     // Another number after everything that changes what stands there or what lights it.
     std::uint64_t revision() const { return revision_; }
+    // Whether walls keep the light of the probes behind them away. Without it light comes through those that are thinner than half the way between two probes.
+    void heed_walls(bool heeds) { heeds_walls_ = heeds, seen_.clear(), ++revision_, ++standing_; }
 
 private:
     static constexpr std::size_t kRays = 256;  // from each probe
@@ -95,6 +98,7 @@ private:
     bool still_changes() const;
     std::size_t fine() const;  // so many of the probes are in the fine grid; the others follow
     std::size_t count() const;
+    LightProbes split(std::span<const Probe> all) const;
     Vec3 probe_at(std::size_t number) const;  // from the box's low corner
 
     ProbeBox box_, wide_;
@@ -102,6 +106,8 @@ private:
     std::vector<Colours> colours_;
     std::uint64_t revision_ = 0, standing_ = 0;  // the second: of what stands there, without the lamps
     TriangleTree tree_;
+    bool heeds_walls_ = true;
+    ProbeWalls walls_;
     std::array<Vec3, kRays> rays_{};
     std::vector<TriangleTree::Hit> seen_;  // kRays for each probe
     std::vector<Lamp> lamps_;

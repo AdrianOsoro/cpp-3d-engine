@@ -119,7 +119,8 @@ void test_cells_do_not_darken_twice(Card& card) {
 
 // Each probe another light: every point of the ball gets what light_on() says.
 // `along`: so far beside the ball the fine grid lies, and then the coarse one round it says more and more.
-void test_as_reckoned(Card& card, double along) {
+// `walled`: two walls that are not drawn go through the ball's place, so that the card has to find its way through cuts and pieces as well.
+void test_as_reckoned(Card& card, double along, bool walled) {
     Stage stage(card);
     ProbeBox box = kBox;
     box.low.x += along;
@@ -138,9 +139,23 @@ void test_as_reckoned(Card& card, double along) {
         }
         probes[i].counts = i % 7 == 0 ? 0.0F : 1.0F;
     }
-    const LightProbes all{.box = box, .probes = probes, .wide = wide, .wide_probes = round};
+    Jobs jobs(1);
+    const auto walls_of = [&](const ProbeBox& grid, std::span<const Probe> of) {
+        const Vec3 ball = Place{0, 2, 0} - grid.low;
+        std::vector<Vec3> walls;
+        for (const auto& [low, right, up] : {std::array{Vec3{0.07F, -40, -40}, Vec3{0, 80, 0}, Vec3{0, 0, 80}}, std::array{Vec3{-40, 0.35F, -40}, Vec3{0, 0, 80}, Vec3{80, 0, 20}}}) {
+            for (const float off : {0.0F, -0.02F}) {  // both faces of a thin one
+                const Vec3 at = ball + low + unit(cross(right, up)) * off, a = off == 0 ? right : up, b = off == 0 ? up : right;
+                walls.insert(walls.end(), {at, at + a, at + a + b, at, at + a + b, at + b});
+            }
+        }
+        return ProbeWalls({}, grid.counts, grid.apart, walls, [&](std::size_t i) { return of[i].counts > 0; }, jobs);
+    };
+    const ProbeWalls fine_walls = walled ? walls_of(box, probes) : ProbeWalls{};
+    const LightProbes all{.box = box, .probes = probes, .wide = wide, .wide_probes = round, .walls = &fine_walls};
     stage.painter.throw_light(all);
-    std::println("the grid lies {} m aside", along);
+    std::println("the grid lies {} m aside, {} cuts", along, fine_walls.cuts().size());
+    CHECK(!walled || fine_walls.cuts().size() > 8);
     const Picture shown = stage.take({});
     const Daylight day = only({});
     double worst = 0;
@@ -175,7 +190,8 @@ int main() {
     test_the_same_everywhere(*card);
     test_cells_do_not_darken_twice(*card);
     for (const double along : {0.0, 4.5, 30.0}) {  // within the fine grid, between both, and only in the coarse one
-        test_as_reckoned(*card, along);
+        test_as_reckoned(*card, along, false);
+        test_as_reckoned(*card, along, true);
     }
     std::println("ok");
 }

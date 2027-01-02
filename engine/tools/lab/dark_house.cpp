@@ -53,6 +53,9 @@ public:
         if (knobs.tick("light as in nature", as_in_nature_)) {
             light();
         }
+        if (as_in_nature_ && knobs.tick("walls keep light apart", heeds_walls_)) {
+            thrown_.heed_walls(heeds_walls_);
+        }
     }
     void step() override {
         ++steps_;
@@ -112,7 +115,7 @@ private:
     std::array<ShapeGroup, 1> group_;
     Shape small_ = sized_ball();
     BouncedLight thrown_{{.low = {-15.5, 0.5, -13.5}, .counts = {19, 4, 15}, .apart = 2}};
-    bool as_in_nature_ = true;
+    bool as_in_nature_ = true, heeds_walls_ = true;
     bool open_ = false, lit_ = false;
     int steps_ = 0;
 };

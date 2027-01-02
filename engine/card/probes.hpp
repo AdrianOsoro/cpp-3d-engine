@@ -24,6 +24,7 @@ public:
 private:
     static constexpr Uint32 kSides = 6;
     void make_picture(const std::array<Uint32, 3>& size);
+    void note(const ProbeWalls* walls);
 
     SDL_GPUDevice* device_;
     CardSampler mixing_;
@@ -32,6 +33,7 @@ private:
     ProbeBox box_{}, wide_{};  // their counts are 0 while there is no such light
     std::array<Uint32, 3> size_{};
     using Half = _Float16;  // as std::float16_t, which clang does not have
+    std::vector<std::array<Half, 4>> walls_;  // as the picture has them; empty: nothing stands between the probes
     std::vector<Half> to_send_;  // four for each point
 };
 
