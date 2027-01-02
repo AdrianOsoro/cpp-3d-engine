@@ -66,10 +66,10 @@ public:
         for (int i = 0; i < 60; ++i) {
             constexpr std::array<Colour, 4> kGreys{Colour{150, 146, 138}, {128, 126, 124}, {170, 158, 140}, {140, 132, 118}};
             const float size = chance.some(0.35F, 0.7F);
-            const int place = i % 6;  // six in each layer: one in the middle and five round it
-            const double far = place == 0 ? 0 : 1.45, round = 1.2566 * place + 0.5 * (i / 6);
+            const int place = i % 6, layer = i / 6;  // six in each layer: one in the middle and five round it
+            const double far = place == 0 ? 0 : 1.45, round = 1.2566 * place + 0.5 * layer;
             const Vec3 axis = chance.direction();
-            add(stone(chance, size), {{far * std::cos(round), 1.3 + 1.25 * (i / 6), far * std::sin(round)}, turn_about(axis, chance.some(0, 3))}, kGreys[static_cast<std::size_t>(i) % kGreys.size()]);
+            add(stone(chance, size), {{far * std::cos(round), 1.3 + 1.25 * layer, far * std::sin(round)}, turn_about(axis, chance.some(0, 3))}, kGreys[static_cast<std::size_t>(i) % kGreys.size()]);
         }
     }
 
