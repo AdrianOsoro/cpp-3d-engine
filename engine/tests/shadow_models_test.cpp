@@ -79,6 +79,9 @@ void test_against_rays(Card& card) {
     const Vec3 sun = kAfternoonSun * (1 / std::sqrt(dot(kAfternoonSun, kAfternoonSun)));
     CardPainter painter(card, kWidth, kHeight, 1);
     painter.draw_film(false);  // what is measured here is light, and not how film shows it
+    Daylight day = afternoon();
+    day.exposure *= 1.19F;  // brighter, so that one step of 255 is less than what is asked for below
+    painter.use_daylight(day);
     painter.use_materials(kMaterials);
     const MeshHandle ground = painter.keep(flat_ground());
     std::vector<DrawItem> land;
@@ -160,6 +163,7 @@ void test_against_rays(Card& card) {
                 // What is convex never darkens its own lit sides.
                 const auto darkened = [&](float more) { return std::ranges::any_of(boxes, [&](const Box& box) { return &box != own && meets(box, point, sun, more).has_value(); }); };
                 const bool wide = darkened(kSoft), narrow = darkened(-kSoft);
+                CHECK(at(without, x, y) < 255);  // or what darkens it a little would not show
                 const double left = static_cast<double>(at(with, x, y)) / at(without, x, y);
                 if (!wide) {
                     ++sum.lit;

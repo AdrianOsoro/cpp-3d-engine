@@ -12,6 +12,7 @@
 
 #include "engine/base/handles.hpp"
 #include "engine/base/room.hpp"
+#include "engine/base/side.hpp"
 #include "engine/card/card.hpp"
 #include "engine/card/card_numbers.hpp"
 #include "engine/card/card_watch.hpp"
@@ -120,10 +121,17 @@ struct CardParts {
     // The parts of a mesh as they lie on the card. Solid and cut-out rectangles are sorted by side: from most places three
     // of a section's six sides are seen from behind, and then the card need not look at them at all.
     static constexpr std::size_t kSolid = 0, kCutOut = 6, kGlass = 12, kWater = 13, kSkirts = 14, kMeshParts = 20;
+    struct Panes {  // rectangles of glass that lie in one plane and look to one side, or water
+        Side side{};
+        std::uint32_t first = 0, count = 0;  // in the mesh
+        Vec3 low, high;                      // in sixteenths of a cell
+    };
     struct Kept {
         std::uint32_t block = 0, first = 0;  // which large buffer, and which rectangle in it
         std::array<std::uint32_t, kMeshParts + 1> starts{};
         std::uint32_t taken = 0;  // with the shading cells, which lie behind the rectangles
+        std::vector<Panes> glass;
+        Panes water;
     };
     struct Block {
         CardBuffer buffer;  // nothing once all its meshes are forgotten
@@ -164,6 +172,8 @@ struct CardParts {
     void draw(CardView& view, const Camera& camera, std::span<const DrawItem> items, bool new_frame);
     void draw_share(CardView& view, double share, Enlarge how);
     void draw_mirrors(CardView& view, bool wanted);
+    void mirror_lamps(bool wanted);
+    bool lamps_mirrored = true;
     void draw_occlusion(CardView& view, bool wanted);
     void draw_glow(CardView& view, bool wanted);
     void adapt_eye(CardView& view, const std::optional<EyeRules>& rules);
@@ -208,7 +218,9 @@ struct CardParts {
     // draw_lists.cpp
     void list_commands(CardView& view, const Camera& camera, std::span<const DrawItem> items);
     void find_old_place(CardView& view, const DrawItem& item, const Camera& camera);  // to old_places
+    void list_panes(CardView& view, const Camera& camera, std::span<const DrawItem> items);  // glass and water of cells, from far to near
     void send_lists(CardView& view, SDL_GPUCommandBuffer* buffer);
+    static void add_panes(CardView& view, const Camera& camera);  // and the others, once it is known where they are
     std::uint64_t content_of(const CardView& view, const Camera& camera) const;  // one number for all that the scene shows in this picture
 
     // draw_world.cpp
@@ -233,7 +245,7 @@ struct CardParts {
     void draw_models_and_shapes(CardView& view, WorldPass& to, const Camera& camera);
     void draw_things(CardView& view, WorldPass& to);
     void draw_sky(const WorldPass& to, const Frames& frames) const;
-    void draw_glass(CardView& view, WorldPass& to, Frames& frames);
+    void draw_panes(CardView& view, WorldPass& to, Frames& frames, const Camera& camera);
     bool any_after_solid(const CardView& view) const;
     void draw_after_solid(CardView& view, WorldPass& to, Frames& frames, const Camera& camera);  // water, lines and glass
 

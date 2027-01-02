@@ -76,6 +76,11 @@ private:
     // `corners`: how much of the sky's light they leave, see voxel/corners.hpp.
     Vec3 lit(const Material& material, Vec3 normal, Vec3 from_eye, bool in_cells, float corners) const;
     Vec3 colour_of(const Face& face, Vec3 from_eye) const;
+    struct Pane {
+        Vec3 colour;
+        float hides;  // of what lies behind it
+    };
+    Pane pane_of(const Face& face, Vec3 from_eye) const;
 
     int width_, height_;
     Jobs& jobs_;

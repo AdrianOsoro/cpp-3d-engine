@@ -102,7 +102,7 @@ private:
         float height = 0, round = 0, sun = 1, eye = 1;
     };
     engine::LiveNumbers live_;
-    bool shows_live_ = false;
+    bool shows_live_ = false, lamps_mirrored_ = true;
     static Light usual_light();
     void light_as_usual();
     void use_light(const engine::Daylight& day, bool waits);  // for this scene. `waits`: until the thrown light is worked out as well

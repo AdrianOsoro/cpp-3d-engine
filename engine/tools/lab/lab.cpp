@@ -314,6 +314,9 @@ void Lab::show_knobs() {
                 throw_light({});
             }
         }
+        if (knobs.tick("lamps are mirrored", lamps_mirrored_)) {
+            host_.painter().mirror_lamps(lamps_mirrored_);
+        }
         if (knobs.press("usual light")) {
             light_as_usual();
             changed = false;

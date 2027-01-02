@@ -25,7 +25,7 @@ namespace lab {
 
 class Yard {
 public:
-    enum Kind : engine::CellId { air, stone, dark, slab, stairs, ladder, red, yellow, blue, lamp, kKinds };  // stairs go up towards the east; a ladder hangs on what is east of it
+    enum Kind : engine::CellId { air, stone, dark, slab, stairs, ladder, red, yellow, blue, lamp, glass, white, kKinds };  // stairs go up towards the east; a ladder hangs on what is east of it
 
     // From -32 to 31 each way. The outermost cells should stay empty, or their outer sides are not drawn.
     explicit Yard(engine::Host& host);

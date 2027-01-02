@@ -41,6 +41,8 @@ struct CardLook {
     bool glow = false;
     double share = 1;  // of the pixels each way, 0.5 to 1; then the picture is made larger
     Enlarge how = Enlarge::fsr1;
+    float detail = 0.5F;  // what is far away is drawn with fewer triangles if it has them, and is off by no more pixels than these. 0: all is as it was made
+    bool show_levels = false;  // to see how: what is as it was made is white, and each simpler level has a colour of its own, from green over yellow and red to violet
     friend bool operator==(const CardLook&, const CardLook&) = default;
 };
 
@@ -50,6 +52,7 @@ public:
     ~CardRenderer() override;
 
     MeshId keep(const Shape& mesh) override;
+    MeshId keep(const Shape& mesh, const ShapeLevels& levels) override;
     void change(MeshId mesh, std::span<const ShapeCorner> corners) override;  // not one that bends with bones: std::invalid_argument
     void forget(MeshId mesh) override;
     MaterialId keep(const SurfaceMaterial& material) override;
@@ -58,9 +61,11 @@ public:
     TextureId keep(const Image& colours) override;
     TextureId keep(const Relief& relief) override;
     TextureId keep(const NumberImage& numbers) override;
+    TextureId keep(const PackedTexture& packed) override;
     void change(TextureId texture, const Image& to) override;
     void change(TextureId texture, const Relief& to) override;
     void change(TextureId texture, const NumberImage& to) override;
+    void change(TextureId texture, const PackedTexture& to) override;
     void forget(TextureId texture) override;
     void use_waters(std::span<const Water> waters) override;
     void use_patterns(const Patterns& patterns) override;
@@ -74,6 +79,8 @@ public:
 
     void look(ViewId view, const CardLook& look);  // from its next picture on, also of one that was never drawn. std::invalid_argument for a wrong share
     void smooth_over_time(bool wanted);            // for all views, see CardPainter
+    void mirror_lamps(bool wanted);                // for all views, see Painter
+    void take_packed(bool wanted);                 // see Textures: for whoever wants to compare
     void draw_clouds(bool wanted, Clouds when = Clouds::at_once);
     bool sky_ready() const;
 

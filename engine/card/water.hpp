@@ -11,6 +11,7 @@
 #include "engine/base/ints.hpp"
 #include "engine/card/enlarger.hpp"
 #include "engine/card/painter_parts.hpp"
+#include "engine/render/panes.hpp"
 #include "engine/view/water.hpp"
 
 namespace engine {
@@ -40,6 +41,8 @@ private:
     CardTexture wave_map_;
 };
 
+std::pair<Vec3, Vec3> box_of(const WaterSurface& surface, Place eye);  // its lowest and its highest corner, from the eye
+
 class WatersInView {
 public:
     std::uint64_t content() const;  // one number for the water that is in view and its waves. Right after list()
@@ -51,9 +54,12 @@ public:
     std::span<const CardParts::Command> commands() const { return commands_; }  // they go to the card with those of the land
     // Before the picture is begun. `first_command`: where commands() begins on the card. The vertex programs know the frame already.
     void draw_beds(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const CardView& view, std::uint32_t first_command);
-    bool any_in_view() const { return !water_runs_.empty() || !seen_.empty(); }
-    // Within the picture, after everything that hides something. Returns how many calls it took.
-    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardParts& parts, const CardView& view, Place eye);
+    std::size_t of_cells() const { return of_cells_; }  // so many of commands(), the first ones; they come from far to near
+    std::span<const WaterSurface> surfaces() const { return seen_; }
+    bool any_in_view() const { return of_cells_ > 0 || !seen_.empty(); }
+    // Within the picture, after everything that hides something: first begin(), then some of that kind. Returns how many calls it took.
+    void begin(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardParts& parts, const CardView& view, Place eye, PaneKind kind) const;
+    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardParts& parts, const CardView& view, Place eye, const Pane& water) const;
 
 private:
     using Command = CardParts::Command;
@@ -71,7 +77,8 @@ private:
     std::uint32_t first_command_ = 0;
     // Kept so that no memory is asked for in each picture.
     std::vector<Command> commands_;
-    std::vector<Run> water_runs_, bed_runs_;
+    std::size_t of_cells_ = 0;
+    std::vector<Run> bed_runs_;
     std::vector<Int3> with_bed_;  // sections in or beside which finely drawn water lies
     std::vector<std::vector<Command>> sorted_;  // beds, by block
 };

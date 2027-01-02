@@ -2,12 +2,13 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -20,8 +21,11 @@
 #include "engine/card/textures.hpp"
 #include "engine/card/worn_surfaces.hpp"
 #include "engine/platform/painter.hpp"
+#include "engine/render/packed_corner.hpp"
+#include "engine/render/panes.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/shape.hpp"
+#include "engine/view/shape_levels.hpp"
 
 namespace engine {
 
@@ -50,7 +54,7 @@ public:
     void change(Programs& programs) { std::swap(programs_, programs); }
     void take(MappedPrograms&& programs) { programs_.mapped = std::move(programs); }
 
-    ShapeHandle keep(const Shape& shape);
+    ShapeHandle keep(const Shape& shape, const ShapeLevels& levels = {});
     void forget(ShapeHandle shape);
     void change(ShapeHandle shape, std::span<const ShapeCorner> corners);  // see Painter::change_shape()
     Textures& textures() { return textures_; }
@@ -65,17 +69,29 @@ public:
         Skins::Kept skin;  // only of a shape that bends with bones
         std::uint32_t count = 0;  // of indices
         Caster around{};
+        Vec3 low, high;       // the box round its corners
+        std::uint32_t closed = 0;  // all round, see is_closed(): a bit for each level, the lowest for the shape itself. What is closed may have levels that are not, and the other way round
+        bool is_closed(std::uint32_t level) const { return (closed >> level & 1U) != 0; }
+        bool solid = false;  // if closed: who is in its box is most likely in the glass itself, and not in the air between an outer and an inner wall. See filled()
+        std::vector<std::uint32_t> triangles;  // only of what was closed when it was made, without its levels: corners that move may open it
+        std::vector<ShapeLevel> levels;  // simpler ones, in the same indices behind its own; and the box round the whole thing of which it is a part
+        Vec3 middle{}, half{};
+        bool has_levels() const { return !levels.empty() && changes == 0; }  // what they say of how far off they are holds only for the corners they were made for
         // Only of a shape that changes:
         std::vector<Corners> older;  // where its corners lay. A view holds those of its last picture; the others are free for the next change
         CardTransfer way;
-        std::vector<ShapeCorner> next;  // that the card does not have yet
+        std::vector<CardCorner> next;  // that the card does not have yet
+        std::vector<Vec3> places;      // where they are, until somebody has to know whether it is still closed. Only if `triangles` are kept
         std::size_t many = 0;           // corners
         std::uint64_t changes = 0;
+        std::size_t bytes = 0;  // on the card
     };
+    std::size_t bytes() const { return bytes_; }  // of all that are kept
     const Kept* find(ShapeHandle shape) const { return kept_.find(shape); }
     // For each picture: first begin(), then for each shape in it the corners from change(), if the card does not have them yet.
-    void begin() { sent_.clear(); }
+    void begin() { sent_.clear(), textures_.loaded(); }
     void send_changes(SDL_GPUCommandBuffer* buffer, ShapeHandle shape);
+    void look_whether_closed(ShapeHandle shape);  // after change(), for what is drawn as glass
     void handed_in();
     const Programs& programs() const { return programs_; }
     SDL_GPUBuffer* no_extra() const { return no_extra_.get(); }  // that of one corner, for shapes that have none
@@ -93,12 +109,14 @@ private:
     Handles<ShapeHandle, Kept> kept_;
     std::vector<ShapeHandle> sent_;  // changes that go along with this picture
     bool told_ = false;
+    std::size_t bytes_ = 0;
 };
 
 struct PlacedShape {  // ShapeThing in shape.glsl
     Placement at;
     std::uint32_t made = 0;  // of what: its number in WornSurfaces
-    std::array<std::uint32_t, 3> spare{};
+    std::uint32_t shows_level = 0;  // 1 and its level, if that is to be seen
+    std::array<std::uint32_t, 2> spare{};
 };
 static_assert(sizeof(PlacedShape) == 64);
 
@@ -124,6 +142,9 @@ class ShapesInView {  // those that are placed in one view
 public:
     ShapesInView(SDL_GPUDevice* device, Shapes& all) : device_(device), all_(all), own_(device), old_(device), skins_(device) {}
 
+    // A thing far away is drawn with fewer triangles if its shape has them: off by no more than so many pixels of a picture so high. 0: all are as they were made.
+    // `shown`: each level has a colour.
+    void allow(float pixels, int height, bool shown = false);
     void place(std::span<const ShapeGroup> groups);  // the spans in them must stay until send()
     void place(std::span<const ShapeRun> runs);      // and here too. Their things are made of what is in Shapes::worn()
 
@@ -135,21 +156,46 @@ public:
     void draw_ahead(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);   // before the next two: how near all of them are
     void draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);         // while edges are smoothed over time only those that stand still
     void draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);  // and here the others. The third uniform is that of moved.glsl
-    void draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);   // what light passes through, from far to near
+    std::span<const PlacedPane> panes() const { return panes_; }  // what light passes through, from far to near
+    void draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::size_t first, std::size_t count);  // some of them
     // Into a shadow map. `shift`: from the map's middle to the eye. Returns how many triangles that were. Without what is clear.
     // `reaches`: whether the shadow of what is in such a ball, from the eye, may fall into it.
-    using Wanted = std::function<bool(const Caster&)>;
+    class Wanted {  // whatever answers, for as long as the call lasts. A std::function would ask the heap for room in each picture
+    public:
+        template <typename Answers>
+            requires(!std::same_as<std::remove_cvref_t<Answers>, Wanted>)
+        Wanted(const Answers& answers) : whom_(&answers), ask_([](const void* whom, const Caster& ball) -> bool { return (*static_cast<const Answers*>(whom))(ball); }) {}
+        bool operator()(const Caster& ball) const { return ask_(whom_, ball); }
+
+    private:
+        const void* whom_;
+        bool (*ask_)(const void*, const Caster&);
+    };
     enum class Which : std::uint8_t { all, staying, others };  // see ShapeGroup::stays
-    std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift, Which which, const Wanted& reaches) const;
+    struct Whole {  // the box round the thing that a shape is a part of, from the eye
+        Vec3 middle{};
+        std::array<Vec3, 3> ways{};  // of its edges, each of length 1
+        Vec3 half{};
+        float size = 1;              // it is so many times as large as it was modelled
+    };
+    struct Allowed {  // so many metres may a shadow be off
+        float texels = 0;  // in metres; or a metre away from `from`, straight ahead of one of the six directions in which it looks
+        bool six_ways = false;
+        Vec3 from{};  // where that is, from the eye
+        float operator()(const Whole& whole) const;
+    };
+    static constexpr float kOfATexel = 0.5F;  // what is good for a shadow map: its edges are smoothed over more than that
+    static Allowed allowed_of_sun(float texel) { return {.texels = kOfATexel * texel}; }
+    static Allowed allowed_of_lamp(Vec3 from, float texel) { return {.texels = kOfATexel * texel, .six_ways = true, .from = from}; }  // `texel`: what one covers a metre away in the middle of a field
+    std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift, Which which, const Wanted& reaches, const Allowed& allowed) const;
     std::uint64_t staying() const { return staying_; }  // one number for all of this picture that stays; 0 if nothing does
     // Into a picture of depths as the eye sees them, whose own pipeline is bound. Without what only throws a shadow, or is clear; and as if nothing had holes.
     void draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const;
     // Those that surround others, into a picture of the surroundings, whose own pipeline is bound. `shift`: from there to the eye. `mapped`: the pipeline for those with maps.
     void draw_surrounding(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift, SDL_GPUGraphicsPipeline* mapped) const;
     bool any_in_view() const;
-    bool any_clear() const { return !panes_.empty(); }  // that draw_clear() would draw
     std::span<const Caster> casters() const { return casters_; }  // of this picture
-    std::uint64_t content() const;                                // one number for all that was placed
+    std::uint64_t content() const;                                // one number for all that was placed, and for how far off it may be
 
     void handed_in();
     const OldPlaces& old() const { return old_; }
@@ -172,6 +218,7 @@ private:
         bool moves;  // they say who they are, and somebody wants to know
         bool surrounds;
         bool stays;
+        std::span<const PlacedShape> placed;
         bool throws_shadow() const { return !no_shadow && (!clear || (maps != nullptr && maps->fades)); }
         bool bends = false;                 // then its corners are those of skins_:
         std::uint32_t corners_at = 0;       // where they begin
@@ -188,18 +235,38 @@ private:
     void list();  // what is shown, from groups_
     bool bends(const Kept& shape, const ShapeRun& group);
     bool list_bending(const Kept& shape, const ShapeRun& group, Shown shown);
-    // These return how many triangles that were. The first draws `things` of a group's from `from` on, the second those that are `wanted`, a call for each run of them.
+    // The first draws `things` of a group's from `from` on, the second those that are `wanted`, a call for each run of them.
     enum class Reads : std::uint8_t { plain, maps };  // what the corners' program in use asks for: with maps it has MAPPED, see shape.glsl
-    std::size_t draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things) const;
-    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, const Wanted& wanted) const;
+    struct LevelsWithin {  // of the things of a group, in a map that allows so much
+        const Kept& shape;
+        const Whole* wholes;
+        const Allowed& allowed;
+        bool full;  // it has no others, or nobody wants them
+        std::uint32_t operator()(std::uint32_t thing) const;
+    };
+    struct Drawn {
+        std::size_t triangles = 0, calls = 0;
+        void operator+=(const Drawn& more) { triangles += more.triangles, calls += more.calls; }
+    };
+    Drawn draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things, std::uint32_t level) const;
+    template <typename LevelOf>
+    Drawn draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, const Wanted& wanted, const LevelOf& level_of) const;
+    // In shapes_levels.cpp:
+    void begin_levels();
+    void choose_levels(const Kept& shape, const ShapeRun& group, bool known, bool bent);
+    LevelsWithin levels_within(const Kept& shape, std::uint32_t first, const Allowed& allowed) const { return {.shape = shape, .wholes = wholes_.data() + first, .allowed = allowed, .full = !shape.has_levels() || allowed_pixels_ <= 0}; }
+    auto levels_of_eye(std::uint32_t first) const {
+        return [levels = levels_.data() + first](std::uint32_t thing) -> std::uint32_t { return levels[thing]; };
+    }
     bool seen(const Caster& ball) const;
+    bool is_body(const PlacedPane& pane) const;
 
     SDL_GPUDevice* device_;
     void bind(SDL_GPURenderPass* pass, const Shown& shown, std::uint32_t maps_at = kPicturesOfLit) const;
     void bind_things(SDL_GPURenderPass* pass, Reads reads) const;  // what all calls of a program read
     void draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving);
     template <typename Takes>
-    std::size_t draw_with(const char* name, const CardPipeline& pipeline, Reads reads, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::size_t& calls, const Takes& takes) const;  // how many triangles. Without what only throws a shadow, or is clear
+    Drawn draw_with(const char* name, const CardPipeline& pipeline, Reads reads, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Takes& takes) const;  // without what only throws a shadow, or is clear
 
     Shapes& all_;
     std::vector<ShapeRun> groups_;
@@ -208,13 +275,28 @@ private:
     WornSurfaces* worn_ = &own_;       // whichever holds for this picture
     std::vector<Shown> shown_;
     std::vector<Caster> casters_;
+    std::vector<Whole> wholes_;  // of each in casters_
+    std::vector<std::uint32_t> order_;  // and which of its group each is
+    std::vector<std::uint8_t> levels_;  // and its level for the eye
+    struct Picked {
+        Whole whole;
+        std::uint8_t level = 0;
+        std::uint32_t thing = 0;
+    };
+    std::vector<Picked> picked_;
+    struct Chosen {  // what the next picture has to know, of those that are not as they were made
+        std::uint64_t who = 0;
+        std::uint32_t kind = 0;
+        std::uint8_t level = 0;
+        friend auto operator<=>(const Chosen&, const Chosen&) = default;
+    };
+    std::vector<Chosen> chosen_, chosen_before_;  // the second in order
+    float allowed_pixels_ = 0, height_ = 0;
+    bool levels_shown_ = false;
+    float metres_for_each_ = 0;  // that it is away: so many it may be off
     std::uint64_t staying_ = 0;
     Camera camera_;  // of this picture
-    struct Pane {  // a thing that light passes through
-        float distance;
-        std::uint32_t shown, thing;
-    };
-    std::vector<Pane> panes_;
+    std::vector<PlacedPane> panes_;
     CardBuffer things_;
     CardTransfer way_;
     OldPlaces old_;

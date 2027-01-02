@@ -38,7 +38,6 @@ struct KeptMesh {
     bool closed = false;                 // no edge of it ends in the air
 };
 KeptMesh kept_mesh(Shape shape, std::vector<std::uint16_t> looks = {});  // throws std::invalid_argument, see must_fit() of a shape
-bool is_closed(const Shape& shape);
 
 // Where a path meets the scene.
 struct Point {
