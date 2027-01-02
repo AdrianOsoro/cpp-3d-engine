@@ -80,6 +80,7 @@ public:
     void look(ViewId view, const CardLook& look);  // from its next picture on, also of one that was never drawn. std::invalid_argument for a wrong share
     void smooth_over_time(bool wanted);            // for all views, see CardPainter
     void mirror_lamps(bool wanted);                // for all views, see Painter
+    void soften_shadows(bool wanted);              // the same
     void take_packed(bool wanted);                 // see Textures: for whoever wants to compare
     void draw_clouds(bool wanted, Clouds when = Clouds::at_once);
     bool sky_ready() const;

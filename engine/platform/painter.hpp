@@ -130,6 +130,9 @@ public:
     // Whether varnish mirrors lamps, and whether they light the picture of the surroundings. They do, unless told otherwise. What the picture itself shows, lit windows
     // and things that glow, is mirrored as bright as it is in any case.
     virtual void mirror_lamps(bool) {}
+    // Whether the edges of the sun's shadows grow wider with the distance to what throws them, as the sun's disc makes them. They do, unless told otherwise: then
+    // all are as sharp as where things touch.
+    virtual void soften_shadows(bool) {}
     // Smoke, fire and sparks, in the same way. The software painter leaves them out.
     virtual void place_puffs(std::span<const Puff>) {}
     // The light that spreads from cell to cell, from now on: without it the sky lights the inside of a house as if it had no roof. Only for

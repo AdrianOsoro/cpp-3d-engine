@@ -191,6 +191,13 @@ void CardParts::mirror_lamps(bool wanted) {
     lamps_mirrored = wanted;
 }
 
+void CardParts::soften_shadows(bool wanted) {
+    for (View& one : views) {
+        one.state->changes += wanted != shadows_soften ? 1U : 0U;
+    }
+    shadows_soften = wanted;
+}
+
 void CardParts::draw_mirrors(CardView& view, bool wanted) {
     view.changes += wanted != view.mirrors ? 1U : 0U;
     view.mirrors = wanted;

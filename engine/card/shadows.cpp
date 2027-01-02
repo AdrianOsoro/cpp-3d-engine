@@ -14,6 +14,8 @@ namespace engine {
 
 namespace {
 
+// The edge of a shadow is as wide as the sun's disc makes it, for what moves so far above what its shadow falls on. Higher up the rim of it is cut off.
+constexpr double kSoftUpTo = 80;  // metres
 constexpr double kHole = 1.0 / 8;                             // metres, see cut_out.frag
 constexpr float kGrow = 0.04F;                                // of a texel, as in draw_world.cpp
 
@@ -41,6 +43,7 @@ struct Shadows::Suns {  // see shadow.glsl
     std::array<float, 4> reach;
     std::array<std::array<float, 4>, kMostSunMaps + kMovingMaps> right, up, away, shift;  // first those of the land
     std::array<std::array<float, 4>, kMovingMaps> area;
+    std::array<float, 4> wide;
 };
 
 Shadows::Shadows(SDL_GPUDevice* device) : device_(device) {
@@ -265,7 +268,9 @@ void Shadows::draw_moving(const CardParts& parts, const CardView& view, Place ey
     }
     moving_axes_ = SunAxes(parts.day.to_sun);
     const SunAxes& axes = moving_axes_;
+    const double widened = kSoftUpTo * static_cast<double>(kSunWide) * axes.stretch() * axes.stretch();
     for (std::size_t map = 0; map < moving_rules_.maps; ++map) {
+        const double margin = 3 * moving_rules_.texel(map) + widened;
         Moving& now = moving_now_[map];
         now.middle = sun_map_middle(axes, moving_rules_, map, eye);
         found_.clear();
@@ -274,7 +279,7 @@ void Shadows::draw_moving(const CardParts& parts, const CardView& view, Place ey
             const CardParts::Kept* const mesh = parts.kept.find(item.mesh);
             if (mesh != nullptr && mesh->starts.back() > 0 && sun_map_sees(axes, moving_rules_, map, now.middle, item.corner, edge)) {
                 found_.push_back(item);
-                add_to_area(now.area, axes, eye, item.corner, edge, 3 * moving_rules_.texel(map));
+                add_to_area(now.area, axes, eye, item.corner, edge, margin);
             }
         }
         bool any_model = false;
@@ -283,7 +288,7 @@ void Shadows::draw_moving(const CardParts& parts, const CardView& view, Place ey
                 const auto [low, edge] = box_round(ball, eye);
                 if (!ball.stays && sun_map_sees(axes, moving_rules_, map, now.middle, low, edge)) {
                     any_model = true;
-                    add_to_area(now.area, axes, eye, low, edge, 3 * moving_rules_.texel(map));
+                    add_to_area(now.area, axes, eye, low, edge, margin);
                 }
             }
         }
@@ -422,9 +427,9 @@ void Shadows::handed_in() {
     open_ = false;
 }
 
-Shadows::Suns Shadows::suns_from(Place eye) const {
-    static_assert(sizeof(Suns) == 16 * (1 + 4 * (kMostSunMaps + kMovingMaps) + kMovingMaps));
-    Suns suns{{static_cast<float>(kWhole), static_cast<float>(kGone), static_cast<float>(kDeep), static_cast<float>(rules_.maps)}, {}, {}, {}, {}, {}};
+Shadows::Suns Shadows::suns_from(Place eye, float wide, float turn) const {
+    static_assert(sizeof(Suns) == 16 * (1 + 4 * (kMostSunMaps + kMovingMaps) + kMovingMaps + 1));
+    Suns suns{{static_cast<float>(kWhole), static_cast<float>(kGone), static_cast<float>(kDeep), static_cast<float>(rules_.maps)}, {}, {}, {}, {}, {}, {wide, turn, 0, 0}};
     for (std::size_t i = 0; i < rules_.maps; ++i) {
         const Shown& map = coming_.shown[i];
         suns.right[i] = four(small(map.axes.right), map.sheet);
@@ -445,13 +450,13 @@ Shadows::Suns Shadows::suns_from(Place eye) const {
     return suns;
 }
 
-void Shadows::tell_where(SDL_GPUCommandBuffer* buffer, Place eye) const {
-    const Suns suns = suns_from(eye);
+void Shadows::tell_where(SDL_GPUCommandBuffer* buffer, Place eye, float wide, float turn) const {
+    const Suns suns = suns_from(eye, wide, turn);
     SDL_PushGPUFragmentUniformData(buffer, 1, &suns, sizeof(suns));
 }
 
 void Shadows::tell_corners_where(SDL_GPUCommandBuffer* buffer, Place eye) const {
-    const Suns suns = suns_from(eye);
+    const Suns suns = suns_from(eye, 0, 0);
     SDL_PushGPUVertexUniformData(buffer, 1, &suns, sizeof(suns));
 }
 

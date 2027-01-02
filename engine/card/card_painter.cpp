@@ -93,6 +93,7 @@ void CardPainter::shift_scene(float right, float down) { parts_->view_in_use->sh
 void CardPainter::draw_share(double share, Enlarge how) { parts_->draw_share(*parts_->view_in_use, share, how); }
 void CardPainter::smooth_over_time(bool wanted) { parts_->smooth_over_time(wanted); }
 void CardPainter::mirror_lamps(bool wanted) { parts_->mirror_lamps(wanted); }
+void CardPainter::soften_shadows(bool wanted) { parts_->soften_shadows(wanted); }
 void CardPainter::draw_mirrors(bool wanted) { parts_->draw_mirrors(*parts_->view_in_use, wanted); }
 void CardPainter::draw_occlusion(bool wanted) { parts_->draw_occlusion(*parts_->view_in_use, wanted); }
 void CardPainter::draw_glow(bool wanted) { parts_->draw_glow(*parts_->view_in_use, wanted); }

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -52,6 +53,11 @@ struct CardView {
     CardEye eye;
     bool mirrors = false;      // wanted
     std::size_t mirrored = 0;  // pictures
+    std::size_t turned = 0;    // the same
+    float next_turn() {        // above 0 and up to 1, and spread evenly however many follow one another
+        turned = turned % 64 + 1;
+        return 1.0F - static_cast<float>(std::fmod(static_cast<double>(turned) * 0.6180339887, 1.0));
+    }
     Shadows shadows;
     Lamps lamps;
     ModelsInView models;

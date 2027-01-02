@@ -174,6 +174,8 @@ struct CardParts {
     void draw_mirrors(CardView& view, bool wanted);
     void mirror_lamps(bool wanted);
     bool lamps_mirrored = true;
+    void soften_shadows(bool wanted);
+    bool shadows_soften = true;
     void draw_occlusion(CardView& view, bool wanted);
     void draw_glow(CardView& view, bool wanted);
     void adapt_eye(CardView& view, const std::optional<EyeRules>& rules);

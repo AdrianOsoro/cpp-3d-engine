@@ -9,6 +9,7 @@ layout(set = 0, binding = 1) uniform sampler2DArray moving_maps;
 #define SUNS_SET 1
 #else
 #define SUNS_SET 3
+#include "grain.glsl"
 layout(set = 2, binding = 1) uniform sampler2DArray sun_maps;
 layout(set = 2, binding = 2) uniform sampler2DArray moving_maps;  // the same with only what moves: people, loose boxes. Behind those come the sheets of lamps
 #endif
@@ -24,7 +25,40 @@ layout(set = SUNS_SET, binding = 1) uniform Suns {
     vec4 sun_away[7];   // how far along the rays. w: how steep those are that rise upwards
     vec4 sun_shift[7];  // from the map's middle to the eye, on the plan; w: its radius in metres
     vec4 moving_area[3];  // the part of the plan that moving things can darken, counted from the eye: left, below, right, above
+    vec4 sun_wide;        // x: how wide half the sun is, in radians; 0: a point, and all edges are equally sharp. y: another number above 0 in each picture, or 0 without smoothing over time
 };
+
+// The sun is no point but a disc, so the edge of a shadow is the wider the further away what throws it is. From a point of the land the disc is seen through
+// a cone, and where the cone goes through the height of the thing it is on the plan an ellipse. Whatever lies in the ellipse of its own height
+// hides some of the sun. Something close by has an ellipse smaller than the texels, so it is asked as if the sun were a point: see lit_in_map(). The
+// rest is "far". It is looked for round the point, in the wider maps too, for there so many texels reach further (far_round()); and then it is counted
+// at how many of 16 points of the ellipse of its height something far is there (hidden_by_far()).
+//
+// The points lie as the seeds of a sunflower do, and each glides from texel to texel. So they give no grain, and nothing crawls when the eye moves. Between them a
+// grating may slip through: with smoothing over time they are turned for each pixel and each picture, and it mixes them.
+struct Cone {
+    vec2 slides;  // how far something slides on the plan for each metre along the rays
+    float whole;  // 1 + the square of that
+    float far;    // from so many metres on something is far: its ellipse is then a little wider than a texel
+};
+const float kSmallest = 1.2, kWidest = 10.0;  // half an ellipse, in texels: what is smaller is not far; what is wider is asked in the next map
+
+// How far out a place on the plan lies, in the measure in which the ellipse of something `high` metres off reaches out to high * sun_wide.x.
+vec4 out_in_cone(Cone cone, vec4 x, vec4 y) {
+    const vec4 along = x * cone.slides.x + y * cone.slides.y;
+    return sqrt(max((x * x + y * y - along * along / cone.whole) / cone.whole, 0.0));
+}
+// How much of a texel there lies in the ellipse of something `above` metres off.
+vec4 in_ellipse(Cone cone, vec4 above, vec4 x, vec4 y, float metres) {
+    return clamp((above * sun_wide.x - out_in_cone(cone, x, y)) * sqrt(cone.whole) / metres + 0.5, 0.0, 1.0);
+}
+Cone cone_of(int i, float metres) {
+    Cone cone;
+    cone.slides = vec2(dot(sun_right[i].xyz, sun_away[i].xyz), dot(sun_up[i].xyz, sun_away[i].xyz));
+    cone.whole = 1.0 + dot(cone.slides, cone.slides);
+    cone.far = sun_wide.x > 0.0 ? kSmallest * metres / (sun_wide.x * cone.whole) : 1e9;
+    return cone;
+}
 
 // How much each of four texels in a row counts, for a point `part` of the way from the second to the third. They glide smoothly
 // into one another, so an edge is soft and shows no steps (a "cubic B-spline").
@@ -37,7 +71,9 @@ vec4 weights(float part) {
 // `at` is a point on the plan, from the middle of map `i`: right, up, along the rays. `maps` has the map on one of its sheets. `steep`:
 // how much further along the rays the faces round the point get for each metre to the right, and up. `one_face`: that is
 // one slanting face and not two upright ones, and `next` is the same for the face that it bends into.
-float lit_in_map(sampler2DArray maps, int i, vec3 at, vec2 steep, vec2 next, bool one_face) {
+//
+// Returns how much is lit, and of how much that can be said: what is far is left out. It goes to `far`, see far_round().
+vec2 lit_in_map(sampler2DArray maps, int i, vec3 at, vec2 steep, vec2 next, bool one_face, Cone cone, inout vec2 far) {
     const float radius = sun_shift[i].w, texels = float(textureSize(maps, 0).x), deep = radius * sun_reach.z;
     const float metres = 2.0 * radius / texels;  // the width of one texel
     const vec2 place = (at.xy / radius * 0.5 + 0.5) * texels - 0.5;  // whole numbers are the middles of texels
@@ -73,7 +109,7 @@ float lit_in_map(sampler2DArray maps, int i, vec3 at, vec2 steep, vec2 next, boo
     const float sideways = one_face ? length(next - steep) : 0.0;
     const float bends = one_face ? clamp(dot(next, to_safe) - sideways * length(to_safe), -metres, 0.0) : 0.0;
     const float forgives = here + bends < blocks[(safe.x >> 1) + 2 * (safe.y >> 1)][(safe.x & 1) + 2 * (safe.y & 1)] ? 1.0 : 0.0;
-    float lit = 0.0;
+    float lit = 0.0, known = 1.0;
     for (int k = 0; k < 4; ++k) {
         const ivec2 block = 2 * ivec2(k & 1, k >> 1);
         const vec2 low = (vec2(block) - 1.0 - part) * metres, high = low + metres;  // from the point to those texels
@@ -81,14 +117,20 @@ float lit_in_map(sampler2DArray maps, int i, vec3 at, vec2 steep, vec2 next, boo
         vec4 corner = min(vec4(0.0), one_face ? by_x + by_y : min(by_x, by_y));
         if (sideways > 0.0) {
             const vec4 next_x = next.x * vec4(low.x, high.x, low.x, high.x), next_y = next.y * vec4(low.y, low.y, high.y, high.y);
-            const vec4 far = sqrt(vec4(low.x * low.x, high.x * high.x, low.x * low.x, high.x * high.x) + vec4(low.y * low.y, low.y * low.y, high.y * high.y, high.y * high.y));
-            corner = min(corner, min(by_x + by_y, next_x + next_y) - sideways * far);
+            const vec4 off = sqrt(vec4(low.x * low.x, high.x * high.x, low.x * low.x, high.x * high.x) + vec4(low.y * low.y, low.y * low.y, high.y * high.y, high.y * high.y));
+            corner = min(corner, min(by_x + by_y, next_x + next_y) - sideways * off);
         }
         const vec4 count = vec4(across[block.x], across[block.x + 1], across[block.x], across[block.x + 1]) *
                            vec4(down[block.y], down[block.y], down[block.y + 1], down[block.y + 1]);
         lit += dot(count, vec4(lessThan(here + forgives * corner, blocks[k])));
+        const vec4 above = here + corner - blocks[k], is_far = vec4(greaterThan(above, vec4(cone.far)));
+        if (is_far != vec4(0.0)) {
+            known -= dot(count, is_far);
+            const vec4 counts = is_far * in_ellipse(cone, above, vec4(low.x, high.x, low.x, high.x), vec4(low.y, low.y, high.y, high.y), metres);
+            far += vec2(dot(counts, above), dot(counts, vec4(1.0)));
+        }
     }
-    return lit;
+    return vec2(lit, known);
 }
 
 // Where a point lies on the plan of map `i`, counted from the eye.
@@ -112,18 +154,107 @@ vec2 steepness(int i, vec3 normal, bool of_model) {
 // How far out a point lies on map `i`, as a share of its radius.
 float out_on(int i, vec3 here) { return max(max(abs(here.x), abs(here.y)), abs(here.z) / sun_reach.z) / sun_shift[i].w; }
 
-float lit_by_land(int i, vec3 here, vec3 normal, vec3 next, bool of_model) {
-    return lit_in_map(sun_maps, i, here + sun_shift[i].xyz, steepness(i, normal, of_model), steepness(i, next, of_model), of_model);
+float texel_of(sampler2DArray maps, int i) { return 2.0 * sun_shift[i].w / float(textureSize(maps, 0).x); }
+
+// Two by two texels of a wider map, from the point: where they lie on the plan, and how far before the point along the rays something is there. A lit
+// face is nearer to the sun to one side of the point, which is no shadow either.
+struct Four {
+    vec4 x, y, above;
+};
+Four four_round(sampler2DArray maps, int i, vec2 corner, vec2 place, float here, vec2 steep, bool one_face, float metres) {
+    const float deep = sun_shift[i].w * sun_reach.z;
+    const vec2 low = (corner - place) * metres, high = low + metres;
+    Four four;
+    four.x = vec4(low.x, high.x, low.x, high.x), four.y = vec4(low.y, low.y, high.y, high.y);
+    const vec4 by_x = steep.x * four.x, by_y = steep.y * four.y;
+    const vec4 depth = (textureGather(maps, vec3((corner + 1.0) / float(textureSize(maps, 0).x), sun_right[i].w)).wzxy * 2.0 - 1.0) * deep;
+    four.above = here - 2.0 * deep / 65535.0 + min(vec4(0.0), one_face ? by_x + by_y : min(by_x, by_y)) - depth;
+    return four;
 }
 
+// The place of seed `k` of `all`, from the middle of a flower of radius 1. `turned`: in radians.
+vec2 seed(int k, int all, float turned) {
+    const float round = float(k) * 2.39996323 + turned;
+    return sqrt((float(k) + 0.5) / float(all)) * vec2(cos(round), sin(round));
+}
+
+// Looks for what is far round the point, at 4 times `looks` texels no further off than `wide` texels. Adds to `far`: the sum of how far, and how many.
+void far_round(sampler2DArray maps, int i, vec3 at, vec2 steep, bool one_face, Cone cone, int looks, float wide, float turned, inout vec2 far) {
+    const float metres = texel_of(maps, i);
+    const vec2 place = (at.xy / sun_shift[i].w * 0.5 + 0.5) * float(textureSize(maps, 0).x) - 0.5;
+    for (int k = 0; k < looks; ++k) {
+        const Four four = four_round(maps, i, floor(place + seed(k, looks, turned) * wide), place, at.z, steep, one_face, metres);
+        const vec4 counts = vec4(greaterThan(four.above, vec4(cone.far))) * in_ellipse(cone, four.above, four.x, four.y, metres);
+        far += vec2(dot(counts, four.above), dot(counts, vec4(1.0)));
+    }
+}
+
+// How much of the ellipse of what is `high` metres off is hidden by what is far. Then what the rest says of what is close by: how much of it is
+// lit, and how much rest there is.
+vec3 hidden_by_far(sampler2DArray maps, int i, vec3 at, vec2 steep, bool one_face, Cone cone, float high, float turned) {
+    const int kLooks = 16;
+    const float metres = texel_of(maps, i), slid = length(cone.slides), across = high * sun_wide.x * sqrt(cone.whole) / metres;
+    const vec2 along = slid > 1e-4 ? cone.slides / slid : vec2(1.0, 0.0);
+    const mat2 to_ellipse = mat2(along * (across * sqrt(cone.whole)), vec2(-along.y, along.x) * across);
+    const vec2 place = (at.xy / sun_shift[i].w * 0.5 + 0.5) * float(textureSize(maps, 0).x) - 0.5;
+    vec3 sum = vec3(0.0);
+    for (int k = 0; k < kLooks; ++k) {
+        const vec2 there = place + to_ellipse * seed(k, kLooks, turned), corner = floor(there), part = there - corner;
+        const Four four = four_round(maps, i, corner, place, at.z, steep, one_face, metres);
+        const vec4 counts = vec4((1.0 - part.x) * (1.0 - part.y), part.x * (1.0 - part.y), (1.0 - part.x) * part.y, part.x * part.y), is_far = vec4(greaterThan(four.above, vec4(cone.far)));
+        sum += vec3(dot(counts, is_far), dot(counts, vec4(lessThan(four.above, vec4(metres)))), dot(counts, 1.0 - is_far));
+    }
+    return sum / float(kLooks);
+}
+
+// How much of the sun map `i` lets through, and the wider ones after it up to `last`, which are asked about what is far.
+float lit_through(sampler2DArray maps, int i, int last, vec3 from_eye, vec3 normal, vec3 next, bool of_model) {
+    const float metres = texel_of(maps, i);
+    const Cone cone = cone_of(i, metres);
+    const vec2 steep = steepness(i, normal, of_model);
+    vec2 far = vec2(0.0);
+    const vec2 close = lit_in_map(maps, i, on_plan(i, from_eye) + sun_shift[i].xyz, steep, steepness(i, next, of_model), of_model, cone, far);
+    if (sun_wide.x == 0.0 || (close.x == 0.0 && close.y > 0.999)) {
+        return close.x;
+    }
+    float turned = 0.0;
+#ifndef SHADOWS_FOR_CORNERS
+    if (sun_wide.y > 0.0) {
+        turned = 6.2831853 * fract(grain(gl_FragCoord.xy) + sun_wide.y);
+    }
+#endif
+    for (int wider = i + 1; wider <= min(i + 3, last); ++wider) {
+        far_round(maps, wider, on_plan(wider, from_eye) + sun_shift[wider].xyz, steep, of_model, cone, wider == i + 1 || wider == last ? 8 : 4, wider == last ? 6.0 : wider == i + 1 ? 4.0 : 2.0, turned, far);
+    }
+    if (far.y == 0.0) {
+        return close.x / max(close.y, 1e-4);
+    }
+    const float high = far.x / far.y, half_wide = high * sun_wide.x * cone.whole;
+    int best = i;
+    float texel = metres;
+    while (best < last && half_wide > kWidest * texel) {
+        texel = texel_of(maps, ++best);
+    }
+    vec3 hidden = hidden_by_far(maps, best, on_plan(best, from_eye) + sun_shift[best].xyz, steep, of_model, cone, high, turned);
+    const float to_wider = best < last ? smoothstep(0.8 * kWidest, kWidest, half_wide / texel) : 0.0;
+    if (to_wider > 0.0) {
+        hidden = mix(hidden, hidden_by_far(maps, best + 1, on_plan(best + 1, from_eye) + sun_shift[best + 1].xyz, steep, of_model, cone, high, turned), to_wider);
+    }
+    // Under something far a map does not show what is close by. There it is taken to be as it is beside it, or the sun would shine into a house at the
+    // edge of a tower's shadow. What lies nearest to the point counts most.
+    const vec2 rest = close + 0.02 * hidden.yz;
+    return (1.0 - hidden.x) * (rest.y > 1e-5 ? min(rest.x / rest.y, 1.0) : 1.0);
+}
+
+float lit_by_land(int i, vec3 from_eye, vec3 normal, vec3 next, bool of_model) { return lit_through(sun_maps, i, int(sun_reach.w) - 1, from_eye, normal, next, of_model); }
+
 // `m`: which of the moving maps. Nearly everywhere nothing that moves is near, and nothing has to be looked up.
-float lit_by_moving(int m, vec3 here, vec3 normal, vec3 next, bool of_model) {
+float lit_by_moving(int m, vec3 here, vec3 from_eye, vec3 normal, vec3 next, bool of_model) {
     const vec4 area = moving_area[m];
     if (any(lessThan(here.xy, area.xy)) || any(greaterThan(here.xy, area.zw))) {
         return 1.0;
     }
-    const int i = kLandMaps + m;
-    return lit_in_map(moving_maps, i, here + sun_shift[i].xyz, steepness(i, normal, of_model), steepness(i, next, of_model), of_model);
+    return lit_through(moving_maps, kLandMaps + m, kLandMaps + kMovingMaps - 1, from_eye, normal, next, of_model);
 }
 
 // Both go from the finest map to the widest, take the first one that reaches the point, and let it fade into the next one near its rim.
@@ -131,14 +262,13 @@ float lit_by_moving(int m, vec3 here, vec3 normal, vec3 next, bool of_model) {
 float land_lets_through(vec3 from_eye, vec3 normal, vec3 next, bool of_model) {
     const int maps = int(sun_reach.w);
     for (int i = 0; i < maps; ++i) {
-        const vec3 here = on_plan(i, from_eye);
-        const float out_there = out_on(i, here);
+        const float out_there = out_on(i, on_plan(i, from_eye));
         if (out_there < sun_reach.y) {
-            const float lit = lit_by_land(i, here, normal, next, of_model), to_next = smoothstep(sun_reach.x, sun_reach.y, out_there);
+            const float lit = lit_by_land(i, from_eye, normal, next, of_model), to_next = smoothstep(sun_reach.x, sun_reach.y, out_there);
             if (to_next == 0.0) {
                 return lit;
             }
-            return mix(lit, i + 1 < maps ? lit_by_land(i + 1, on_plan(i + 1, from_eye), normal, next, of_model) : 1.0, to_next);
+            return mix(lit, i + 1 < maps ? lit_by_land(i + 1, from_eye, normal, next, of_model) : 1.0, to_next);
         }
     }
     return 1.0;
@@ -148,11 +278,11 @@ float moving_lets_through(vec3 from_eye, vec3 normal, vec3 next, bool of_model) 
     for (int m = 0; m < kMovingMaps; ++m) {
         const float out_there = out_on(kLandMaps + m, here);
         if (out_there < sun_reach.y) {
-            const float lit = lit_by_moving(m, here, normal, next, of_model), to_next = smoothstep(sun_reach.x, sun_reach.y, out_there);
+            const float lit = lit_by_moving(m, here, from_eye, normal, next, of_model), to_next = smoothstep(sun_reach.x, sun_reach.y, out_there);
             if (to_next == 0.0) {
                 return lit;
             }
-            return mix(lit, m + 1 < kMovingMaps ? lit_by_moving(m + 1, here, normal, next, of_model) : 1.0, to_next);
+            return mix(lit, m + 1 < kMovingMaps ? lit_by_moving(m + 1, here, from_eye, normal, next, of_model) : 1.0, to_next);
         }
     }
     return 1.0;

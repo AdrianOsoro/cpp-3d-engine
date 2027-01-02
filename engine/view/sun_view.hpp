@@ -20,6 +20,8 @@
 
 namespace engine {
 
+inline constexpr float kSunWide = 0.004654F;  // half of the sun's disc, in radians
+
 enum class ShadowQuality : std::uint8_t { off, normal, fine };
 
 inline constexpr std::size_t kMostSunMaps = 4;

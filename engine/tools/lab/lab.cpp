@@ -88,6 +88,11 @@ Options read_options(int argc, char** argv) {
                 throw std::invalid_argument("--smooth can only be time");
             }
             out.smooth_over_time = true;
+        } else if (word == "--shadows") {
+            if (value != "hard") {
+                throw std::invalid_argument("--shadows can only be hard");
+            }
+            out.hard_shadows = true;
         } else if (word == "--picture") {
             out.picture = value;
         } else if (word == "--record") {
@@ -128,6 +133,8 @@ Lab::Lab(Host& host, const Options& options) : host_(host), options_(options) {
         offer_cars(options.cars);
     }
     flight_.speed = kSpeed;
+    shadows_soften_ = !options.hard_shadows;
+    host_.painter().soften_shadows(shadows_soften_);
     set_loudness();
     open(options.scene.empty() ? 0 : number_of(options.scene));
 }
@@ -273,6 +280,9 @@ void Lab::show_knobs() {
         changed |= knobs.slide("eye lets in", light_.eye, 0.1F, 5);
         if (knobs.tick("lamps are mirrored", lamps_mirrored_)) {
             host_.painter().mirror_lamps(lamps_mirrored_);
+        }
+        if (knobs.tick("far shadows are soft", shadows_soften_)) {
+            host_.painter().soften_shadows(shadows_soften_);
         }
         if (knobs.press("usual light")) {
             light_as_usual();

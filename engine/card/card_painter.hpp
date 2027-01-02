@@ -114,6 +114,7 @@ public:
     // with draw_occlusion(), whose depths it reads.
     void draw_mirrors(bool wanted);
     void mirror_lamps(bool wanted) override;
+    void soften_shadows(bool wanted) override;
     // The next picture has nothing to do with the last ones. For another size, and an eye that is suddenly far away, this happens by itself.
     void forget_pictures();
     int scene_width() const;  // how many pixels the scene is drawn with

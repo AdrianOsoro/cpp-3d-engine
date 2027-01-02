@@ -280,6 +280,7 @@ void test_against_rays(Card& card, const Levels& levels, Jobs& jobs, const std::
     for (const ShadowQuality quality : {ShadowQuality::normal, ShadowQuality::fine}) {
         const SunRules rules = sun_rules(quality);
         CardPainter painter(card, kWidth, kHeight, 1, kSun);
+        painter.soften_shadows(false);  // the rays go to the middle of the sun. soft_shadows_test asks all of it
         painter.use_materials(kMaterials);
         const std::vector<DrawItem> items = all_of(levels, painter), bare = all_of(levels, painter, Corners::left_out);
         Daylight no_sun = daylight_at(kSun);
@@ -396,8 +397,9 @@ void test_no_shadow_from_nothing(Card& card) {
 }
 
 // The same view with maps that were drawn round two different places: not a pixel may change, or edges would crawl as one walks.
-void test_edges_stay(Card& card, const Levels& levels) {
+void test_edges_stay(Card& card, const Levels& levels, bool soft) {
     CardPainter painter(card, kWidth, kHeight, 1, kSun);
+    painter.soften_shadows(soft);
     painter.use_materials(kMaterials);
     const std::vector<DrawItem> items = all_of(levels, painter);
     const Place middle = at(66, 5, 62);
@@ -419,7 +421,7 @@ void test_edges_stay(Card& card, const Levels& levels) {
         for (std::size_t i = 0; i < first.size(); ++i) {
             changed += std::abs(first[i] - second[i]) > 2 ? 1 : 0;
         }
-        std::println("maps drawn from elsewhere: {} of {} numbers differ", changed, first.size());
+        std::println("maps drawn from elsewhere, {} edges: {} of {} numbers differ", soft ? "soft" : "sharp", changed, first.size());
         CHECK(changed <= 10);
     }
 }
@@ -479,6 +481,7 @@ int main() {
     const Levels levels(region(true), LookTable(looks()), LookTable(far_looks(looks())), jobs);
     test_against_rays(*card, levels, jobs, std::filesystem::current_path());
     test_no_shadow_from_nothing(*card);
-    test_edges_stay(*card, levels);
+    test_edges_stay(*card, levels, false);
+    test_edges_stay(*card, levels, true);
     test_changes_are_seen(*card, levels);
 }

@@ -71,6 +71,7 @@ struct Land {
     std::vector<DrawItem> items, roofed;  // roofed: with a roof over all of it that is never drawn, but throws its shadow
 
     Land(Card& card, const Sun& sun) : painter(card, kWidth, kHeight, 1, sun.to_sun) {
+        painter.soften_shadows(false);  // the line is that of the sun's middle. How wide the edge round it is, soft_shadows_test asks
         painter.use_materials(std::vector<Material>{{}, {0.3F, 0.3F, 0.3F}});
         const MeshHandle floor = painter.keep(mesh_of([](Int3 at) { return at.y == 0; }));
         const MeshHandle wall = painter.keep(mesh_of([](Int3 at) { return at.y == 0 || (at.z == 10 && at.y <= 8); }));

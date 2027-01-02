@@ -36,7 +36,9 @@ public:
     // Usually draw() draws one portion of one map, on a sheet that nobody looks at yet. With the last portion the map moves there, and its
     // old sheet is free for the next one. Only a map that no longer reaches far enough is drawn whole and at once.
     void draw(SDL_GPUCommandBuffer* buffer, const CardParts& parts, CardView& view, Place eye);
-    void tell_where(SDL_GPUCommandBuffer* buffer, Place eye) const;                 // to the programs that light the land
+    // `wide`: half the sun's disc in radians, or 0 for a point, whose shadows all have equally sharp edges and cost less. `turn`: for pictures that are mixed over
+    // time, another number in each, above 0 and up to 1.
+    void tell_where(SDL_GPUCommandBuffer* buffer, Place eye, float wide, float turn = 0) const;                 // to the programs that light the land
     void bind(SDL_GPURenderPass* pass) const;                                       // as their second and third picture
     void tell_corners_where(SDL_GPUCommandBuffer* buffer, Place eye) const;         // to a program that asks at corners only: SHADOWS_FOR_CORNERS
     void bind_for_corners(SDL_GPURenderPass* pass) const;                           // as its first two pictures
@@ -45,7 +47,7 @@ public:
 
 private:
     struct Suns;
-    Suns suns_from(Place eye) const;
+    Suns suns_from(Place eye, float wide, float turn) const;
     using Command = CardParts::Command;
     using PlaceOfSection = CardParts::PlaceOfSection;
     struct Run {

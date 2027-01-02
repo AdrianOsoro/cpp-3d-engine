@@ -33,7 +33,7 @@ SDL_GPUTexture* CardParts::draw_world(CardView& view, SDL_GPUCommandBuffer* buff
     view.puffs.remember(frames.leaning, frames.frame);
     SDL_PushGPUVertexUniformData(buffer, 0, &frames.leaning, sizeof(frames.leaning));
     SDL_PushGPUFragmentUniformData(buffer, 0, &frames.frame, sizeof(frames.frame));
-    view.shadows.tell_where(buffer, camera.eye);
+    view.shadows.tell_where(buffer, camera.eye, shadows_soften ? kSunWide : 0, view.smoother ? view.next_turn() : 0);
     view.waters.draw_beds(buffer, *this, view, static_cast<std::uint32_t>(view.numbers.commands - view.waters.commands().size()));
 
     // The soft shade falls on what hides everything behind it. So water and glass come after it, into the light that it has left.
@@ -109,7 +109,7 @@ void CardParts::take_surroundings(CardView& view, SDL_GPUCommandBuffer* buffer, 
         frame.before[3] = four(camera.eye - there.eye, 0);
         SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
         SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
-        view.shadows.tell_where(buffer, there.eye);
+        view.shadows.tell_where(buffer, there.eye, 0);  // nobody sees there how sharp an edge is
         surroundings->take(buffer, [&](SDL_GPURenderPass* pass) {
             bind_light(view, pass);
             view.lamps.bind(pass);

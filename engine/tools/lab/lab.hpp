@@ -48,6 +48,7 @@ struct Options {
     int larger = 1;
     bool smooth_over_time = false;  // edges, see AppRules
     bool clouds = false;
+    bool hard_shadows = false;  // see Painter::soften_shadows()
     bool panel = false;  // in a test: with the knobs in the picture
     bool words = false;  // in a test: a changed word would make every approved picture wrong
     std::filesystem::path picture, like, approve;
@@ -99,7 +100,7 @@ private:
         float height = 0, round = 0, sun = 1, eye = 1;
     };
     engine::LiveNumbers live_;
-    bool shows_live_ = false, lamps_mirrored_ = true;
+    bool shows_live_ = false, lamps_mirrored_ = true, shadows_soften_ = true;
     static Light usual_light();
     void light_as_usual();
     void use_light(const engine::Daylight& day);  // for this scene

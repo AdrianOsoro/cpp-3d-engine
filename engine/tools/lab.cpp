@@ -1,5 +1,5 @@
 // The lab: small worlds that each show one thing the engine can do, without the city.
-//   engine_lab [--scene NAME] [--model FILE.shape] [--record FILE] [--smooth time] [--sky clouds]      --model shows a model of your own, see engine_convert
+//   engine_lab [--scene NAME] [--model FILE.shape] [--record FILE] [--smooth time] [--sky clouds] [--shadows hard]      --model shows a model of your own, see engine_convert
 //   engine_lab --replay FILE     plays it again without a window, and says whether every second ends as it did then
 //   engine_lab --scene NAME --steps N --picture FILE.ppm [--threads N] [--like FILE.ppm | --approve FILE.ppm]     opens nothing on the desktop
 // The second plays N steps, one for each picture, prints the state of the scene and saves the last picture, of 640 x 360 points or
@@ -8,6 +8,7 @@
 // --record also writes the steps down; every scene that is begun after the first gets a file of its own, FILE_2 and so on.
 // --smooth time smooths edges by mixing each picture with those before, and not with samples, and draws occlusion. The first always does.
 // --sky clouds puts clouds into the sky, which take some 200 steps to come. In the first they are always there.
+// --shadows hard takes the sun for a point: all shadows have equally sharp edges. For comparing.
 // --sound FILE.wav writes down what was to be heard.
 // --cars FOLDER drives real models of cars, see scripts/prepare-cars.sh.
 // --panel 1 shows the knobs in the picture, as Tab does in the window.
