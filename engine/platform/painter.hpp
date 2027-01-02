@@ -127,6 +127,9 @@ public:
     }
     // Lamps that light what is near them, in all pictures from now on until told otherwise. The span stays the caller's, as with models.
     virtual void place_lamps(std::span<const Lamp>) {}
+    // Whether varnish mirrors lamps, and whether they light the picture of the surroundings. They do, unless told otherwise. What the picture itself shows, lit windows
+    // and things that glow, is mirrored as bright as it is in any case.
+    virtual void mirror_lamps(bool) {}
     // Smoke, fire and sparks, in the same way. The software painter leaves them out.
     virtual void place_puffs(std::span<const Puff>) {}
     // The light that spreads from cell to cell, from now on: without it the sky lights the inside of a house as if it had no roof. Only for
