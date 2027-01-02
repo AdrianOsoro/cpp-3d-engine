@@ -9,6 +9,7 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <variant>
 #include <vector>
 
 #include "engine/base/no_room.hpp"
@@ -17,6 +18,7 @@
 #include "engine/view/material.hpp"
 #include "engine/view/mirror_box.hpp"
 #include "engine/view/model.hpp"
+#include "engine/view/packed_texture.hpp"
 #include "engine/view/relief.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/texture.hpp"
@@ -112,6 +114,17 @@ public:
     virtual void forget_textures(TextureHandle) {}
     // The same for reliefs, see view/relief.hpp. They are given back with forget_textures() too.
     virtual TextureHandle keep_reliefs(std::span<const Relief>) { return {}; }
+    // A picture or a relief as the converter has packed it, in place of a single one of those. Who takes none that are packed gets it unpacked.
+    virtual TextureHandle keep_packed(const PackedTexture& packed) {
+        const auto is = plain(packed);
+        if (const Image* const colours = std::get_if<Image>(&is)) {
+            return keep_textures({colours, 1});
+        }
+        if (const Relief* const relief = std::get_if<Relief>(&is)) {
+            return keep_reliefs({relief, 1});
+        }
+        throw std::invalid_argument("a painter keeps pictures and reliefs, and no numbers for SurfaceMaps");
+    }
     // Lamps that light what is near them, in all pictures from now on until told otherwise. The span stays the caller's, as with models.
     virtual void place_lamps(std::span<const Lamp>) {}
     // Smoke, fire and sparks, in the same way. The software painter leaves them out.

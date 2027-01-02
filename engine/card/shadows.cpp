@@ -394,7 +394,7 @@ std::size_t Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardParts& par
     return of_models + view.shapes.draw_shadows(buffer, pass, parts.shadow_programs->of_sun, eye - middle, job.moving ? ShapesInView::Which::others : ShapesInView::Which::staying, [&](const Caster& ball) {
         const auto [low, edge] = box_round(ball, eye);
         return sun_map_sees(axes, rules, job.turn.map, middle, low, edge);
-    });
+    }, ShapesInView::allowed_of_sun(static_cast<float>(rules.texel(job.turn.map))));
 }
 
 void Shadows::draw_runs(SDL_GPURenderPass* pass, const CardParts& parts, std::size_t from, std::size_t to, bool of_lamp) const {

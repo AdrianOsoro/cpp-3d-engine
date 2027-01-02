@@ -10,10 +10,10 @@ layout(location = 1) flat out uint layer;
 layout(location = 2) flat out float cut;
 
 void main() {
-    const ShapeCorner corner = corners[gl_VertexIndex];
+    const ShapeCorner corner = opened(corners[gl_VertexIndex]);
     const ShapeThing thing = things[first.x + gl_InstanceIndex];
-    on_image = corner.normal.zw;
+    on_image = corner.texture_at;
     layer = first.y;
     cut = surfaces[thing.made.x].over.w;
-    gl_Position = onto_map(place_in(thing, corner.at.xyz) + shift.xyz);
+    gl_Position = onto_map(place_in(thing, corner.at) + shift.xyz);
 }

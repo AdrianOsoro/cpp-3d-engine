@@ -1,44 +1,23 @@
 // From a snapshot to what Shapes draws. What is the same for all views is done once: sorting, and what each thing is made of. For each view only the places
 // are turned to its eye.
-#include "engine/card/card_renderer.hpp"
+#include "engine/card/card_renderer_inside.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
-#include <compare>
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <tuple>
 #include <utility>
 
 #include "engine/base/must.hpp"
 #include "engine/base/profiler.hpp"
 #include "engine/card/one_order.hpp"
 #include "engine/card/surroundings.hpp"
-#include "engine/card/view_state.hpp"
-#include "engine/card/worn_maps.hpp"
 #include "engine/render/from_eye.hpp"
-#include "engine/render/order.hpp"
-#include "engine/render/probe_light.hpp"
 
 namespace engine {
 
 namespace {
-
-// The numbers that a game sees are those of Shapes and Textures.
-constexpr ShapeHandle handle_of(MeshId mesh) { return static_cast<ShapeHandle>(mesh); }
-constexpr TextureHandle handle_of(TextureId texture) { return static_cast<TextureHandle>(texture); }
-
-// What the card refuses is no mistake of the game's, and it may go on with less.
-template <typename Make>
-auto with_room(const Make& make) {
-    try {
-        return make();
-    } catch (const std::runtime_error& error) {
-        throw NoRoom(std::string("the graphics card has no room for more: ") + error.what());
-    }
-}
 
 bool same_box(const std::optional<MirrorBox>& a, const std::optional<MirrorBox>& b) { return a.has_value() == b.has_value() && (!a || (a->from == b->from && a->low == b->low && a->high == b->high)); }
 
@@ -48,172 +27,22 @@ bool same_one(const std::shared_ptr<Thing>& a, const std::shared_ptr<Thing>& b) 
 
 }  // namespace
 
-struct CardRenderer::Inside {
-    struct OfView {  // what stays when a view is forgotten, and how far it has come
-        ViewId id;
-        CardLook look;
-        bool looks_so = false;          // the painter's state has been told
-        std::optional<double> seconds;  // Snapshot::seconds of its last picture
-    };
-    struct Pictures {  // what a material wears; that it does not change with each picture saves asking for it once for each run
-        TextureHandle colour{}, relief{};
-        std::optional<MapPictures> maps{};
-        friend auto operator<=>(const Pictures&, const Pictures&) = default;
-    };
-    struct Wears {  // of each material, by its number
-        MaterialId id{};
-        Pictures pictures;
-        std::uint32_t rank = 0;  // the same for the same pictures
-    };
-
-    Inside(Card& card, int samples) : parts(card, samples, afternoon()) { parts.shapes->worn().change(0, {}); }
-
-    struct Told {  // all of a snapshot that decides how its things are sorted, if each has an id of its own and none has bones
-        std::vector<MeshId> meshes;
-        std::vector<MaterialId> materials;
-        std::vector<InstanceId> ids;
-        std::vector<std::uint32_t> parts;
-        std::vector<Snapshot::Flags> flags;
-        std::vector<std::uint64_t> stays;
-        bool is(const Snapshot& s) const {
-            const auto same = [](const auto& mine, const auto& now) { return std::ranges::equal(mine, now); };
-            return same(ids, s.ids()) && same(meshes, s.meshes()) && same(materials, s.materials()) && same(parts, s.parts()) && same(flags, s.flags()) && same(stays, s.stays());
-        }
-        void take(const Snapshot& s) {
-            const auto take_one = [](auto& mine, const auto& now) { mine.assign(now.begin(), now.end()); };
-            take_one(ids, s.ids()), take_one(meshes, s.meshes()), take_one(materials, s.materials()), take_one(parts, s.parts()), take_one(flags, s.flags()), take_one(stays, s.stays());
-        }
-    };
-
-    // Its number in WornSurfaces. 0 is plain, for what has no material, or one that is not there.
-    static std::uint32_t number_of(MaterialId material) { return static_cast<std::uint32_t>(material) % SurfaceMaterials::kPlaces + 1; }
-    void read_maps_of(const SurfaceMaterial& material) {
-        if (material.maps) {
-            with_room([&] { parts.read_maps(); });
-        }
-    }
-    void tell(MaterialId id, const SurfaceMaterial& material);
-    void find_pictures();
-    Pictures pictures_of(const SurfaceMaterial& material) const;  // those that are there
-    bool put(std::uint32_t number, const SurfaceMaterial& material, const Pictures& pictures);  // on the card. False if it is there already
-
-    OfView& of(ViewId view);
-    CardView* find(ViewId view) const;
-    const CardView& drawn(ViewId view) const;
-    CardView& state_for(const View& view, OfView& own);
-    TextureHandle texture_of(TextureId texture, KeptTextures::Kind kind) const;
-    std::uint64_t holes_of(std::uint32_t number, const Pictures& pictures) const;
-    void take_shared(const Snapshot& snapshot);
-    void list(const Snapshot& snapshot);
-    void turn_to(const Snapshot& snapshot, Place eye);
-    void draw(const Snapshot& snapshot, const View& view, bool new_frame);
-
-    CardParts parts;  // its first view and its view in use are those of a CardPainter, and nobody here asks for them
-    SurfaceMaterials materials;
-    std::vector<Wears> wears{1};
-    bool pictures_found = true;  // or `wears` has to be looked through again
-    std::optional<std::uint64_t> listed_at;  // CardParts::changes when `told` was listed; nothing if that cannot be used again
-    Told told;
-    std::vector<OfView> views;
-    std::shared_ptr<const Daylight> day;  // held, so that no other can have the same address
-    std::shared_ptr<const ProbeLight> probes;
-    std::optional<MirrorBox> box;
-
-    // Of this picture; kept for their memory.
-    DrawOrder order;
-    std::vector<DrawOrder::Record> pieces, other_pieces;  // the runs of `order` by what decides whether they can share a call, see list()
-    std::vector<std::uint32_t> instances;  // numbers in the snapshot, as they lie in `things`
-    std::vector<PlacedShape> things;
-    std::vector<std::uint64_t> who;
-    std::vector<std::uint32_t> part;
-    std::vector<Placement> bones;
-    std::vector<ShapeRun> groups;
-    std::vector<Lamp> lamps;
-    std::vector<Puff> puffs;
-    std::vector<WaterSurface> waters;
-};
-
 CardRenderer::CardRenderer(Card& card, int samples) : inside_(std::make_unique<Inside>(card, samples)) {}
 CardRenderer::~CardRenderer() = default;
-
-MeshId CardRenderer::keep(const Shape& mesh) {
-    return with_room([&] { return static_cast<MeshId>(inside_->parts.shapes->keep(mesh)); });
-}
-void CardRenderer::change(MeshId mesh, std::span<const ShapeCorner> corners) {
-    const Shapes::Kept* const kept = inside_->parts.shapes->find(handle_of(mesh));
-    if (!ENGINE_SHOULD(kept != nullptr)) {
-        return;
-    }
-    if (kept->skin.corners) {
-        throw std::invalid_argument("the corners of a mesh that bends with bones are moved by those");
-    }
-    if (corners.size() != kept->many) {
-        throw std::invalid_argument("a mesh has " + std::to_string(kept->many) + " corners and is to get " + std::to_string(corners.size()));
-    }
-    for (const ShapeCorner& corner : corners) {
-        if (!std::isfinite(dot(corner.at, corner.at) + dot(corner.normal, corner.normal))) {
-            throw std::invalid_argument("a mesh is to get a corner that lies nowhere");
-        }
-    }
-    inside_->parts.shapes->change(handle_of(mesh), corners);
-}
-void CardRenderer::forget(MeshId mesh) { inside_->parts.shapes->forget(handle_of(mesh)); }
-
-MaterialId CardRenderer::keep(const SurfaceMaterial& material) {
-    must_fit(material);
-    inside_->read_maps_of(material);
-    const MaterialId id = inside_->materials.add(material);
-    inside_->tell(id, material);
-    return id;
-}
-void CardRenderer::change(MaterialId material, const SurfaceMaterial& to) {
-    must_fit(to);
-    SurfaceMaterial* const kept = inside_->materials.find(material);
-    if (ENGINE_SHOULD(kept != nullptr)) {
-        inside_->read_maps_of(to);
-        *kept = to;
-        inside_->tell(material, to);
-    }
-}
-void CardRenderer::forget(MaterialId material) {
-    if (ENGINE_SHOULD(inside_->materials.remove(material))) {
-        ++inside_->parts.changes;  // another one may get its number
-        inside_->pictures_found = false;
-    }
-}
-
-TextureId CardRenderer::keep(const Image& colours) {
-    return with_room([&] { return static_cast<TextureId>(inside_->parts.shapes->textures().keep(std::span(&colours, 1))); });
-}
-TextureId CardRenderer::keep(const Relief& relief) {
-    return with_room([&] { return static_cast<TextureId>(inside_->parts.shapes->textures().keep(std::span(&relief, 1))); });
-}
-TextureId CardRenderer::keep(const NumberImage& numbers) {
-    return with_room([&] { return static_cast<TextureId>(inside_->parts.shapes->textures().keep(numbers)); });
-}
-void CardRenderer::change(TextureId texture, const Image& to) {
-    inside_->parts.changes += ENGINE_SHOULD(inside_->parts.shapes->textures().change(handle_of(texture), std::span(&to, 1))) ? 1U : 0U;
-}
-void CardRenderer::change(TextureId texture, const Relief& to) {
-    inside_->parts.changes += ENGINE_SHOULD(inside_->parts.shapes->textures().change(handle_of(texture), std::span(&to, 1))) ? 1U : 0U;
-}
-void CardRenderer::change(TextureId texture, const NumberImage& to) {
-    inside_->parts.changes += ENGINE_SHOULD(inside_->parts.shapes->textures().change(handle_of(texture), to)) ? 1U : 0U;
-}
-void CardRenderer::forget(TextureId texture) {
-    inside_->parts.shapes->textures().forget(handle_of(texture));
-    inside_->pictures_found = false;
-}
 
 void CardRenderer::use_waters(std::span<const Water> waters) { inside_->parts.use_waters(waters); }
 void CardRenderer::use_patterns(const Patterns& patterns) { inside_->parts.use_patterns(patterns); }
 void CardRenderer::smooth_over_time(bool wanted) { inside_->parts.smooth_over_time(wanted); }
+void CardRenderer::take_packed(bool wanted) { inside_->parts.shapes->textures().take_packed(wanted); }
 void CardRenderer::draw_clouds(bool wanted, Clouds when) { inside_->parts.draw_clouds(wanted, when); }
 bool CardRenderer::sky_ready() const { return inside_->parts.sky_ready(); }
 
 void CardRenderer::look(ViewId view, const CardLook& look) {
     if (!(look.share >= 0.5 && look.share <= 1)) {
         throw std::invalid_argument("the scene can be drawn with 0.5 to 1 of the pixels");
+    }
+    if (!(look.detail >= 0 && std::isfinite(look.detail))) {
+        throw std::invalid_argument("how many pixels a simpler shape may be off is a number, not less than 0");
     }
     Inside::OfView& own = inside_->of(view);
     own.looks_so = own.looks_so && own.look == look;
@@ -287,6 +116,7 @@ CardView& CardRenderer::Inside::state_for(const View& view, OfView& own) {
         parts.draw_share(*state, own.look.share, own.look.how);
         own.looks_so = true;
     }
+    state->shapes.allow(own.look.detail, view.height, own.look.show_levels);
     return *state;
 }
 
@@ -307,80 +137,6 @@ void CardRenderer::Inside::take_shared(const Snapshot& snapshot) {
     take_in_order(lamps, snapshot.lamps());
     take_in_order(puffs, snapshot.puffs());
     take_in_order(waters, snapshot.waters());
-}
-
-TextureHandle CardRenderer::Inside::texture_of(TextureId texture, KeptTextures::Kind kind) const {
-    if (texture == TextureId{}) {
-        return {};
-    }
-    const KeptTextures* const kept = parts.shapes->textures().find(handle_of(texture));
-    return ENGINE_SHOULD(kept != nullptr && kept->kind == kind) ? handle_of(texture) : TextureHandle{};
-}
-
-void CardRenderer::Inside::tell(MaterialId id, const SurfaceMaterial& material) {
-    const std::uint32_t number = number_of(id);
-    wears.resize(std::max<std::size_t>(wears.size(), number + std::size_t{1}));
-    Wears& own = wears[number];
-    const Pictures pictures = material.maps ? pictures_of(material) : Pictures{handle_of(material.colour), handle_of(material.relief)};
-    parts.changes += put(number, material, pictures) ? 1U : 0U;
-    if (own.id != id || own.pictures != pictures) {
-        own = {.id = id, .pictures = pictures};
-        pictures_found = false;
-    }
-}
-
-CardRenderer::Inside::Pictures CardRenderer::Inside::pictures_of(const SurfaceMaterial& material) const {
-    if (!material.maps) {
-        return {texture_of(material.colour, KeptTextures::Kind::colours), texture_of(material.relief, KeptTextures::Kind::relief)};
-    }
-    using Kind = KeptTextures::Kind;
-    constexpr std::array kKinds{Kind::colours, Kind::normals, Kind::shares, Kind::shares, Kind::colours};
-    const auto uses = engine::pictures_of(*material.maps);
-    std::array<TextureHandle, kKinds.size()> there{};
-    for (std::size_t i = 0; i < there.size(); ++i) {
-        there[i] = texture_of(uses[i]->picture, kKinds[i]);
-    }
-    return {.maps = worn_pictures(material.surface, *material.maps, there)};
-}
-
-bool CardRenderer::Inside::put(std::uint32_t number, const SurfaceMaterial& material, const Pictures& pictures) {
-    if (!pictures.maps) {
-        return parts.shapes->worn().change(number, material.surface);
-    }
-    const WornMaps maps = worn_maps(*material.maps, *pictures.maps);
-    return parts.shapes->worn().change(number, material.surface, &maps);
-}
-
-// Which pictures are still there, and which materials wear the same.
-void CardRenderer::Inside::find_pictures() {
-    if (std::exchange(pictures_found, true)) {
-        return;
-    }
-    listed_at.reset();
-    std::vector<Pictures> all{Pictures{}};
-    for (std::uint32_t number = 0; number < wears.size(); ++number) {
-        Wears& one = wears[number];
-        const SurfaceMaterial* const material = materials.find(one.id);
-        one = material == nullptr ? Wears{} : Wears{.id = one.id, .pictures = pictures_of(*material)};
-        if (one.pictures.maps) {  // one that is gone is as if it had never been asked for, and the card is told so with the other numbers
-            parts.changes += put(number, *material, one.pictures) ? 1U : 0U;
-        }
-        all.push_back(one.pictures);
-    }
-    std::ranges::sort(all);
-    all.erase(std::ranges::unique(all).begin(), all.end());
-    for (Wears& one : wears) {
-        one.rank = static_cast<std::uint32_t>(std::ranges::lower_bound(all, one.pictures) - all.begin());
-    }
-}
-
-// One number for the holes that let the sun through. What stays keeps its shadow until this is another one.
-std::uint64_t CardRenderer::Inside::holes_of(std::uint32_t number, const Pictures& pictures) const {
-    const TextureHandle colour = pictures.maps ? pictures.maps->pictures[0] : pictures.colour;
-    const KeptTextures* const kept = parts.shapes->textures().find(colour);
-    const WornSurfaces& worn = parts.shapes->worn();
-    const std::uint64_t cut = pictures.maps ? mixed_bytes(pictures.maps->edges[0], std::as_bytes(worn.all_maps().subspan(number, 1))) : std::bit_cast<std::uint32_t>(worn.all()[number].holes);
-    return mixed(mixed(cut, static_cast<std::uint32_t>(colour)), kept != nullptr ? kept->changes : 0);
 }
 
 void CardRenderer::Inside::list(const Snapshot& snapshot) {
