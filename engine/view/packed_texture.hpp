@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <variant>
 #include <vector>
 
 #include "engine/base/jobs.hpp"
@@ -39,5 +40,7 @@ PackedTexture packed_texture(const NumberImage& numbers, Jobs& jobs, NumbersRead
 
 // All sizes as the card would have been given them without packing, four bytes a point.
 std::vector<Image> unpacked_sizes(const PackedTexture& texture, Jobs& jobs);
+// The picture that was packed, nearly as it was: for whoever takes none that are packed.
+std::variant<Image, Relief, NumberImage> plain(const PackedTexture& texture);
 
 }  // namespace engine

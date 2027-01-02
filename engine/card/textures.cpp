@@ -136,7 +136,7 @@ Textures::Textures(SDL_GPUDevice* device) : device_(device) {
     level_ = sent(device_, std::span(&level, 1));
 }
 
-KeptTextures Textures::sent_packed(const PackedTexture& packed) const {
+KeptTextures Textures::sent_packed(const PackedTexture& packed) {
     must_fit(packed);
     Layers to;
     const SDL_GPUTextureFormat format = packed_format(packed.kind, packed.layers[0].packing);
@@ -147,8 +147,10 @@ KeptTextures Textures::sent_packed(const PackedTexture& packed) const {
         }
         return sent(device_, to, packed.kind, format);
     }
-    Jobs jobs;
-    const std::vector<Image> plain = unpacked_sizes(packed, jobs);
+    if (!unpacks_) {
+        unpacks_ = std::make_unique<Jobs>();
+    }
+    const std::vector<Image> plain = unpacked_sizes(packed, *unpacks_);
     std::ranges::transform(plain, std::back_inserter(to.emplace_back()), [](const Image& one) { return Size{one.width, one.height, one.rgba}; });
     return sent(device_, to, packed.kind, plain_format(packed.kind));
 }

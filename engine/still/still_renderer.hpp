@@ -27,6 +27,7 @@ class StillRenderer final : public Renderer {
 public:
     explicit StillRenderer(Jobs& jobs, const Rules& rules = {});
 
+    using Renderer::change, Renderer::keep;  // for levels of detail and packed pictures, which it needs not: it takes the whole and the unpacked
     MeshId keep(const Shape& mesh) override;
     void change(MeshId mesh, std::span<const ShapeCorner> corners) override;
     void forget(MeshId mesh) override;

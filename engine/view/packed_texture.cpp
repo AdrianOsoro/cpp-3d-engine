@@ -1,8 +1,10 @@
 #include "engine/view/packed_texture.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 #include <stdexcept>
+#include <utility>
 
 namespace engine {
 
@@ -99,6 +101,25 @@ std::vector<Image> unpacked_sizes(const PackedTexture& texture, Jobs& jobs) {
         out.push_back(unpacked_size(texture, i, jobs));
     }
     return out;
+}
+
+std::variant<Image, Relief, NumberImage> plain(const PackedTexture& texture) {
+    must_fit(texture);
+    Jobs alone(1);
+    Image image = unpacked_size(texture, 0, alone);
+    switch (texture.kind) {
+        case PictureKind::colours: break;
+        case PictureKind::relief: return Relief{image.width, image.height, std::move(image.rgba)};
+        case PictureKind::shares: return NumberImage{image.width, image.height, std::move(image.rgba), NumberImage::Kind::shares};
+        case PictureKind::normals:
+            for (std::size_t i = 0; i < image.rgba.size(); i += kNumbersEach) {  // z follows from the other two
+                constexpr float kHalf = 127.5F;
+                const float x = static_cast<float>(image.rgba[i]) / kHalf - 1, y = static_cast<float>(image.rgba[i + 1]) / kHalf - 1;
+                image.rgba[i + 2] = static_cast<std::uint8_t>(std::lround((std::sqrt(std::max(1 - x * x - y * y, 0.0F)) + 1) * kHalf)), image.rgba[i + 3] = 255;
+            }
+            return NumberImage{image.width, image.height, std::move(image.rgba), NumberImage::Kind::normals};
+    }
+    return image;
 }
 
 }  // namespace engine

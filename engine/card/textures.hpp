@@ -5,9 +5,11 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 
 #include "engine/base/handles.hpp"
+#include "engine/base/jobs.hpp"
 #include "engine/card/parts.hpp"
 #include "engine/platform/painter.hpp"
 #include "engine/view/number_image.hpp"
@@ -70,7 +72,8 @@ private:
     SDL_GPUTextureSamplerBinding read(const MapPictures& worn, std::size_t picture) const;
     TextureHandle add(Kept&& made);
     bool change_to(TextureHandle textures, PictureKind kind, const auto& send);
-    Kept sent_packed(const PackedTexture& packed) const;
+    Kept sent_packed(const PackedTexture& packed);
+    std::unique_ptr<Jobs> unpacks_;  // from the first picture on that the card cannot read packed: a model brings many, and threads for each of them anew would cost more than they win
 
     SDL_GPUDevice* device_;
     static constexpr std::size_t kEdges = 3;  // PictureEdge

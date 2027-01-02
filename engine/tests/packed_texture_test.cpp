@@ -1,11 +1,16 @@
 // Pictures packed as a model wears them: which layers each kind has, and that what comes out again is what a card without these formats would have been given, or nearly.
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdlib>
 #include <print>
+#include <span>
 #include <stdexcept>
+#include <variant>
 #include <vector>
 
 #include "engine/base/maths.hpp"
+#include "engine/platform/painter.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/packed_pictures.hpp"
 #include "engine/view/packed_texture.hpp"
@@ -91,6 +96,46 @@ void test_refusals(Jobs& jobs) {
     CHECK(refused([](PackedTexture& one) { one.layers[0].sizes[0].width = -16; }) && refused([](PackedTexture& one) { one.layers[0].sizes.clear(), one.layers[1].sizes.clear(); }));
 }
 
+// Whoever takes no packed pictures gets them as they were before, and nothing goes missing in silence.
+void test_plain(Jobs& jobs) {
+    struct Simple final : Painter {
+        TextureHandle keep_textures(std::span<const Image> images) override { colours.assign(images.begin(), images.end()); return TextureHandle{1}; }
+        TextureHandle keep_reliefs(std::span<const Relief> all) override { reliefs.assign(all.begin(), all.end()); return TextureHandle{2}; }
+        void use_materials(std::span<const Material>) override {}
+        MeshHandle keep(const Mesh&) override { return {}; }
+        void forget(MeshHandle) override {}
+        void draw(const Camera&, std::span<const DrawItem>) override {}
+        std::vector<Image> colours;
+        std::vector<Relief> reliefs;
+    } painter;
+    const auto apart = [](const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b) {
+        CHECK(a.size() == b.size());
+        int most = 0;
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            most = std::max(most, std::abs(a[i] - b[i]));
+        }
+        return most;
+    };
+    Image image{16, 8, std::vector<std::uint8_t>(512)};
+    Relief relief{16, 8, std::vector<std::uint8_t>(512)};
+    NumberImage normals{16, 8, std::vector<std::uint8_t>(512), NumberImage::Kind::normals}, shares{16, 8, std::vector<std::uint8_t>(512), NumberImage::Kind::shares};
+    for (int i = 0; i < 128; ++i) {
+        const Vec3 way = unit({static_cast<float>(i % 16) / 20, static_cast<float>(i) / 200, 1});
+        const std::array<float, 4> numbers{way.x, way.y, way.z, 1};
+        for (int k = 0; k < 4; ++k) {
+            const auto at = static_cast<std::size_t>(4 * i + k);
+            image.rgba[at] = relief.points[at] = shares.rgba[at] = static_cast<std::uint8_t>(k == 3 ? 255 : 60 + 5 * (i % 16) + 2 * k);
+            normals.rgba[at] = static_cast<std::uint8_t>(std::lround((numbers[static_cast<std::size_t>(k)] + 1) * 127.5F));
+        }
+    }
+    CHECK(painter.keep_packed(packed_texture(image, jobs)) == TextureHandle{1} && painter.colours.size() == 1 && painter.colours[0].width == 16 && apart(painter.colours[0].rgba, image.rgba) <= 4);
+    CHECK(painter.keep_packed(packed_texture(relief, jobs)) == TextureHandle{2} && painter.reliefs.size() == 1 && painter.reliefs[0].height == 8 && apart(painter.reliefs[0].points, relief.points) <= 4);
+    CHECK(throws<std::invalid_argument>([&] { painter.keep_packed(packed_texture(normals, jobs)); }));
+    const auto back = plain(packed_texture(normals, jobs)), numbers = plain(packed_texture(shares, jobs));
+    CHECK(std::get<NumberImage>(back).kind == NumberImage::Kind::normals && apart(std::get<NumberImage>(back).rgba, normals.rgba) <= 4);
+    CHECK(std::get<NumberImage>(numbers).kind == NumberImage::Kind::shares && apart(std::get<NumberImage>(numbers).rgba, shares.rgba) <= 4);
+}
+
 }  // namespace
 
 int main() {
@@ -98,5 +143,6 @@ int main() {
     test_normals(jobs);
     test_others(jobs);
     test_refusals(jobs);
+    test_plain(jobs);
     std::println("packed textures: all good");
 }
