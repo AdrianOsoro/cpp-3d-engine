@@ -154,7 +154,8 @@ void World::find_pairs(float seconds) {
 Fine World::fine_of(const Body& a, const Body& b) const {
     const auto size = [&](const Body& body) { return bodies_[body.lead].per_kilo > 0 ? size_of(body) : std::numeric_limits<float>::infinity(); };
     const float least = std::min(size(a), size(b));
-    return {std::isinf(least) ? 1 : least, std::max(kRoundedOff * std::max(a.reach, b.reach), unsure_)};
+    const float far = std::min(std::max(a.reach, b.reach), length(b.where.at - a.where.at) + std::min(a.reach, b.reach));  // the farthest place where they can touch
+    return {std::isinf(least) ? 1 : least, std::max(kRoundedOff * far, unsure_)};
 }
 
 // The gap up to which two bodies could close in within this step.

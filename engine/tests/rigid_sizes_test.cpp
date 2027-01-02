@@ -40,9 +40,10 @@ std::vector<State> play(float size, bool on_triangles, int kinds) {
     }
     world.add(ground);
     std::vector<BodyId> all;
-    for (int i = 0; i < 40; ++i) {
+    for (int i = 0; i < (kinds == 4 ? 15 : 40); ++i) {  // more hammers would lie on each other in a ring, for which an exact world throws
         const float n = static_cast<float>(i);
         const int kind = kinds < 3 ? kinds : i % 3;
+        const bool whole = kinds == 4;
         Setup s;
         s.solid = kind == 0   ? Solid{.half = Vec3{0.3f + 0.01f * n, 0.2f, 0.5f} * size}
                   : kind == 1 ? Solid{.shape = Shape::ball, .half = Vec3{0.2f + 0.005f * n, 0, 0} * size}
@@ -50,6 +51,12 @@ std::vector<State> play(float size, bool on_triangles, int kinds) {
         s.where = {Place{} + Vec3{1.1f * static_cast<float>(i % 4), 1 + 0.45f * n, 0.9f * static_cast<float>(i % 3)} * size, turn_about(unit(Vec3{1, n, 2}), n)};
         s.velocity = Vec3{n / 20 - 1, -2, 0.5f} * time, s.spin = Vec3{n / 10, 2, -n / 20} * (1 / time);
         s.bounce = i % 5 == 0 ? 0.5f : 0;
+        if (whole) {  // a hammer: its handle is thinner than its head
+            Setup head = s;
+            head.solid = {.half = Vec3{0.3f, 0.3f, 0.3f} * size}, head.where.at = s.where.at + turned(s.where.turn, Vec3{0, 0.5f, 0} * size);
+            all.push_back(world.add_whole(std::array{s, head}, s.velocity, s.spin));
+            continue;
+        }
         all.push_back(world.add(s));
     }
     for (int i = 0; i < 400; ++i) {  // so short that the springs of small ones are as hard as they should be, see World::begin()
@@ -67,7 +74,7 @@ bool alike(Vec3 a, Vec3 b) { return a == b || (length(a) < 1e-12f && length(b) <
 
 void test_to_the_last_bit() {
     for (const bool on_triangles : {false, true}) {
-        for (const int kinds : {0, 1, 2, 3}) {
+        for (const int kinds : {0, 1, 2, 3, 4}) {
             const std::vector<State> as_is = play(1, on_triangles, kinds);
             for (const float size : {1.0f / 64, 1.0f / 16, 1.0f / 4, 4.0f, 16.0f, 64.0f}) {
                 const std::vector<State> other = play(size, on_triangles, kinds);
@@ -82,7 +89,7 @@ void test_to_the_last_bit() {
                     same &= at == a.where.at && b.where.turn == a.where.turn && alike(b.velocity * slower, a.velocity) && alike(b.spin * (1 / slower), a.spin);
                 }
                 if (!same) {
-                    std::println("{} {} times as large: up to {:.3g} m elsewhere", std::array{"boxes", "balls", "capsules", "all kinds"}[static_cast<std::size_t>(kinds)], size, farthest);
+                    std::println("{} {} times as large: up to {:.3g} m elsewhere", std::array{"boxes", "balls", "capsules", "all kinds", "hammers"}[static_cast<std::size_t>(kinds)], size, farthest);
                 }
                 CHECK(same);
             }
@@ -94,19 +101,72 @@ void test_to_the_last_bit() {
 // more steps, and with those of a game ten dice press each other together by a quarter, though they stand straight and sleep.
 void test_towers() {
     for (const auto& [edge, high, rate, most] : {Tower{0.01f, 1, 60, 0.04}, {0.01f, 10, 60, 3}, {0.01f, 10, 600, 0.06}, {0.05f, 10, 240, 0.08}, {1, 10, 60, 0.06}, {10, 10, 60, 0.02}, {100, 10, 60, 0.01}}) {
+        double sank[2] = {};
+        for (const bool sleeps : {false, true}) {
+            World world({.sleep = sleeps});
+            world.add({.solid = {.half = Vec3{20, 1, 20} * edge}, .where = {{0, -static_cast<double>(edge), 0}, {}}, .density = 0});
+            std::vector<BodyId> all;
+            for (int i = 0; i < high; ++i) {
+                all.push_back(world.add({.solid = {.half = Vec3{edge, edge, edge} * 0.5f}, .where = {{0, static_cast<double>(edge) * (0.5 + i), 0}, {}}, .density = 1000}));
+            }
+            for (int i = 0; i < 10 * rate; ++i) {
+                world.step(1 / static_cast<float>(rate));
+            }
+            const Place top = world.where(all.back()).at;
+            const double by = ((high - 0.5) * static_cast<double>(edge) - top.y) / static_cast<double>(edge), aside = std::hypot(top.x, top.z) / static_cast<double>(edge);
+            std::println("{} of {:g} m, {} steps a second: the highest is {:.4f} of an edge lower and {:.4f} aside, asleep: {}", high, edge, rate, by, aside, world.asleep(all.back()));
+            CHECK(by > 0 && by < most && aside < 0.01 && world.asleep(all.back()) == sleeps);
+            sank[sleeps ? 1 : 0] = by;
+        }
+        CHECK(std::abs(sank[1] / sank[0] - 1) < 0.02);  // nobody sleeps before all have settled
+    }
+}
+
+// A floor of ten kilometres is no softer than one of ten metres: what a float cannot tell goes by how far off the place is, not by how far the floor reaches.
+void test_wide_floor() {
+    for (const float edge : {0.01f, 0.1f, 1.0f}) {
+        for (const float half : {5.0f, 5000.0f}) {
+            World world;
+            world.add({.solid = {.half = {half, 1, half}}, .where = {{0, -1, 0}, {}}, .density = 0});
+            const BodyId id = world.add({.solid = {.half = Vec3{edge, edge, edge} * 0.5f}, .where = {{0.3, static_cast<double>(edge) * 0.5, 0.2}, {}}});
+            for (int i = 0; i < 240; ++i) {
+                world.step(1.0f / 240);
+            }
+            const double sank = (static_cast<double>(edge) * 0.5 - world.where(id).at.y) / static_cast<double>(edge);
+            std::println("{} m on a floor of {} m: {:.5f} of its edge deep", edge, 2 * half, sank);
+            CHECK(sank > 0 && sank < 0.006);
+            // Thrown there it comes to rest on one of its sides, and has no more energy on the way.
+            world.add({.solid = {.half = {half, 1, half}}, .where = {{0, 19, 0}, {}}, .density = 0});
+            const BodyId thrown = world.add({.solid = {.half = Vec3{edge, edge, edge} * 0.5f}, .where = {{-0.4, 20 + 5 * static_cast<double>(edge), 0.2}, turn_about(unit(Vec3{1, 2, 3}), 1)}, .velocity = {0.1f, 0, 0}, .spin = {3, 1, 2}});
+            const auto energy = [&] { return 0.5 * world.mass(thrown) * static_cast<double>(dot(world.velocity(thrown), world.velocity(thrown))) + 0.5 * static_cast<double>(dot(world.angular_momentum(thrown), world.spin(thrown))) + 9.81 * world.mass(thrown) * (world.where(thrown).at.y - 20); };
+            const double had = energy();
+            double most = 0;
+            for (int i = 0; i < 240 * 5; ++i) {
+                world.step(1.0f / 240);
+                most = std::max(most, energy() / had);
+            }
+            const double lies = (world.where(thrown).at.y - 20) / static_cast<double>(edge);
+            std::println("  thrown there it lies {:.4f} of its edge high, and had at most {:.3f} of its energy", lies, most);
+            CHECK(std::abs(lies - 0.5) < 0.006 && most < 1.02);
+        }
+    }
+}
+
+// A matchbox of one piece and one that is glued from two halves sleep alike.
+void test_small_whole() {
+    for (const bool glued : {false, true}) {
         World world;
-        world.add({.solid = {.half = Vec3{20, 1, 20} * edge}, .where = {{0, -static_cast<double>(edge), 0}, {}}, .density = 0});
-        std::vector<BodyId> all;
-        for (int i = 0; i < high; ++i) {
-            all.push_back(world.add({.solid = {.half = Vec3{edge, edge, edge} * 0.5f}, .where = {{0, static_cast<double>(edge) * (0.5 + i), 0}, {}}, .density = 1000}));
+        world.add({.solid = {.half = {50, 1, 50}}, .where = {{0, -1, 0}, {}}, .density = 0, .friction = 0});
+        const Setup s{.solid = {.half = {0.025f, 0.0075f, 0.0175f}}, .where = {{0, 0.0075, 0}, {}}, .velocity = {0.015f, 0, 0}};
+        Setup left = s, right = s;
+        left.solid.half.x = right.solid.half.x = s.solid.half.x / 2;
+        left.where.at.x = static_cast<double>(-s.solid.half.x / 2), right.where.at.x = static_cast<double>(s.solid.half.x / 2);
+        const BodyId id = glued ? world.add_whole(std::array{left, right}, s.velocity) : world.add(s);
+        for (int i = 0; i < 600; ++i) {
+            world.step(1.0f / 60);
         }
-        for (int i = 0; i < 10 * rate; ++i) {
-            world.step(1 / static_cast<float>(rate));
-        }
-        const Place top = world.where(all.back()).at;
-        const double sank = ((high - 0.5) * static_cast<double>(edge) - top.y) / static_cast<double>(edge), aside = std::hypot(top.x, top.z) / static_cast<double>(edge);
-        std::println("{} of {:g} m, {} steps a second: the highest is {:.4f} of an edge lower and {:.4f} aside, asleep: {}", high, edge, rate, sank, aside, world.asleep(all.back()));
-        CHECK(sank > 0 && sank < most && aside < 0.01 && world.asleep(all.back()));
+        std::println("a matchbox{} that glides at 15 mm a second went {:.4f} m in ten", glued ? " of two halves" : "", world.where(id).at.x);
+        CHECK(!world.asleep(id) && std::abs(world.where(id).at.x - 0.15) < 0.005);
     }
 }
 
@@ -134,6 +194,8 @@ void test_grains() {
 
 int main() {
     test_grains();
+    test_wide_floor();
+    test_small_whole();
     test_towers();
     test_to_the_last_bit();
     std::println("large and small: all good");

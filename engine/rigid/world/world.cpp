@@ -130,7 +130,11 @@ float World::begin(Contact& c, float part, float falls) {
     find_arms(c);
     // What is four times as thick takes twice as long for everything that gravity does, and is twice as fast then.
     const float faster = std::sqrt(c.fine.by);
-    c.sinks = std::max(kSink * c.fine.by, kRoundedOff * std::max(bodies_[c.limb_a].reach, bodies_[c.limb_b].reach));
+    float far = 0;  // the place from both middles: a floor is not soft because it is wide
+    for (const Contact::Point& p : std::span(c.point).first(static_cast<std::size_t>(c.count))) {
+        far = std::max({far, dot(p.on_a, p.on_a), dot(p.on_b, p.on_b)});
+    }
+    c.sinks = std::max(kSink * c.fine.by, kRoundedOff * std::sqrt(far));
     // For small ones a harder spring, but only where the steps are short enough for a tower to stand on it: with more than an eighth of a swing in a part it hops.
     c.spring = soft(std::min({kHertz / faster, 0.25f / part, std::max(kHertz, 0.125f / part)}), kDamping, part);
     c.most_out = rules_.exact ? std::numeric_limits<float>::infinity() : kPushOut * faster;

@@ -30,7 +30,7 @@ BodyId World::add_whole(std::span<const Setup> parts, Vec3 velocity, Vec3 spin) 
     }
     set_loose(bodies_[lead]);
     std::vector<std::uint32_t> limbs;
-    float reach = 0;
+    float reach = 0, size = rules_.coarsest;
     for (const Setup& s : parts) {
         const std::uint32_t slot = take_slot();
         Body& b = bodies_[slot];
@@ -39,10 +39,10 @@ BodyId World::add_whole(std::span<const Setup> parts, Vec3 velocity, Vec3 spin) 
         b.lead = lead;
         const Quat in = back(whole.where.turn);
         b.lies = {engine::turned(in, b.where.at - whole.where.at), in * b.where.turn};
-        reach = std::max(reach, length(b.lies.at) + b.reach);
+        reach = std::max(reach, length(b.lies.at) + b.reach), size = std::min(size, b.size);
         limbs.push_back(slot);
     }
-    bodies_[lead].reach = reach, bodies_[lead].sleeps = std::ranges::all_of(parts, &Setup::sleeps);
+    bodies_[lead].reach = reach, bodies_[lead].size = size, bodies_[lead].sleeps = std::ranges::all_of(parts, &Setup::sleeps);
     bodies_[lead].limbs = std::move(limbs);
     follow(bodies_[lead]);
     each_solid(lead, [&](std::uint32_t slot) { still_.put(slot, place_of(slot, During::last_step)); });
