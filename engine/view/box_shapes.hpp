@@ -32,7 +32,8 @@ struct BoxShapes {
 };
 BoxShapes shapes_of(const BoxModel& model);  // throws std::invalid_argument if the model does not fit, see must_fit()
 
-// What a shape has to be made of to look like a box of this material. It differs in one thing: what a clear box mirrors does not get fainter with it.
+// What a shape has to be made of to look like a box of this material. It differs in what a clear box mirrors: that does not get fainter with it, and
+// one that glows as well mirrors sky and sun too, which as a model it does not.
 Surface surface_of(const Material& material);
 
 // Where all parts are in the world, one for each of model.parts: what place_parts() says from an eye, for whoever knows none. Each turn has length 1.
