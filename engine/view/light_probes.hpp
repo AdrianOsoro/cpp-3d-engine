@@ -51,8 +51,9 @@ std::optional<std::array<Probe, 8>> as_seen(const ProbeBox& box, std::span<const
 std::uint8_t holding_corners(const ProbeBox& box, std::span<const Probe> probes, const ProbeWalls* walls, Int3 cube);
 std::vector<std::uint8_t> holding_corners(const ProbeBox& box, std::span<const Probe> probes, const ProbeWalls* walls);  // of all cubes
 
-// The light from around on a dull face at a point: as shaders/probes.glsl.
-Vec3 light_on(const LightProbes& all, const Daylight& day, Place point, Vec3 normal);
-Vec3 light_within(const LightProbes& all, const Daylight& day, Vec3 at, Vec3 normal);  // `at`: from the low corner of the fine grid
+// The light from around on a dull face at a point: as shaders/probes.glsl. `to_eye`: the way to whoever looks, as long as 1, or nothing. In a corner it tells on which side of the other
+// wall the point is, for rounding may put it behind that one, and the eye never sees what lies there.
+Vec3 light_on(const LightProbes& all, const Daylight& day, Place point, Vec3 normal, Vec3 to_eye = {});
+Vec3 light_within(const LightProbes& all, const Daylight& day, Vec3 at, Vec3 normal, Vec3 to_eye = {});  // `at`: from the low corner of the fine grid
 
 }  // namespace engine

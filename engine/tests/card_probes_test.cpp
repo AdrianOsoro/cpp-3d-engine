@@ -204,7 +204,7 @@ void test_as_reckoned(Card& card, double along, bool walled) {
         const Vec3 way = unit(forward + Vec3{right, 0, 0} + up * high);
         const float half = dot(from, way), far = -half - std::sqrt(half * half - dot(from, from) + 1);
         const Vec3 normal = from + way * far;
-        const Vec3 light = light_on(all, day, Place{0, 2, 0} + normal, normal);
+        const Vec3 light = light_on(all, day, Place{0, 2, 0} + normal, normal, way * -1);
         const auto is = at(shown, x, y);
         const auto shows = [&](int value, std::size_t colour) {
             const auto next = std::ranges::find_if(scale, [&](const auto& one) { return at(one.second, x, y)[colour] >= value; });
@@ -252,6 +252,66 @@ void test_handed_on(Card& card) {
     CHECK(with < without / 10);
 }
 
+// A closed room under a bright sky, from within. Its faces go on a hair past each other, as those of cells do: where two walls meet, a point of one may lie on the plane of the
+// other or just behind it, and there it would be lit from outside. Whoever looks along the corners would see a dotted line.
+void test_corners_of_a_dark_room(Card& card) {
+    Stage stage(card);
+    Jobs jobs;
+    constexpr float kHair = 0.002F, kThick = 0.5F;
+    const auto room = [](Vec3 half, bool inwards) {
+        Shape shape;
+        for (int axis = 0; axis < 3; ++axis) {
+            for (const float sign : {-1.0F, 1.0F}) {
+                const auto along = [](int which, float much) { return Vec3{which == 0 ? much : 0, which == 1 ? much : 0, which == 2 ? much : 0}; };
+                const auto of = [&](int which) { return which == 0 ? half.x : which == 1 ? half.y : half.z; };
+                const int next = (axis + 1) % 3, last = (axis + 2) % 3;
+                const Vec3 out = along(axis, sign), middle = out * of(axis), a = along(next, of(next) + kHair), b = along(last, sign * (of(last) + kHair));
+                const auto first = static_cast<std::uint32_t>(shape.corners.size());
+                for (const Vec3 at : {middle - a - b, middle + a - b, middle + a + b, middle - a + b}) {
+                    shape.corners.push_back({.at = at, .normal = out * (inwards ? -1.0F : 1.0F)});
+                }
+                for (const std::uint32_t i : {0U, 1U, 2U, 0U, 2U, 3U}) {
+                    shape.triangles.push_back(first + i);
+                }
+                if (inwards) {
+                    std::ranges::reverse(shape.triangles.end() - 6, shape.triangles.end());
+                }
+            }
+        }
+        return shape;
+    };
+    const Vec3 half{3.3F, 2.3F, 3.7F};
+    const Shape within = room(half, true), without = room(half + Vec3{kThick, kThick, kThick}, false);
+    const ShapeHandle shown = stage.painter.keep_shape(within);
+    Light bright;
+    bright.fill({1, 1, 1});
+    const Daylight day = only(bright);
+    stage.painter.use_daylight(day);
+    int lit = 0, most = 0;
+    for (const double aside : {0.0, 0.31, 0.77}) {  // the walls lie otherwise among the probes each time
+        const Transform stands{{aside, 2.6, aside / 2}, {}};
+        BouncedLight light({.low = {-9, 0.5, -9}, .counts = {10, 5, 10}, .apart = 2});
+        light.add(within, stands, {0.5F, 0.5F, 0.5F});
+        light.add(without, stands, {0.5F, 0.5F, 0.5F});
+        stage.painter.throw_light(light.under(day, jobs));
+        for (int turn = 0; turn < 12; ++turn) {
+            const float angle = static_cast<float>(turn) * 0.5236F + 0.1F;
+            const Vec3 forward = unit({std::sin(angle), turn % 2 == 0 ? 0.4F : -0.4F, -std::cos(angle)}), right = unit(cross(forward, {0, 1, 0}));
+            const Camera camera{.eye = stands.at + Vec3{0.7F, 0.2F, -0.4F}, .forward = forward, .right = right, .up = cross(right, forward), .half_width = 0.9F, .half_height = 0.9F, .nearest = 0.1F};
+            const std::array<ShapeThing, 1> thing{{{placement(stands, camera.eye), {.red = 0.7F, .green = 0.7F, .blue = 0.7F}}}};
+            stage.painter.place_shapes(std::array<ShapeGroup, 1>{{{.shape = shown, .things = thing}}});
+            stage.painter.draw(camera, {});
+            const Picture picture = stage.painter.rgb();
+            for (std::size_t i = 0; i < picture.size(); i += 3) {
+                lit += picture[i] > 8 ? 1 : 0, most = std::max<int>(most, picture[i]);
+            }
+        }
+    }
+    std::println("in a closed room under a bright sky {} points of {} are lit, the brightest by {} of 255", lit, 36 * kEdge * kEdge, most);
+    CHECK(lit == 0);
+    stage.painter.forget_shape(shown);
+}
+
 }  // namespace
 
 int main() {
@@ -266,6 +326,7 @@ int main() {
     test_cells_do_not_darken_twice(*card);
     test_cells_beyond_the_fine_grid(*card);
     test_handed_on(*card);
+    test_corners_of_a_dark_room(*card);
     for (const double along : {0.0, 4.5, 30.0}) {  // within the fine grid, between both, and only in the coarse one
         test_as_reckoned(*card, along, false);
         test_as_reckoned(*card, along, true);

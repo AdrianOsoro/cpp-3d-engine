@@ -50,7 +50,9 @@ InStack in_grid(vec3 from_eye, vec3 side, vec4 low, vec3 grid, float first, floa
         return it;
     }
     vec4 to = texelFetch(probes, ivec3(cube.xz, cubes + cube.y), 0);
-    const vec3 asked = there + side * 0.015, outside = max(-asked, asked - last);
+    // On which side of a wall the point is, is asked a little before its face, and a little nearer to the eye: where two walls meet, a point of one lies on the plane of the other, or by
+    // rounding behind it, and would be lit from there. What the eye sees has the eye's side of every wall before it.
+    const vec3 asked = there + (side - normalize(from_eye)) * 0.015, outside = max(-asked, asked - last);
     const float out_by = clamp(max(outside.x, max(outside.y, outside.z)) * 2.0 - 1.0, 0.0, 1.0);  // further out nobody has looked which side of a wall a point is on
     if (out_by > 0.0) {
         it.counts *= 1.0 - out_by * (1.0 - held_by(uint(fract(to.w) * 256.0 + 0.5), held - cube));
