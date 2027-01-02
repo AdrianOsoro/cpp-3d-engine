@@ -353,6 +353,15 @@ BoxModel load_model(const std::filesystem::path& path) {
     return read_model({reinterpret_cast<const char*>(bytes.data()), bytes.size()}, path.filename().string());
 }
 
+float moved_by(const ModelMotion& motion, const Drives& drives) {
+    const float drive = drives.value[motion.drive] / motion.every;
+    switch (motion.how) {
+        case ModelMotion::How::swing: return motion.amount * std::sin(2 * std::numbers::pi_v<float> * (drive - std::floor(drive)));
+        case ModelMotion::How::lean: return motion.amount;
+        default: return motion.amount * drive;
+    }
+}
+
 void place_parts(const BoxModel& model, const Pose& pose, const Drives& drives, Place eye, std::span<Placement> parts) {
     const Placement whole = placement(pose, eye);
     for (std::size_t i = 0; i < model.parts.size(); ++i) {
@@ -364,18 +373,13 @@ void place_parts(const BoxModel& model, const Pose& pose, const Drives& drives, 
         }
         out = out * shift_by(part.pivot);
         for (const ModelMotion& motion : part.motions) {
-            const float drive = drives.value[motion.drive] / motion.every;
-            switch (motion.how) {
-                case ModelMotion::How::swing:
-                    out = out * turn_about(motion.axis, motion.amount * std::sin(2 * std::numbers::pi_v<float> * (drive - std::floor(drive))));
-                    break;
-                case ModelMotion::How::turn: out = out * turn_about(motion.axis, motion.amount * drive); break;
-                case ModelMotion::How::lean: out = out * turn_about(motion.axis, motion.amount); break;
-                case ModelMotion::How::slide: {
-                    std::array<float, 3> by{};
-                    by[motion.axis] = motion.amount * drive;
-                    out = out * shift_by({by[0], by[1], by[2]});
-                }
+            const float by = moved_by(motion, drives);
+            if (motion.how == ModelMotion::How::slide) {
+                std::array<float, 3> along{};
+                along[motion.axis] = by;
+                out = out * shift_by({along[0], along[1], along[2]});
+            } else {
+                out = out * turn_about(motion.axis, by);
             }
         }
         out = out * shift_by(part.pivot * -1);
