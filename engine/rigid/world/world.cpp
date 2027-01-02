@@ -45,7 +45,7 @@ std::uint32_t World::take_slot() {
 void World::dress(Body& b, const Setup& s) {
     b.where = {s.where.at, evened(s.where.turn)};
     b.solid = s.solid;
-    b.layers = s.layers;
+    b.layers = s.layers, b.sleeps = s.sleeps;
     b.friction = s.friction, b.bounce = s.bounce, b.rolling = s.solid.shape == Shape::box ? 0 : s.rolling * s.solid.half.x;
     b.size = std::clamp(2 * thinnest(s.solid), rules_.finest, rules_.coarsest);
     b.reach = s.solid.shape == Shape::ball ? s.solid.half.x : s.solid.shape == Shape::capsule ? s.solid.half.x + s.solid.half.y : length(s.solid.half);
@@ -404,7 +404,7 @@ void World::solve_batch(Batch& batch, float seconds) {
 }
 
 void World::begin_step(Body& b) {
-    b.moved = {}, b.turned = {}, b.whirls = 0;
+    b.moved = {}, b.turned = {}, b.rises = {}, b.whirls = 0;
     b.came = b.velocity, b.came_spin = b.spin;
     for (const std::uint32_t limb : b.limbs) {
         bodies_[limb].moved = {};

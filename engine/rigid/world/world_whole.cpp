@@ -42,7 +42,7 @@ BodyId World::add_whole(std::span<const Setup> parts, Vec3 velocity, Vec3 spin) 
         reach = std::max(reach, length(b.lies.at) + b.reach);
         limbs.push_back(slot);
     }
-    bodies_[lead].reach = reach;
+    bodies_[lead].reach = reach, bodies_[lead].sleeps = std::ranges::all_of(parts, &Setup::sleeps);
     bodies_[lead].limbs = std::move(limbs);
     follow(bodies_[lead]);
     each_solid(lead, [&](std::uint32_t slot) { still_.put(slot, place_of(slot, During::last_step)); });

@@ -223,13 +223,13 @@ void test_measures() {
         World world({.exact = exact});
         world.add(floor());
         Setup s = box({0, 0.5, 0}, {0.5f, 0.5f, 0.5f});
-        s.velocity = {0.04f, 0, 0}, s.friction = 0;
+        s.velocity = {0.015f, 0, 0}, s.friction = 0;  // so slow that it counts as still
         const BodyId id = world.add(s);
         for (int i = 0; i < 60; ++i) {
             world.step(kStep);
         }
         const Told& told = world.report().of(Limit::fell_asleep);
-        CHECK(world.asleep(id) == !exact && (exact ? told.all == 0 : told.all == 1 && std::abs(told.sum - 0.5 * 500 * 0.04 * 0.04) < 0.01));
+        CHECK(world.asleep(id) == !exact && (exact ? told.all == 0 : told.all == 1 && std::abs(told.sum - 0.5 * 500 * 0.015 * 0.015) < 1e-3));
         CHECK(world.report().clean());
     }
     World world;

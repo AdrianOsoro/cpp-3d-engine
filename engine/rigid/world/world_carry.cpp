@@ -171,6 +171,7 @@ void World::put_down() {
         b.per_kilo = was.per_kilo;
         b.heavy = was.heavy;
         set_loose(b);
+        b.rises = b.pressed ? b.lift : Vec3{};
         b.force = b.turning = b.lift = b.twist = {};
         b.along = 0;
     }

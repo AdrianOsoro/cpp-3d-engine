@@ -44,6 +44,7 @@ struct Setup {
     float bounce = 0;          // 0 to 1; of two, the greater
     std::uint32_t layers = 1;  // which kinds of thing it is, one bit each, as the game likes: for who asks only for some of them
     float rolling = 0.05f;     // what slows a rolling ball: like friction, but far less. As a football on grass; steel on steel has 0.001
+    bool sleeps = true;        // false: it never falls asleep, nor does what it touches or is joined to
     std::shared_ptr<const Ground> ground{};  // then it is this, not `solid`, and never moves, whatever its density. Many may share one
 };
 
@@ -53,6 +54,7 @@ struct Rules {
     // For tests and measurements, not for games: nothing falls asleep, and the limits of report.hpp are lifted, whatever that costs. step() throws LimitHit
     // where one cannot be. The steps and their parts are as you ask for them, and the solver stays one of first order: finer steps come nearer to the truth.
     bool exact = false;
+    bool sleep = true;         // what lies still sleeps, and costs nothing until something wakes it. World::report() says what that took away
     // How deep bodies may sink in, from what speed on they bounce and much else goes by the smaller one of the two that touch: each length times how thick that is,
     // in half metres from its middle to its nearest side, and each speed times the root of it. These are the ends of that: of a plate of 2 mm, and of what is 4 m thick.
     float finest = 0.002f, coarsest = 4;
@@ -248,10 +250,12 @@ private:
         float size = 1;              // how thick it is in half metres from its middle to its nearest side, within Rules::finest and coarsest
         std::uint32_t layers = 1;
         float still = 0;             // seconds
-        Transform rests{};           // where it was when that began
+        Transform rests{};           // where it was when that began, and then anew every half second
+        float since = 0;             // seconds since then
         Vec3 force, turning;         // see carry(): for this step,
         float along = 0;
         Vec3 lift, twist;            // and what they do to its speed and spin each second
+        Vec3 rises;                  // that lift in the last step, if carry() did something to it then
         Load asked, bore;            // the part of it that came through carry(), for this step and in the last one that it was awake
         std::uint32_t round = 0, group = 0;  // group: who fell asleep together
         std::uint32_t family = UINT32_MAX;   // who hang together by joints, directly or through others: the lowest slot of them. None: UINT32_MAX
@@ -260,6 +264,7 @@ private:
         std::vector<std::uint32_t> limbs;    // of a whole, which has no solid itself
         bool alive = false, asleep = false;
         float bears = 0;             // kilos that rest on it in this step, see find_loads()
+        bool sleeps = true;          // as Setup has it
         bool pressed = false;        // carry() did something to it in this step
         float whirls = 0;            // radians a second with which it would have turned in this step, if that was too fast
     };
@@ -327,6 +332,9 @@ private:
         Soft joints;
     };
 
+    struct Lifted { Vec3 by, goes; float mass = 0; };  // newtons by which carry() lifts an island, and its momentum
+    // What keeps an island where it is. Without anything it flies, however slowly.
+    enum class Held : std::uint8_t { by_nothing, by_joints, by_forces, by_contacts };
     struct Hitting {
         Limit limit;
         double value;
@@ -422,6 +430,8 @@ private:
     void take_up();              // what they carry in this step
     void put_down();
     void fall_asleep(float seconds);
+    void find_holds();
+    bool lies_still(const Body& b, Held held) const;
     void wake_group(std::uint32_t slot);
     void wake_stirred();
     void wake_struck();
@@ -450,6 +460,8 @@ private:
     std::vector<Bound> bounds_;                    // of the solids that are awake
     std::vector<std::uint64_t> pairs_;
     std::vector<std::uint8_t> restless_;
+    std::vector<Held> held_;
+    std::vector<Lifted> lifted_;
     std::vector<std::uint32_t> slid_;              // who went on along a wall in this step
     std::vector<Last> last_;                       // for each contact
     std::vector<std::size_t> on_ground_;           // those of pairs_ of which one is ground
