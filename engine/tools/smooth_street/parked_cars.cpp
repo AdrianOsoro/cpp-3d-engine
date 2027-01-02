@@ -10,6 +10,7 @@
 
 #include "engine/tools/smooth_street/kept_model.hpp"
 #include "engine/tools/smooth_street/one_piece.hpp"
+#include "engine/tools/smooth_street/outside.hpp"
 
 namespace street {
 
@@ -34,11 +35,30 @@ engine::SurfaceMaterial plain_plate() {
     return plain;
 }
 
+// Seats, pedals and the far side of each panel: with dark windows nobody sees them.
+void leave_out_hidden(engine::ShapeModel& model) {
+    std::vector<const engine::Shape*> shapes;
+    std::ranges::transform(model.parts, std::back_inserter(shapes), [](const engine::ShapePart& part) { return &part.shape; });
+    const std::vector<std::vector<bool>> seen = seen_from_outside(shapes);
+    for (std::size_t i = 0; i < model.parts.size(); ++i) {
+        engine::ShapePart& part = model.parts[i];
+        std::vector<std::uint32_t> left;
+        for (engine::ShapeLevel& level : part.levels.levels) {
+            const std::vector<std::uint32_t> some = without_hidden(std::span(part.levels.triangles).subspan(level.first, level.count), seen[i]);
+            level.first = static_cast<std::uint32_t>(left.size()), level.count = static_cast<std::uint32_t>(some.size());
+            left.insert(left.end(), some.begin(), some.end());
+        }
+        part.levels.triangles = std::move(left);
+        part.shape.triangles = without_hidden(part.shape.triangles, seen[i]);
+    }
+}
+
 }  // namespace
 
 // All of one file but its paint as one shape: one look for body and wheels of a kind would need one picture for both, so each has its own.
 struct FromAfar {
-    FromAfar(engine::Renderer& to, const engine::ShapeModel& model) : renderer(to) {
+    FromAfar(engine::Renderer& to, engine::ShapeModel model) : renderer(to) {
+        leave_out_hidden(model);
         constexpr int kLarge = 256, kSmall = 64;
         constexpr std::size_t kMuch = 20'000;  // triangles: the one that has most of the car
         std::vector<Patch> patches;

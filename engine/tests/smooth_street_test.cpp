@@ -11,6 +11,7 @@
 #include "engine/tools/smooth_street/land.hpp"
 #include "engine/tools/smooth_street/letters.hpp"
 #include "engine/tools/smooth_street/one_piece.hpp"
+#include "engine/tools/smooth_street/outside.hpp"
 #include "engine/tools/smooth_street/palette.hpp"
 #include "engine/tools/smooth_street/town.hpp"
 #include "engine/tools/smooth_street/trim.hpp"
@@ -240,6 +241,17 @@ void test_one_piece() {
     const auto point = static_cast<std::size_t>(static_cast<int>(at[1] * static_cast<float>(all.edge)) * all.edge + static_cast<int>(at[0] * static_cast<float>(all.edge))) * 4;
     CHECK(image.rgba[point] == 255 && image.rgba[point + 1] == 0 && image.rgba[point + 3] == 255);
 }
+void test_outside() {  // of a ball in a box nothing is seen, of the box all
+    const Shape ball = engine::ball(8), box = engine::rounded_box({1.5F, 1.5F, 1.5F}, 0.1F, 8);
+    const std::array<const Shape*, 2> both{&ball, &box};
+    const auto seen = seen_from_outside(both);
+    CHECK(!std::ranges::contains(seen[0], true) && without_hidden(ball.triangles, seen[0]).empty());
+    std::size_t hidden = 0;  // but what looks straight down
+    for (std::size_t i = 0; i < box.corners.size(); ++i) {
+        hidden += !seen[1][i] && box.corners[i].normal.y > -0.5F ? 1 : 0;
+    }
+    CHECK(hidden == 0);
+}
 void test_palette() {
     Solid two;
     box(two, Stuff::steel, standing(0, 0, 0), {0, 0, 0}, {1, 1, 1}), box(two, Stuff::black, standing(0, 0, 0), {1, 0, 0}, {2, 1, 1}), box(two, Stuff::bark, standing(0, 0, 0), {2, 0, 0}, {3, 1, 1});
@@ -261,5 +273,6 @@ int main() {
     test_under();
     test_town();
     test_one_piece();
+    test_outside();
     test_palette();
 }
