@@ -144,7 +144,8 @@ struct Play {
 void test_goes_with_the_eye(Play& play) {
     CHECK(play.painter.cells.at({250, 2, 250}, {0, 1, 0}).sky == 1);  // nothing is known: all as before
     CHECK(play.until_settled() > 0);
-    CHECK(play.painter.most <= 8);
+    CHECK(play.painter.most > 8 && play.painter.most <= 32);  // at first nobody has seen the land yet, and its light should not be the last to come
+    play.painter.most = 0;
     const LitCells right = play.truth(play.eye);
     CHECK(play.wrong(right, 20000, 60) == 0);
     // In the closed house it is dark, in the cave there is light.
@@ -161,6 +162,7 @@ void test_goes_with_the_eye(Play& play) {
     }
     std::println("while the eye goes: {} of 260 frames had something under way, {} of 19500 places were wrong", unsettled, bad);
     CHECK(bad == 0 && unsettled > 20);
+    CHECK(play.painter.most > 0 && play.painter.most <= 8);  // afterwards no frame has more to do than before
 }
 
 void test_changes(Play& play) {
