@@ -26,7 +26,7 @@ using namespace engine::rigid;
 namespace {
 
 constexpr float kStep = 1.0f / 60;
-constexpr std::uint64_t kSame = 0x944b33538b8e1965U;
+constexpr std::uint64_t kSame = 0x3c45ef53098f1f0U;
 
 struct Mixed {
     std::uint64_t all = 14695981039346656037U;

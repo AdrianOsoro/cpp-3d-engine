@@ -179,6 +179,18 @@ void test_slow_starts() {
     }
 }
 
+// A crate that is set down a centimetre beside one that sleeps falls asleep as well, and wakes nobody.
+void test_beside_a_sleeper() {
+    World world;
+    world.add(floor());
+    const BodyId first = world.add(crate({0, 0.5, 0}));
+    run(world, 3);
+    CHECK(world.asleep(first));
+    const BodyId second = world.add(crate({1.01, 0.5, 0}));
+    run(world, 3);
+    CHECK(world.asleep(first) && world.asleep(second));
+}
+
 // A crate on a floor, one on top of it, one that hangs at rest, and one that is held by a force as by water: they all sleep. Who does not wish to does not.
 void test_at_rest() {
     World world;
@@ -214,6 +226,7 @@ int main() {
     test_slow_swings();
     test_blocked_motor();
     test_slow_starts();
+    test_beside_a_sleeper();
     test_at_rest();
     std::println("nothing that moves is put to sleep: all good");
 }

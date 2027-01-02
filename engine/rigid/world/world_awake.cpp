@@ -2,6 +2,7 @@
 // bodies that stand about cost nothing. So the world keeps a list of the ones and a list of the others, and nobody has to look through all bodies.
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 #include "engine/rigid/world/world_parts.hpp"
@@ -17,7 +18,8 @@ constexpr float kCreptBy = 0.01f;      // metres in that time: who goes farther 
 constexpr float kCarried = 0.5f;       // of its weight
 constexpr float kBalanced = 0.025f;    // metres a second squared that are left of lift and weight: a boat is within a millimetre of where it floats at rest
 constexpr float kHangs = 0.1f;         // so much slower has to be what only hangs
-constexpr float kGains = 0.001f;       // metres a second: by so much it may be faster in the second half of that time than in the first. Who lies on a slope of 1 : 2500 without friction is
+constexpr float kGains = 0.003f;       // metres a second: by so much it may be faster in the second half of that time than in the first. In a pile that settles it is up to 2, and a block on a slope of 1 : 800 without friction gains 3
+constexpr float kGainsHanging = 0.0001f;  // what hangs does not tremble, and a small swing gains little
 constexpr float kFull = 0.99f;         // of its strength: a motor or a brake that gives so much has no more
 constexpr float kCreeps = 0.0005f;     // metres or radians a second: a spring or a motor that is slower has done its work
 }  // namespace
@@ -164,11 +166,12 @@ void World::find_holds(float seconds) {
     // only leans on a wall is not held by it. In water nothing rubs, and whoever sleeps at the end of a bob lies too high for ever. So they fall asleep in a step
     // in which lift and weight come to nothing and they hardly rise or sink: a bob passes the right height as well, but fast.
     const Vec3 g = rules_.gravity;
-    for (const std::uint32_t i : moving_) {
-        if (i != island(i)) {
+    for (const std::uint32_t one : moving_) {
+        const std::uint32_t i = island(one);  // itself it may be asleep, if it is only near
+        Lifted& all = lifted_[i];
+        if (std::exchange(all.judged, true)) {
             continue;
         }
-        const Lifted& all = lifted_[i];
         const Vec3 stands_by = all.stands * (1 / all.mass), rises = all.by * (1 / all.mass) + stands_by;
         const float enough = -kCarried * dot(g, g);
         if (all.touches && dot(stands_by, g) <= enough) {
@@ -200,7 +203,7 @@ bool World::lies_still(const Body& b, Held held) const {
     }
     switch (held) {
         case Held::by_nothing: return fast == 0;
-        case Held::by_joints: return fast < slow * kHangs && gains < kGains * kHangs * faster && gone < kCreptBy * size_of(b);  // or a pendulum with a small swing would stop
+        case Held::by_joints: return fast < slow * kHangs && gains < kGainsHanging * faster && gone < kCreptBy * size_of(b);  // or a pendulum with a small swing would stop
         case Held::by_forces: return fast < slow || (jointed && gone < kTrembles);  // what a breeze drives over a lake so slowly may stop
         case Held::by_contacts: break;
     }

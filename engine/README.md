@@ -1044,8 +1044,8 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   `.cmake` files beside them: the widest swings of a pendulum, tyres other than a summer tyre, and strips of cloth that hold against bending.
 - **Sleep takes no motion away.** Whoever was slower than 5 cm a second for half a second used to be stopped, and so was a ball at the top of its flight on a small moon, a stone
   that drifts through empty space and a gate that opens slowly. Now an island has to be held by something: what never moves bears at least half of its weight, it hangs on that, or a force carries it as water does. Who only leans on a wall is not held.
-  Nobody in it may have gone farther than 1 cm in that time (times its size, see above), nor be faster by a millimetre a second in its second half than in the first: so a block that
-  starts to slide at 0.02 m/s2 goes on, and only one on a slope gentler than 1 : 2500 without friction is stopped. No spring in it may be on its way and no motor still get on; a motor that pushes
+  Nobody in it may have gone farther than 1 cm in that time (times its size, see above), nor be faster by 3 mm a second in its second half than in the first: so a block that
+  starts to slide at 0.02 m/s2 goes on, and only one a metre thick on a slope gentler than 1 : 800 without friction is stopped. No spring in it may be on its way and no motor still get on; a motor that pushes
   against a stone with all it has may sleep. What only hangs has to be ten times slower.
   What water or a wind carries may be on its way at up to 5 cm a second as before, but sleeps only where it floats at rest, to a millimetre, and not at the end of a bob.
   What nothing holds sleeps only if it stands still altogether (`engine_rigid_sleep_test`). `Setup::sleeps = false` keeps one body awake and `Rules::sleep = false` all. A pendulum
