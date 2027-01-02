@@ -223,6 +223,11 @@ PackedSection PackedSection::renumbered(std::span<const CellId> new_ids) const {
     return holding(std::move(bytes));
 }
 
+// A program for any PC (preset "ship") has this twice and takes the second where the processor has AVX-512, which looks up 32 cells at once: 2.7 us instead
+// of 7.6. All else gains nothing by it that could be measured. The sanitizers cannot do with such a choice at the start, and a build for one PC needs none.
+#if defined(__AVX2__) && !defined(__AVX512BW__) && defined(__GNUC__) && !defined(__clang__)
+[[gnu::target_clones("default", "arch=x86-64-v4")]]
+#endif
 void PackedSection::unpack(CellsSpan cells) const {
     if (same_everywhere()) {
         std::ranges::fill(cells, everywhere_);
