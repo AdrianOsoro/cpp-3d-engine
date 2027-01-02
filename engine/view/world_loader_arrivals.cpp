@@ -57,6 +57,7 @@ std::vector<WorldLoader::NewRegion> WorldLoader::collect() {
 void WorldLoader::take_region(NewRegion& fresh) {
     RegionSlot& slot = regions_.at(fresh.key);
     slot.under_way = false;
+    tree_is_old_ = true;
     if (fresh.given_up) {
         ++state_.given_up;
         return;  // if someone came back in the meantime, plan() asks again
@@ -156,6 +157,7 @@ bool WorldLoader::keep_meshes(Column& column, const NewMeshes& fresh) {
         return false;
     }
     ++mesh_changes_;
+    tree_is_old_ = true;
     forget(column.pieces);
     state_.memory -= column.bytes;
     column.pieces = std::move(pieces);

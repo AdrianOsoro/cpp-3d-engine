@@ -206,6 +206,7 @@ std::size_t WorldLoader::take_remakes() {
 void WorldLoader::show_remade(Remade& fresh) {
     Column& column = columns_.at(fresh.key);
     ++mesh_changes_;
+    tree_is_old_ = true;
     if (const auto old = std::ranges::find(column.pieces, fresh.y, &Piece::y); old != column.pieces.end()) {
         painter_.forget(old->mesh);
         state_.memory -= old->bytes;

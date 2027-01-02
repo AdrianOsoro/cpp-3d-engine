@@ -346,9 +346,26 @@ private:
     static Settled settle(const RegionLevels& have, std::span<const Int3> stale, const LookTable& far, const Key& key);
 
     // world_loader_choose.cpp
-    void walk(const Key& key, const Camera& camera);
-    bool ready(const Key& key) const;
-    bool in_view(const Key& key, const Camera& camera) const;
+    // The land that could be drawn, as a tree in one row: a picture only goes along it and searches for nothing. First the regions round the
+    // eye, and of each column the four finer ones within it side by side.
+    struct Node {
+        Key key;
+        const Column* column = nullptr;  // nullptr: it is not there yet
+        std::uint32_t parts = 0;         // where the finer ones begin; 0 if not all four are ready
+    };
+    struct Standing {  // a column that is drawn from here, seen or not
+        Key key;
+        std::size_t first, count;  // of pieces_
+    };
+    struct RegionsRound {
+        int west = 0, north = 0, east = 0, south = 0;
+        friend bool operator==(const RegionsRound&, const RegionsRound&) = default;
+    };
+    void grow_tree();
+    void walk(const Node& node, const Sight& sight);
+    bool in_view(const Key& key, const Sight& sight) const;
+    void list_drawn();
+    static void put(const Key& key, std::span<const Piece> pieces, std::uint8_t skirts, std::vector<DrawItem>& to);
     void find_skirts();
 
     WorldSource& source_;
@@ -365,25 +382,27 @@ private:
     std::vector<NewMeshes> arrived_;  // waiting to be handed to the painter
     std::vector<Wish> wishes_;
     std::set<Key> told_;  // regions whose trouble has been named
-    std::vector<Key> drawn_;  // sorted
+    std::vector<Node> tree_;
+    std::size_t roots_ = 0;
+    RegionsRound round_;
+    bool tree_is_old_ = true;  // a column has come, gone or got other meshes
+    std::vector<std::uint32_t> walked_, walked_before_;  // places in tree_ of what is drawn from here, and from where the eye was in the last picture
+    std::vector<Key> drawn_, drawn_before_;  // sorted
+    std::uint64_t drawn_changes_ = 0;   // how often they have become others
     std::vector<std::uint8_t> skirts_;  // and of each a bit for each side where it has no neighbour of the same level
+    std::vector<Standing> standing_;    // and of each where its pieces lie here
+    std::vector<DrawItem> pieces_;
     Place drawn_from_;
     std::vector<Key> coarse_casters_;
     std::uint64_t mesh_changes_ = 0;  // how often a column has got other meshes, or lost them
     struct CastersFor {               // what the last lists of casters were made for
-        std::vector<Key> drawn;
-        std::uint64_t mesh_changes;
+        std::uint64_t drawn_changes, mesh_changes;
         double coarse_within;
         Place eye;
     };
     std::optional<CastersFor> casters_for_;
     std::array<Place, 3> eyes_{};  // now, and where the player will be if nothing changes
-    struct Found {
-        float distance = 0;
-        std::uint32_t order = 0;  // in which it was found: what is equally far stays in it
-        DrawItem item;
-    };
-    std::vector<Found> found_;
+    std::vector<std::uint64_t> found_;  // what is seen: its distance, and below that its place in pieces_
     std::vector<std::shared_ptr<const void>> rubbish_;  // freeing much memory takes milliseconds, so the next errand does it
     std::unique_ptr<Names> names_ = std::make_unique<Names>();
     std::deque<Remake> remakes_;       // in order; one is shown only after all before it
