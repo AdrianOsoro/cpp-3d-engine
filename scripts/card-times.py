@@ -16,6 +16,8 @@ Neither measures while the battery is being charged: that takes a changing share
 The battery and the mains have a baseline each.
 --before  a build of the step before; its runs and those of --build take turns. --save writes engine/baseline/card_times.json, which stays as it is from
        then on: it holds the commit it was measured at. For a small difference build that commit too and give it as --before, for drivers change as well.
+"median" and "p99" are of the sum that the baseline was measured by, "a whole picture" in engine/tools/card_clock.cpp: letters and enlarging count for the
+picture that follows. "median_handed_in" and "p99_handed_in" are of the picture's own parts up to its hand-in, and it is these that are held against the 14 ms.
 It stops with 1 if a median or a 99 % has grown by more than 1 ms since the baseline.
 """
 import argparse, glob, json, os, pathlib, re, resource, statistics, subprocess, sys, tempfile, time
@@ -119,12 +121,13 @@ def run(kind, build, name):
         after, now = processor(), resource.getrusage(resource.RUSAGE_CHILDREN)
         mine = (now.ru_utime + now.ru_stime - used.ru_utime - used.ru_stime) * os.sysconf("SC_CLK_TCK")
         others = max(0.0, (after[0] - before[0] - mine) / max(1, after[1] - before[1]))
-        took = [float(line) for line in pictures.read_text().split()[FIRST:]]
+        took = [(float(line.split()[0]), float(line.split()[-1])) for line in pictures.read_text().splitlines()[FIRST:]]  # an older build gives only the first
         told = re.search(r"(\d+) frames of \d+ x \d+, [\d.]+ ms each, one in a hundred longer than ([\d.]+) ms", pathlib.Path(f"{folder}/said").read_text())
         if told:  # the game waits until all the land is there, and only then begins to measure
             took = took[-int(told[1]):]
-        took.sort()
-        return {"median": middle(took), "p99": took[int(len(took) * 0.99)], "pictures": len(took), "chip_mhz": middle(chip), "processor_mhz": middle(cores), "others": others, "others_draw": others_draw} | ({"apart_p99": float(told[2])} if told else {})
+        whole, handed_in = (sorted(sums) for sums in zip(*took))
+        last = int(len(took) * 0.99)
+        return {"median": middle(whole), "p99": whole[last], "median_handed_in": middle(handed_in), "p99_handed_in": handed_in[last], "pictures": len(took), "chip_mhz": middle(chip), "processor_mhz": middle(cores), "others": others, "others_draw": others_draw} | ({"apart_p99": float(told[2])} if told else {})
 
 
 def measure(kind, builds, runs):
@@ -177,7 +180,7 @@ def main():
         print(f"there is no baseline for this on the {source}")
     grown = False
     for name, one in now[said.build].items():
-        print(f"{name}: median {one['median']:.2f} ms, 99 % under {one['p99']:.2f} ms, chip at {one['chip_mhz']:.0f} MHz{', pictures apart 99 %% under %.2f ms' % one['apart_p99'] if 'apart_p99' in one else ''}{'  OVER 14 ms' if one['p99'] > TARGET else ''}")
+        print(f"{name}: median {one['median_handed_in']:.2f} ms, 99 % under {one['p99_handed_in']:.2f} ms until hand-in; as the baseline counts {one['median']:.2f} and {one['p99']:.2f} ms, chip at {one['chip_mhz']:.0f} MHz{', pictures apart 99 %% under %.2f ms' % one['apart_p99'] if 'apart_p99' in one else ''}{'  OVER 14 ms' if one['p99_handed_in'] > TARGET else ''}")
         for what, old in (("the step before", now[said.before].get(name) if said.before else None), ("the baseline", fixed.get(name))):
             if old:
                 more = one["median"] - old["median"], one["p99"] - old["p99"]

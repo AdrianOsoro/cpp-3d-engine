@@ -7,16 +7,22 @@
 namespace engine {
 
 // The layout of the bytes is described in section.cpp; whoever made the PackedSection has checked it.
-SectionReader::SectionReader(const PackedSection& section) : everywhere_(section.everywhere()) {
+bool SectionReader::find_bytes(const PackedSection& section) {
+    everywhere_ = section.everywhere();
     if (section.same_everywhere()) {
-        return;
+        return false;
     }
     const ByteView bytes = section.bytes();
-    const bool runs = bytes[0] == 1;
     bits_ = bytes[1];
     palette_ = bytes.data() + 4;
     body_ = palette_ + std::size_t{2} * static_cast<std::size_t>(bytes[2] | bytes[3] << 8);
-    if (!runs) {
+    return bytes[0] == 1;
+}
+
+CellsInOrder::CellsInOrder(const PackedSection& section) : runs_(plain_.find_bytes(section)), step_(plain_.bits_ / std::size_t{8} + 1), next_(plain_.body_) {}
+
+SectionReader::SectionReader(const PackedSection& section) {
+    if (!find_bytes(section)) {
         return;
     }
     auto marks = std::make_shared<Marks>();

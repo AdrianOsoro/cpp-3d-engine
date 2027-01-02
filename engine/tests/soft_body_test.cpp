@@ -170,6 +170,12 @@ void test_carries() {
     // Whoever sleeps holds on: nothing moves any more.
     run(world, net, 10);
     CHECK(length(world.where(crate).at - rests) < 0.001f);
+    // Pushed between the net's turn and the step, the crate has the net below it in that same step, and does not first fall as if it lay on nothing.
+    net.act(world, kStep);
+    world.push(crate, {1, 0, 0});
+    world.step(kStep);
+    std::println("pushed on the net it goes {:.4f} m/s up or down after one step; without the net it would be 0.1635", world.velocity(crate).y);
+    CHECK(!world.asleep(crate) && std::abs(world.velocity(crate).y) < 0.02f);
     // Something falls in: all wakes.
     put(world, {.shape = Shape::ball, .half = {0.2f, 0, 0}}, {-0.2, 2.5, 0}, 400);
     run(world, net, 1);

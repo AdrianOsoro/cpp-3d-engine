@@ -31,7 +31,7 @@ struct AppRules {
     std::optional<int> samples{};    // 1, 2, 4 or 8: how many points of each pixel are looked at along edges. None: 4, or as smooth_over_time has it
     Vec3 to_sun = kAfternoonSun;     // from where the light comes: the sky, its colours and the shade follow from it (view/daylight.hpp)
     bool clouds = false;             // in the sky. They come a few seconds after the start, see CardPainter::draw_clouds() and PictureNumbers::sky_ready
-    bool glow = false;               // a faint one round what is very bright, such as the sun
+    bool glow = false;               // a faint one round what is very bright, such as the sun. If the card refuses it there is none, and the log says so
     bool smooth_over_time = false;   // edges, by mixing each picture with those before (CardPainter::smooth_over_time()). Then `samples` does not count. What is asked for here and not there, the log tells: app/effects.hpp
     bool occlusion = false;           // soft shade where things stand close together; only with smooth_over_time, see CardPainter::draw_occlusion()
     bool mirrors = false;             // smooth things and water mirror what is around them; only with occlusion, see CardPainter::draw_mirrors()
