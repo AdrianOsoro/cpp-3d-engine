@@ -27,8 +27,8 @@ class StillRenderer final : public Renderer {
 public:
     explicit StillRenderer(Jobs& jobs, const Rules& rules = {});
 
-    using Renderer::change, Renderer::keep;  // for levels of detail and packed pictures, which it needs not: it takes the whole and the unpacked
     MeshId keep(const Shape& mesh) override;
+    MeshId keep(const Shape& mesh, const ShapeLevels& levels) override;  // the levels are left out: a true picture shows everything whole
     void change(MeshId mesh, std::span<const ShapeCorner> corners) override;
     void forget(MeshId mesh) override;
     MaterialId keep(const SurfaceMaterial& material) override;
@@ -37,9 +37,11 @@ public:
     TextureId keep(const Image& colours) override;
     TextureId keep(const Relief& relief) override;
     TextureId keep(const NumberImage& numbers) override;  // for SurfaceMaps: its directions, roughness and the like
+    TextureId keep(const PackedTexture& packed) override;  // unpacked
     void change(TextureId texture, const Image& to) override;
     void change(TextureId texture, const Relief& to) override;
     void change(TextureId texture, const NumberImage& to) override;
+    void change(TextureId texture, const PackedTexture& to) override;
     void forget(TextureId texture) override;
     void use_waters(std::span<const Water>) override {}  // no water is drawn yet, and a picture with some says so
     void use_patterns(const Patterns&) override {}       // nothing here wears them, see Renderer

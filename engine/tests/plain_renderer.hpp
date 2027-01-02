@@ -16,6 +16,7 @@ namespace engine {
 class PlainRenderer final : public Renderer {
 public:
     MeshId keep(const Shape& mesh) override { must_fit(mesh); return meshes_.add(mesh.corners.size()); }
+    MeshId keep(const Shape& mesh, const ShapeLevels& levels) override { must_fit(levels, mesh.corners.size()); return keep(mesh); }
     void change(MeshId, std::span<const ShapeCorner>) override {}
     void forget(MeshId mesh) override { meshes_.remove(mesh); }
     MaterialId keep(const SurfaceMaterial& material) override { 
