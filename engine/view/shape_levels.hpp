@@ -20,9 +20,9 @@ struct ShapeLevel {
 struct ShapeLevels {
     std::vector<std::uint32_t> triangles{};  // three corners each, of all levels one after another
     std::vector<ShapeLevel> levels{};        // each coarser than the one before; the shape itself, which is level 0, is not among them
-    // A ball round the whole thing as it was modelled. All parts of it have the same one and the same errors, so they change level together: otherwise a gap would open between two that touch.
-    Vec3 middle{};
-    float radius = 0;
+    // A box round the whole thing as it was modelled: how near it is decides. All parts of it have the same one and the same errors, so they change level together: otherwise a gap would open between two
+    // that touch.
+    Vec3 middle{}, half{};
     bool empty() const { return levels.empty(); }
     friend bool operator==(const ShapeLevels&, const ShapeLevels&) = default;
 };

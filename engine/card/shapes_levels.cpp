@@ -11,10 +11,25 @@ namespace engine {
 
 namespace {
 
-// How far the nearest place of it is, and never nothing: with the eye inside of a thing it is as it was made.
-float nearest(const Caster& ball, Vec3 from = {}) {
-    const Vec3 way = ball.middle - from;
-    return std::max(std::sqrt(dot(way, way)) - ball.radius, 0.0F);
+// How far the nearest place of its box is. From inside of it: 0, and it is drawn as it was made.
+float nearest(const ShapesInView::Whole& whole, Vec3 from = {}) {
+    const Vec3 way = from - whole.middle;
+    const auto beyond = [&](std::size_t edge, float half) { return std::max(std::abs(dot(way, whole.ways[edge])) - half, 0.0F); };
+    const Vec3 out{beyond(0, whole.half.x), beyond(1, whole.half.y), beyond(2, whole.half.z)};
+    return std::sqrt(dot(out, out));
+}
+
+// `more`: so many times as large as it was modelled, for what bends: a hand may be so much farther out.
+ShapesInView::Whole box_of(const Placement& at, Vec3 middle, Vec3 half, float more) {
+    ShapesInView::Whole out{.middle = at.put(middle), .ways = {}, .half = {}, .size = largest(at)};
+    std::array<float, 3> sizes{};
+    for (std::size_t edge = 0; edge < 3; ++edge) {
+        const Vec3 way{at.m[edge], at.m[4 + edge], at.m[8 + edge]};
+        sizes[edge] = std::sqrt(dot(way, way));
+        out.ways[edge] = sizes[edge] > 0 ? way * (1 / sizes[edge]) : Vec3{};
+    }
+    out.half = Vec3{half.x * sizes[0], half.y * sizes[1], half.z * sizes[2]} * more;
+    return out;
 }
 
 }  // namespace
@@ -42,16 +57,15 @@ void ShapesInView::choose_levels(const Kept& shape, const ShapeRun& group, bool 
     if (!shape.has_levels() || allowed_pixels_ <= 0) {
         return;
     }
-    constexpr float kReach = 1.5F;  // of what bends: a hand may be so much farther out than where it was modelled
+    constexpr float kReach = 1.5F;
     picked_.resize(many);
     for (std::uint32_t i = 0; i < many; ++i) {
-        const float size = largest(group.things[i].at);
         Picked& one = picked_[i];
-        one = {.whole = {{.middle = group.things[i].at.put(shape.whole.middle), .radius = shape.whole.radius * size * (bent ? kReach : 1)}, size}, .level = 0, .thing = i};
+        one = {.whole = box_of(group.things[i].at, shape.middle, shape.half, bent ? kReach : 1), .level = 0, .thing = i};
         const Chosen key{.who = known ? group.who[i] : 0, .kind = group.kind_of(i), .level = 0};
         const auto was = known ? std::ranges::lower_bound(chosen_before_, key) : chosen_before_.end();
         const std::uint32_t before = was != chosen_before_.end() && was->who == key.who && was->kind == key.kind ? was->level : 0;
-        one.level = static_cast<std::uint8_t>(size > 0 ? level_for(shape.levels, metres_for_each_ * nearest(one.whole.ball) / size, before) : 0);
+        one.level = static_cast<std::uint8_t>(one.whole.size > 0 ? level_for(shape.levels, metres_for_each_ * nearest(one.whole) / one.whole.size, before) : 0);
         if (known && one.level > 0) {
             chosen_.push_back({key.who, key.kind, one.level});
         }
@@ -66,17 +80,17 @@ void ShapesInView::choose_levels(const Kept& shape, const ShapeRun& group, bool 
 
 ShapesInView::LevelOf ShapesInView::levels_within(const Kept& shape, std::uint32_t first, const Allowed& allowed) const {
     return [&shape, &allowed, wholes = std::span(wholes_).subspan(first), full = !shape.has_levels() || allowed_pixels_ <= 0](std::uint32_t thing) {
-        return full ? 0 : level_for_shadow(shape.levels, allowed(wholes[thing].ball) / wholes[thing].size);
+        return full ? 0 : level_for_shadow(shape.levels, allowed(wholes[thing]) / wholes[thing].size);
     };
 }
 
 ShapesInView::Allowed ShapesInView::allowed_around(Vec3 from) {
     constexpr float kTexel = std::numbers::pi_v<float> / 2 / 256;  // as an angle: a side of Surroundings has so many
-    return [from](const Caster& ball) { return kTexel * nearest(ball, from); };
+    return [from](const Whole& whole) { return kTexel * nearest(whole, from); };
 }
 
 ShapesInView::Allowed ShapesInView::allowed_of_lamp(Vec3 from, float texel) {
-    return [from, texel](const Caster& ball) { return kOfATexel * texel * nearest(ball, from); };
+    return [from, texel](const Whole& whole) { return kOfATexel * texel * nearest(whole, from); };
 }
 
 }  // namespace engine

@@ -41,10 +41,10 @@ void test_made(const ShapeModel& model) {
     std::size_t before = 0;
     for (const ShapePart& part : model.parts) {
         before += part.shape.triangles.size();
-        CHECK(part.levels.levels.size() == model.parts[0].levels.levels.size() && part.levels.middle == model.parts[0].levels.middle && part.levels.radius == model.parts[0].levels.radius);
+        CHECK(part.levels.levels.size() == model.parts[0].levels.levels.size() && part.levels.middle == model.parts[0].levels.middle && part.levels.half == model.parts[0].levels.half);
         for (const ShapeCorner& corner : part.shape.corners) {
             const Vec3 way = corner.at - part.levels.middle;
-            CHECK(std::sqrt(dot(way, way)) <= part.levels.radius * 1.0001F);
+            CHECK(std::abs(way.x) <= part.levels.half.x + 1e-5F && std::abs(way.y) <= part.levels.half.y + 1e-5F && std::abs(way.z) <= part.levels.half.z + 1e-5F);
         }
     }
     std::println("a car of {} triangles:", before / 3);
@@ -91,7 +91,7 @@ void test_file(const ShapeModel& model) {
     CHECK(!refused([](ShapeLevels&) {}) && !refused([](ShapeLevels& one) { one = {}; }));
     CHECK(refused([](ShapeLevels& one) { one.triangles[4] = 1'000'000; }) && refused([](ShapeLevels& one) { one.triangles.pop_back(); }) && refused([](ShapeLevels& one) { one.levels[1].first += 3; }));
     CHECK(refused([](ShapeLevels& one) { one.levels[0].count -= 1; }) && refused([](ShapeLevels& one) { one.levels.pop_back(); }) && refused([](ShapeLevels& one) { one.levels[1].error = one.levels[0].error / 2; }));
-    CHECK(refused([](ShapeLevels& one) { one.levels[0].seen = std::nanf(""); }) && refused([](ShapeLevels& one) { one.radius = -1; }) && refused([](ShapeLevels& one) { one.middle.y = std::numeric_limits<float>::infinity(); }));
+    CHECK(refused([](ShapeLevels& one) { one.levels[0].seen = std::nanf(""); }) && refused([](ShapeLevels& one) { one.half.x = -1; }) && refused([](ShapeLevels& one) { one.middle.y = std::numeric_limits<float>::infinity(); }));
 }
 
 void test_choice() {

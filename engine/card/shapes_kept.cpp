@@ -51,7 +51,7 @@ ShapeHandle Shapes::keep(const Shape& shape, const ShapeLevels& levels) {
             triangles.insert(triangles.end(), levels.triangles.begin(), levels.triangles.end());
             kept.levels = levels.levels;
             std::ranges::for_each(kept.levels, [&](ShapeLevel& one) { one.first += static_cast<std::uint32_t>(shape.triangles.size()); });
-            kept.whole = {.middle = levels.middle, .radius = levels.radius};
+            kept.middle = levels.middle, kept.half = levels.half;
         }
         kept.indices = filled(device_, "triangles of a shape", SDL_GPU_BUFFERUSAGE_INDEX, std::as_bytes(std::span(levels.empty() ? shape.triangles : triangles)));
         if (!shape.extra.empty()) {

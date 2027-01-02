@@ -1,14 +1,17 @@
 // What a street of parked and driving cars costs, from 5 to 150 metres away: memory on the card, calls, triangles, and with card_clock.cpp the card's time.
 //   engine_far_bench [OPTIONS] [MODEL.shape ...]      the models take turns along the street; without any, cars that are made here
 //     --plain               pictures are kept with four bytes a point, as on a card that cannot read packed ones
-//     --detail PIXELS       so many may what is far away be off (1); 0: all is drawn as it was made
+//     --detail PIXELS       so many may what is far away be off (0.5); 0: all is drawn as it was made
 //     --show-levels         each level of detail has a colour
 //     --pictures FOLDER     pictures of one car at 5, 15, 40 and 100 metres, and of the street
+//     --change FOLDER       the first car drives away slowly, drawn with levels of detail and as it was made side by side: says where a change of level is seen, and saves the worst
 //     --one METRES          instead of the street only the first car, so far away
 //     --drive HOW_MANY      so many pictures of the street in a row, 1/60 s each (300)
 //   CARD_CLOCK_PICTURES=times.txt SDL_VULKAN_LIBRARY=build/engine/libengine_card_clock.so build/engine/engine_far_bench --drive 300 car.shape
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -45,7 +48,7 @@ constexpr double kSecond = 1.0 / 60;
 struct Options {
     bool plain = false;
     CardLook look = viewer::kLook;
-    std::filesystem::path pictures;
+    std::filesystem::path pictures, change;
     int drive = 300;
     double one = 0;  // metres
     std::vector<std::filesystem::path> models;
@@ -64,6 +67,8 @@ Options read_options(int argc, char** argv) {
             out.look.show_levels = true;
         } else if (word == "--pictures") {
             out.pictures = next();
+        } else if (word == "--change") {
+            out.change = next();
         } else if (word == "--one") {
             out.one = std::stod(next());
         } else if (word == "--drive") {
@@ -145,7 +150,8 @@ private:
 
 View looking(Place eye, Place at, double across = 60) { return {.camera = Camera::looking(eye, at, static_cast<float>(across), kWidth, kHeight), .width = kWidth, .height = kHeight}; }
 
-void save(const std::filesystem::path& path, const CardRenderer& renderer) { write_file(path, viewer::png_of(kWidth, kHeight, renderer.rgb(ViewId{}))); }
+void save(const std::filesystem::path& path, const std::vector<std::uint8_t>& rgb) { write_file(path, viewer::png_of(kWidth, kHeight, rgb)); }
+void save(const std::filesystem::path& path, const CardRenderer& renderer) { save(path, renderer.rgb(ViewId{})); }
 
 void take_pictures(CardRenderer& renderer, const Street& street, const std::filesystem::path& folder, std::size_t models) {
     std::filesystem::create_directories(folder);
@@ -167,6 +173,74 @@ void take_pictures(CardRenderer& renderer, const Street& street, const std::file
     street.fill(snapshot, 0);
     settle(looking({0.5, 1.6, 0}, {0, 1.2, -30}));
     save(folder / "street.png", renderer);
+}
+
+// How much more of the picture changes from one moment to the next than it does without levels: the worst square of 8 x 8 pixels, the mean of its numbers.
+double jump(const std::array<std::vector<std::uint8_t>, 2>& before, const std::array<std::vector<std::uint8_t>, 2>& now) {
+    constexpr int kSquare = 8;
+    double worst = 0;
+    for (int top = 0; top < kHeight; top += kSquare) {
+        for (int left = 0; left < kWidth; left += kSquare) {
+            int sum = 0;
+            for (int y = top; y < top + kSquare; ++y) {
+                for (int i = 3 * (y * kWidth + left); i < 3 * (y * kWidth + left + kSquare); ++i) {
+                    const auto at = static_cast<std::size_t>(i);
+                    sum += std::abs((now[0][at] - before[0][at]) - (now[1][at] - before[1][at]));
+                }
+            }
+            worst = std::max(worst, sum / (3.0 * kSquare * kSquare));
+        }
+    }
+    return worst;
+}
+
+// How much of a picture is another from one moment to the next: whether a car of few triangles shimmers more than the same of many.
+double restless(const std::vector<std::uint8_t>& before, const std::vector<std::uint8_t>& now) {
+    double sum = 0;
+    for (std::size_t i = 0; i < now.size(); ++i) {
+        sum += std::abs(now[i] - before[i]);
+    }
+    return sum;
+}
+
+void watch_changes(CardRenderer& renderer, const Street& street, const Options& options) {
+    std::filesystem::create_directories(options.change);
+    constexpr double kFrom = 6, kTo = 110, kFarther = 1.004;  // each picture
+    CardLook whole = options.look;
+    whole.detail = 0;
+    const ViewId other{1};
+    renderer.look(other, whole);
+    Snapshot snapshot;
+    std::array<std::vector<std::uint8_t>, 2> before, now;
+    std::vector<double> usual, changed;
+    std::size_t triangles = 0;
+    double worst = 0, with_levels = 0, as_made = 0;
+    int warm = 0;
+    for (double metres = kFrom; metres < kTo; metres *= warm < kWarm ? 1 : kFarther, ++warm) {
+        street.begin(snapshot, warm * kSecond);
+        street.add(snapshot, 0, {0.3 * metres, 0, -metres}, {}, 1, false);
+        std::array<View, 2> views{looking({0, 1.6, 0}, {0.25 * metres, 0.8, -metres}), {}};
+        views[1] = views[0], views[1].id = other;
+        renderer.draw(snapshot, views);
+        now = {renderer.rgb(ViewId{}), renderer.rgb(other)};
+        const std::size_t drawn = renderer.numbers(ViewId{}).triangles;
+        if (warm > kWarm) {
+            const double one = jump(before, now);
+            with_levels += restless(before[0], now[0]), as_made += restless(before[1], now[1]);
+            (drawn == triangles ? usual : changed).push_back(one);
+            if (drawn != triangles) {
+                std::println("{:5.1f} m: from {} to {} triangles, a square jumps by {:.2f} of 255", metres, triangles, drawn, one);
+                if (one > worst) {
+                    worst = one;
+                    save(options.change / "before.png", before[0]), save(options.change / "after.png", now[0]), save(options.change / "after-as-made.png", now[1]);
+                }
+            }
+        }
+        triangles = drawn, before = now;
+    }
+    std::ranges::sort(usual);
+    std::println("between changes: {:.2f} in the middle, {:.2f} in the worst hundredth, {:.2f} at most", usual[usual.size() / 2], usual[usual.size() * 99 / 100], usual.back());
+    std::println("from picture to picture the car changes {:.3f} times as much as the one of all triangles", with_levels / as_made);
 }
 
 void drive(Card& card, CardRenderer& renderer, const Street& street, const Options& options) {
@@ -215,6 +289,9 @@ int main(int argc, char** argv) try {
     const Street street(renderer, options);
     if (!options.pictures.empty()) {
         take_pictures(renderer, street, options.pictures, options.models.size());
+    }
+    if (!options.change.empty()) {
+        watch_changes(renderer, street, options);
     }
     if (options.drive > 0) {
         drive(*card, renderer, street, options);

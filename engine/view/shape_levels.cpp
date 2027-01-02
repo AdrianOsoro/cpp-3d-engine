@@ -19,7 +19,7 @@ void must_fit(const ShapeLevels& levels, std::size_t corners) {
         }
         next += one.count, before = one;
     }
-    if (next != levels.triangles.size() || !good(levels.radius, 0) || !std::isfinite(dot(levels.middle, levels.middle))) {
+    if (next != levels.triangles.size() || !good(levels.half.x, 0) || !good(levels.half.y, 0) || !good(levels.half.z, 0) || !std::isfinite(dot(levels.middle, levels.middle))) {
         throw std::invalid_argument("the simpler levels of a shape say something else than they have");
     }
 }

@@ -67,8 +67,8 @@ public:
         Skins::Kept skin;  // only of a shape that bends with bones
         std::uint32_t count = 0;  // of indices
         Caster around{};
-        std::vector<ShapeLevel> levels;  // simpler ones, in the same indices behind its own; and the ball round the whole thing of which it is a part
-        Caster whole{};
+        std::vector<ShapeLevel> levels;  // simpler ones, in the same indices behind its own; and the box round the whole thing of which it is a part
+        Vec3 middle{}, half{};
         bool has_levels() const { return !levels.empty() && changes == 0; }  // what they say of how far off they are holds only for the corners they were made for
         // Only of a shape that changes:
         std::vector<Corners> older;  // where its corners lay. A view holds those of its last picture; the others are free for the next change
@@ -152,8 +152,14 @@ public:
     // `reaches`: whether the shadow of what is in such a ball, from the eye, may fall into it.
     using Wanted = std::function<bool(const Caster&)>;
     enum class Which : std::uint8_t { all, staying, others };  // see ShapeGroup::stays
-    // `allowed`: so many metres may the shadow of what is in such a ball be off.
-    using Allowed = std::function<float(const Caster&)>;
+    struct Whole {  // the box round the thing that a shape is a part of, from the eye
+        Vec3 middle{};
+        std::array<Vec3, 3> ways{};  // of its edges, each of length 1
+        Vec3 half{};
+        float size = 1;              // it is so many times as large as it was modelled
+    };
+    // `allowed`: so many metres may its shadow be off.
+    using Allowed = std::function<float(const Whole&)>;
     static constexpr float kOfATexel = 0.5F;  // what is good for a shadow map: its edges are smoothed over more than that
     static Allowed allowed_of_lamp(Vec3 from, float texel);  // `from`: where it is, from the eye. `texel`: what one covers a metre away
     std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift, Which which, const Wanted& reaches, const Allowed& allowed) const;
@@ -233,11 +239,7 @@ private:
     WornSurfaces* worn_ = &own_;       // whichever holds for this picture
     std::vector<Shown> shown_;
     std::vector<Caster> casters_;
-    struct Whole {  // the thing that the one in casters_ is a part of
-        Caster ball{};
-        float size = 1;
-    };
-    std::vector<Whole> wholes_;
+    std::vector<Whole> wholes_;  // of each in casters_
     std::vector<std::uint32_t> order_;  // and which of its group each is
     std::vector<std::uint8_t> levels_;  // and its level for the eye
     struct Picked {

@@ -24,22 +24,17 @@ std::vector<ShapeLevels> levels_of(std::span<const Shape* const> shapes, std::sp
     }
     Vec3 low, high;
     bool any = false;
-    const auto each_corner = [&](const auto& see) {
-        for (const Shape* const shape : shapes) {
-            std::ranges::for_each(shape->corners, [&](const ShapeCorner& corner) { see(corner.at); });
+    for (const Shape* const shape : shapes) {
+        for (const ShapeCorner& corner : shape->corners) {
+            const Vec3 at = corner.at;
+            low = any ? Vec3{std::min(low.x, at.x), std::min(low.y, at.y), std::min(low.z, at.z)} : at;
+            high = any ? Vec3{std::max(high.x, at.x), std::max(high.y, at.y), std::max(high.z, at.z)} : at;
+            any = true;
         }
-    };
-    each_corner([&](Vec3 at) {
-        low = any ? Vec3{std::min(low.x, at.x), std::min(low.y, at.y), std::min(low.z, at.z)} : at;
-        high = any ? Vec3{std::max(high.x, at.x), std::max(high.y, at.y), std::max(high.z, at.z)} : at;
-        any = true;
-    });
-    const Vec3 middle = (low + high) * 0.5F;
-    float squared = 0;
-    each_corner([&](Vec3 at) { squared = std::max(squared, dot(at - middle, at - middle)); });
+    }
     made.resize(std::min(made.size(), kMostLevels));
     for (std::size_t i = 0; i < shapes.size(); ++i) {
-        out[i].middle = middle, out[i].radius = std::sqrt(squared);
+        out[i].middle = (low + high) * 0.5F, out[i].half = (high - low) * 0.5F;
     }
     for (SimplerThing& level : made) {
         for (std::size_t i = 0; i < shapes.size(); ++i) {

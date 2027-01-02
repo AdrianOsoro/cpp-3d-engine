@@ -41,7 +41,7 @@ struct CardLook {
     bool glow = false;
     double share = 1;  // of the pixels each way, 0.5 to 1; then the picture is made larger
     Enlarge how = Enlarge::fsr1;
-    float detail = 1;  // what is far away is drawn with fewer triangles if it has them, and is off by no more pixels than these. 0: all is as it was made
+    float detail = 0.5F;  // what is far away is drawn with fewer triangles if it has them, and is off by no more pixels than these. 0: all is as it was made
     bool show_levels = false;  // to see how: what is as it was made is white, and each simpler level has a colour of its own, from green over yellow and red to violet
     friend bool operator==(const CardLook&, const CardLook&) = default;
 };
