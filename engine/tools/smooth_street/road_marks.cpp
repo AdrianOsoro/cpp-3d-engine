@@ -139,25 +139,37 @@ void find_crossing(std::vector<PaintedLine>& to, const Land& land) {
     }
 }
 
-// Sleepers and rails in the yard.
+// Sleepers and rails in the yard. From farther than `kNear` one sees only the sleepers' tops.
 void lay_railway(Solid& to, const Land& land) {
-    constexpr double kGauge = 1.6, kSleepers = 0.75;
+    constexpr double kGauge = 1.6, kSleepers = 0.75, kNear = 220, kStraight = 0.02;
     for (const Line& line : land.rails()) {
         const auto steps = steps_of(line, kSleepers);
-        for (std::size_t i = 0; i < steps.size(); ++i) {
-            const Step& s = steps[i];
-            if (s.at.x < -290) {
-                continue;
+        const auto front_at = [&](Point at, Point way) {
+            const Point right = right_of(way);
+            return Front{{static_cast<float>(at.x), static_cast<float>(kYardHigh), static_cast<float>(at.z)}, {static_cast<float>(way.x), 0, static_cast<float>(way.z)}, {0, 1, 0}, {static_cast<float>(right.x), 0, static_cast<float>(right.z)}};
+        };
+        for (const Step& s : steps) {
+            if (s.at.x >= -290) {
+                box(to, Stuff::pole_concrete, front_at(s.at, s.way), {-0.12F, -0.05F, -1.25F}, {0.12F, 0.06F, 1.25F}, length(s.at - kCrossing) < kNear ? kNoBottom : kNoBottom | kNoSides | kNoBack);
             }
-            const Point right = right_of(s.way);
-            const Front f{{static_cast<float>(s.at.x), static_cast<float>(kYardHigh), static_cast<float>(s.at.z)}, {static_cast<float>(s.way.x), 0, static_cast<float>(s.way.z)}, {0, 1, 0}, {static_cast<float>(right.x), 0, static_cast<float>(right.z)}};
-            box(to, Stuff::pole_concrete, f, {-0.12F, -0.05F, -1.25F}, {0.12F, 0.06F, 1.25F}, kNoBottom);
-            if (i + 1 < steps.size()) {
-                const auto long_ = static_cast<float>(length(steps[i + 1].at - s.at));
+        }
+        for (std::size_t i = 0; i + 1 < steps.size();) {  // a rail is one piece for as long as it is straight
+            std::size_t last = i + 1;
+            const auto is_straight = [&](std::size_t to_there) {
+                const Point way = unit(steps[to_there].at - steps[i].at), right = right_of(way);
+                return std::ranges::all_of(steps.begin() + static_cast<std::ptrdiff_t>(i), steps.begin() + static_cast<std::ptrdiff_t>(to_there), [&](const Step& s) { return std::abs(dot(s.at - steps[i].at, right)) < kStraight; });
+            };
+            while (last + 1 < steps.size() && last - i < 40 && is_straight(last + 1)) {
+                ++last;
+            }
+            if (steps[i].at.x >= -290) {
+                const Front f = front_at(steps[i].at, unit(steps[last].at - steps[i].at));
+                const auto long_ = static_cast<float>(length(steps[last].at - steps[i].at));
                 for (const double side : {-kGauge / 2, kGauge / 2}) {
                     box(to, Stuff::rail, f, {0, 0.06F, static_cast<float>(side) - 0.035F}, {long_, 0.22F, static_cast<float>(side) + 0.035F}, kNoBottom);
                 }
             }
+            i = last;
         }
     }
 }

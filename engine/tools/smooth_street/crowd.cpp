@@ -41,6 +41,10 @@ std::pair<Point, Point> place_on(const Passer& one, double gone) {
     return {one.from, one.into - one.from};
 }
 
+// What somebody does who walks, and who waits, by lot.
+Doing on_the_way(float lot) { return lot < 0.09F ? Doing::reads : lot < 0.13F ? Doing::calls : lot < 0.22F ? Doing::drinks : lot < 0.42F ? Doing::carries : Doing::nothing; }
+Doing while_waiting(float lot) { return lot < 0.27F ? Doing::reads : lot < 0.50F ? Doing::looks : lot < 0.64F ? Doing::pockets : lot < 0.76F ? Doing::folded : lot < 0.86F ? Doing::drinks : lot < 0.92F ? Doing::calls : Doing::nothing; }
+
 // One who looks for room in the street, and keeps what was found.
 class Finder {
 public:
@@ -89,6 +93,9 @@ public:
 
 private:
     bool keep(Passer one) {
+        if (one.doing == Doing::nothing) {
+            one.doing = one.walks() ? on_the_way(chance(one.seed, 840)) : while_waiting(chance(one.seed, 841));
+        }
         std::array<std::array<float, 2>, kMoments> own{};
         for (std::size_t i = 0; i < kMoments; ++i) {
             const Vec3 at = stance_of(one, static_cast<double>(i) * kClearFor / (kMoments - 1)).at;
@@ -243,7 +250,8 @@ std::vector<Passer> find_passers(const Town& town, const MapCut& cut, const Land
         const double away = 14 + (kReach - 18) * lot(0) * lot(0), turn = lot(1) * 2 * std::numbers::pi;
         return kCrossing + Point{away * std::cos(turn), away * std::sin(turn)};
     };
-    // Two, three or four who stand and talk.
+    // Two, three or four who stand together: one speaks.
+    constexpr std::array kInCompany{Doing::talks, Doing::listens, Doing::folded, Doing::pockets};
     try_for(most / 14, 1500, [&] {
         const Point middle = somewhere();
         const int count = 2 + static_cast<int>(2.6 * lot(2));
@@ -252,7 +260,7 @@ std::vector<Passer> find_passers(const Town& town, const MapCut& cut, const Land
         for (int i = 0; i < count; ++i) {
             const double a = turned_by + i * 2 * std::numbers::pi / count;
             const Point off{radius * std::cos(a), radius * std::sin(a)};
-            stand += finder.add({.from = middle + off, .into = middle + off, .faces = turn_to(off * -1) + static_cast<float>(0.5 * (static_cast<double>(chance(seed, 820 + static_cast<std::uint32_t>(i))) - 0.5)), .seed = seed * 7 + static_cast<std::uint32_t>(i), .heights = {}}) ? 1 : 0;
+            stand += finder.add({.from = middle + off, .into = middle + off, .faces = turn_to(off * -1) + static_cast<float>(0.5 * (static_cast<double>(chance(seed, 820 + static_cast<std::uint32_t>(i))) - 0.5)), .seed = seed * 7 + static_cast<std::uint32_t>(i), .doing = kInCompany[static_cast<std::size_t>(i)], .heights = {}}) ? 1 : 0;
         }
         return stand > 1;
     });

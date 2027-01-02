@@ -75,6 +75,9 @@ std::string usage() {
 
 std::optional<Options> options_of(std::span<char* const> words, const std::filesystem::path& project) {
     Options out{.look = kLooks[0].look, .data = project / "data", .cut = project / "build/smooth-street/melbourne.cut", .materials = project / "build/smooth-street/materials", .people = project / "engine/tools/lab/people", .cars = project / "build/smooth-street/cars", .picture = {}, .folder = {}};
+    if (const std::filesystem::path more = project / "build/smooth-street/people"; std::filesystem::exists(more)) {
+        out.people = more;  // those of people/make.sh
+    }
     for (std::size_t i = 0; i < words.size(); ++i) {
         const std::string_view word = words[i];
         const auto next = [&]() -> std::string_view {

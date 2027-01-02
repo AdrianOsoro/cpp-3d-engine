@@ -4,7 +4,10 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <map>
 #include <numbers>
+#include <string>
+#include <utility>
 
 #include "engine/tools/smooth_street/sight.hpp"
 #include "engine/tools/smooth_street/town.hpp"
@@ -47,14 +50,60 @@ struct Kind {
     float card;                    // half its edge
 };
 
-Solid grown(const Kind& kind, std::uint32_t seed) {
-    Solid out;
+// A tree for far away: of its leaves fewer cards, each larger by as much, and of its wood the trunk. How much that is off is by eye: where leaves are as small as the picture's points,
+// one crown looks like another.
+struct Fewer {
+    std::uint32_t each;  // so manieth card is left
+    float larger, off;
+};
+constexpr std::array kFewer{Fewer{2, 1.35F, 0.035F}, Fewer{5, 2.0F, 0.08F}, Fewer{12, 2.9F, 0.16F}, Fewer{26, 4.0F, 0.32F}};
+
+std::map<Stuff, engine::ShapeLevels> simpler(Solid& tree, Stuff leaves, std::size_t trunk_indices) {
+    constexpr std::uint32_t kCorners = 6;  // of a card
+    engine::Shape &crown = tree.of(leaves), &wood = tree.of(Stuff::bark);
+    engine::ShapeLevels of_crown, of_wood;
+    Vec3 low = crown.corners.front().at, high = low;
+    for (const engine::Shape* const shape : {&crown, &wood}) {
+        for (const engine::ShapeCorner& corner : shape->corners) {
+            low = {std::min(low.x, corner.at.x), std::min(low.y, corner.at.y), std::min(low.z, corner.at.z)}, high = {std::max(high.x, corner.at.x), std::max(high.y, corner.at.y), std::max(high.z, corner.at.z)};
+        }
+    }
+    const auto cards = static_cast<std::uint32_t>(crown.corners.size()) / kCorners;
+    for (const Fewer& how : kFewer) {
+        const auto first = static_cast<std::uint32_t>(of_crown.triangles.size());
+        for (std::uint32_t card = 0; card < cards; card += how.each) {
+            Vec3 middle;
+            for (std::uint32_t i = 0; i < kCorners; ++i) {
+                middle = middle + crown.corners[card * kCorners + i].at * (1.0F / kCorners);
+            }
+            const auto corner = static_cast<std::uint32_t>(crown.corners.size());
+            for (const std::uint32_t i : {0U, 1U, 3U, 4U}) {
+                engine::ShapeCorner one = crown.corners[card * kCorners + i];
+                one.at = middle + (one.at - middle) * how.larger;
+                crown.corners.push_back(one), crown.extra.push_back(crown.extra[card * kCorners + i]);
+            }
+            of_crown.triangles.insert(of_crown.triangles.end(), {corner, corner + 1, corner + 2, corner, corner + 2, corner + 3});
+        }
+        of_crown.levels.push_back({.first = first, .count = static_cast<std::uint32_t>(of_crown.triangles.size()) - first, .error = how.off, .seen = how.off});
+        const auto from = static_cast<std::uint32_t>(of_wood.triangles.size());
+        const std::size_t left = &how == kFewer.data() ? wood.triangles.size() : trunk_indices;
+        of_wood.triangles.insert(of_wood.triangles.end(), wood.triangles.begin(), wood.triangles.begin() + static_cast<std::ptrdiff_t>(left));
+        of_wood.levels.push_back({.first = from, .count = static_cast<std::uint32_t>(left), .error = how.off, .seen = how.off});
+    }
+    of_crown.middle = of_wood.middle = (low + high) * 0.5F, of_crown.half = of_wood.half = (high - low) * 0.5F;
+    return {{leaves, std::move(of_crown)}, {Stuff::bark, std::move(of_wood)}};
+}
+
+Stamp grown(std::string name, const Kind& kind, std::uint32_t seed) {
+    Stamp stamp{.name = std::move(name), .solid = {}, .stands = {}};
+    Solid& out = stamp.solid;
     const auto lot = [&](std::uint32_t a, std::uint32_t b) { return chance(seed * 1009 + a, b); };
     const Vec3 middle{0, (kind.low + kind.tall) / 2, 0};
     const float half = (kind.tall - kind.low) / 2;
     const Vec3 fork{0.12F * kind.trunk, kind.fork, 0};
     const Front root{};
     turned(out, Stuff::bark, root, {{kind.trunk * 1.5F, -0.2F}, {kind.trunk * 1.15F, 0.25F}, {kind.trunk, 1.1F}, {kind.trunk * 0.86F, kind.fork}}, 10);
+    const std::size_t trunk = out.of(Stuff::bark).triangles.size();
     for (int i = 0; i < kind.boughs; ++i) {
         const auto n = static_cast<std::uint32_t>(i);
         const float turn = kTau * (static_cast<float>(i) + 0.6F * lot(n, 1)) / static_cast<float>(kind.boughs), up = 0.45F + 0.75F * lot(n, 2);
@@ -80,7 +129,8 @@ Solid grown(const Kind& kind, std::uint32_t seed) {
             leaf_card(out, kind.leaves, at + off, right, up, middle - Vec3{0, half * 0.5F, 0}, half * 1.35F, kind.card * (0.8F + 0.4F * lot(c, 8)), {lot(c, 9), lot(c, 10)});
         }
     }
-    return out;
+    stamp.levels = simpler(out, kind.leaves, trunk);
+    return stamp;
 }
 
 Solid palm() {
@@ -112,17 +162,17 @@ void build_trees(Town& to, const MapCut& cut, const Land& land) {
     constexpr Kind kGum{.leaves = Stuff::leaves_pale, .tall = 17, .trunk = 0.24F, .fork = 6.2F, .wide = 4.2F, .low = 7, .boughs = 5, .clumps = 64, .cards = 8, .card = 0.48F};
     std::vector<Stamp> stamps;
     for (std::uint32_t i = 0; i < 3; ++i) {
-        stamps.push_back({.name = std::format("plane tree {}", i), .solid = grown(kPlane, 11 + i), .stands = {}});
+        stamps.push_back(grown(std::format("plane tree {}", i), kPlane, 11 + i));
     }
     for (std::uint32_t i = 0; i < 2; ++i) {
-        stamps.push_back({.name = std::format("gum {}", i), .solid = grown(kGum, 21 + i), .stands = {}});
+        stamps.push_back(grown(std::format("gum {}", i), kGum, 21 + i));
     }
     const auto few = [](Kind kind) {
         kind.boughs = 3, kind.clumps = 26, kind.cards = 2, kind.card = 1.7F;
         return kind;
     };
-    stamps.push_back({.name = "far plane tree", .solid = grown(few(kPlane), 31), .stands = {}});
-    stamps.push_back({.name = "far gum", .solid = grown(few(kGum), 32), .stands = {}});
+    stamps.push_back(grown("far plane tree", few(kPlane), 31));
+    stamps.push_back(grown("far gum", few(kGum), 32));
     stamps.push_back({.name = "palm", .solid = palm(), .stands = {}});
     enum : std::size_t { kPlanes = 0, kGums = 3, kFarPlane = 5, kFarGum = 6, kPalm = 7 };
     for (const Tree& tree : cut.trees) {

@@ -5,10 +5,14 @@
 #include <cmath>
 #include <exception>
 #include <format>
+#include <functional>
+#include <map>
 #include <numbers>
 #include <print>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "engine/base/files.hpp"
 #include "engine/base/timing.hpp"
@@ -51,27 +55,55 @@ void tell_numbers(const CardRenderer& renderer, const StreetShow& shown) {
     std::println("the last picture: {} triangles in {} calls ({} commands), {} triangles for depth, {} in shadows; {} MB of meshes", last.triangles, last.calls, last.commands, last.depth_triangles, last.shadow_triangles, last.mesh_bytes / 1'000'000);
 }
 
-// The eye walks a little from picture to picture, as in a game; each waits for the card, so this is the whole time of a picture and not only the processor's.
-void time_pictures(CardRenderer& renderer, StreetShow& shown, const Options& options) {
+// What most of the triangles and calls go to: names that differ only by a number count as one.
+void tell_heaviest(const Town& town) {
+    struct Sum {
+        std::size_t things = 0, meshes = 0, kept = 0, shown = 0;
+    };
+    std::map<std::string, Sum> sums;
+    const auto count = [&](std::string name, const Solid& solid, std::size_t times) {
+        name.resize(std::min(name.find_last_not_of("0123456789- ") + 1, name.size()));
+        Sum& sum = sums[name];
+        sum.things += times, sum.kept += solid.triangles(), sum.shown += solid.triangles() * times;
+        sum.meshes += static_cast<std::size_t>(std::ranges::count_if(solid.shapes, [](const Shape& shape) { return !shape.triangles.empty(); }));
+    };
+    std::ranges::for_each(town.built, [&](const Built& one) { count(one.name, one.solid, 1); });
+    std::ranges::for_each(town.stamps, [&](const Stamp& one) { count(one.name, one.solid, one.stands.size()); });
+    std::vector<std::pair<std::string, Sum>> all(sums.begin(), sums.end());
+    std::ranges::sort(all, std::greater{}, [](const auto& one) { return one.second.shown; });
+    std::println("{:24} {:>7} {:>7} {:>10} {:>10}", "", "things", "meshes", "kept", "shown");
+    for (const auto& [name, sum] : all) {
+        std::println("{:24} {:7} {:7} {:10} {:10}", name, sum.things, sum.meshes, sum.kept, sum.shown);
+    }
+}
+// What half of them stay under, and what 99 of 100 do.
+std::string told(std::vector<double> took) {
+    std::ranges::sort(took);
+    return std::format("{:.2f} and {:.2f} ms", took[took.size() / 2], took[took.size() * 99 / 100]);
+}
+// The eye walks a little from picture to picture, as in a game, and edges are smoothed over time as there. Each waits for the card, so the last number is the whole time of a picture.
+void time_pictures(Card& card, CardRenderer& renderer, StreetShow& shown, const Options& options) {
+    renderer.smooth_over_time(true);
     Snapshot snapshot;
-    std::vector<double> took;
-    constexpr int kFirst = 20;
+    std::vector<double> filled, handed_in, whole;
+    constexpr int kFirst = 60;  // the card's clock and the maps of what stands still have settled by then
     for (int i = 0; i < options.times + kFirst; ++i) {
         const Stopwatch watch;
         Look look = options.look;
         look.from.x += 0.002 * i;
         snapshot.clear();
         snapshot.seconds = i / 60.0;
-        shown.fill(snapshot, snapshot.seconds);
+        shown.fill(snapshot, look.from, snapshot.seconds);
+        const double full = watch.milliseconds();
         const View view = view_of(look, options.width, options.height);
         renderer.draw(snapshot, {&view, 1});
-        static_cast<void>(renderer.rgb(view.id));
+        const double given = watch.milliseconds();
+        card.wait();
         if (i >= kFirst) {
-            took.push_back(watch.milliseconds());
+            filled.push_back(full), handed_in.push_back(given - full), whole.push_back(watch.milliseconds());
         }
     }
-    std::ranges::sort(took);
-    std::println("{} pictures of {} x {}, each read back: half take less than {:.2f} ms, one in twenty more than {:.2f} ms", options.times, options.width, options.height, took[took.size() / 2], took[took.size() * 19 / 20]);
+    std::println("{} pictures of {} x {}, half and 99 of 100 stay under: {}; of that the processor fills the snapshot in {} and draws it in {}", options.times, options.width, options.height, told(whole), told(filled), told(handed_in));
 }
 
 // Where one looks from the eye, as two angles.
@@ -124,7 +156,7 @@ void open_window(Card& card, CardRenderer& renderer, StreetShow& shown, const Op
         }
         snapshot.clear();
         snapshot.seconds = since.milliseconds() / 1000;
-        shown.fill(snapshot, snapshot.seconds);
+        shown.fill(snapshot, eye.at, snapshot.seconds);
         look.from = eye.at, look.to = eye.at + eye.ahead() * 10;
         const View view = view_of(look, std::min(window.width(), kMostTextureEdge), std::min(window.height(), kMostTextureEdge));
         renderer.draw(snapshot, {&view, 1});
@@ -163,7 +195,7 @@ int run(const Options& options) {
     const auto save = [&](const Look& look, const std::filesystem::path& to) {
         Snapshot snapshot;
         shown.set(look.hour, look.wet);
-        shown.fill(snapshot);
+        shown.fill(snapshot, look.from);
         write_file(to, viewer::png_of(options.width, options.height, viewer::settled_picture(renderer, snapshot, view_of(look, options.width, options.height), options.smooth)));
     };
     for (const NamedLook& look : named_looks()) {
@@ -175,10 +207,11 @@ int run(const Options& options) {
         save(options.look, options.picture);
     }
     if (options.count) {
+        tell_heaviest(town);
         tell_numbers(renderer, shown);
     }
     if (options.times > 0) {
-        time_pictures(renderer, shown, options);
+        time_pictures(*card, renderer, shown, options);
     }
     return 0;
 }

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "engine/tools/smooth_street/map_cut.hpp"
+#include "engine/tools/smooth_street/poses.hpp"
 #include "engine/tools/smooth_street/solid.hpp"
 
 namespace street {
@@ -20,6 +21,7 @@ struct Passer {                   // one of them
     float pace = 1.3F;            // metres a second
     float gone = 0;               // metres of the way there and back, at the beginning
     std::uint32_t seed = 0;
+    Doing doing = Doing::nothing;  // besides
     std::vector<float> heights;   // of the ground all the way there and back, evenly apart
     bool walks() const { return length(into - from) > 0.01; }
     double whole() const { return 2 * (length(into - from) + length(back)); }

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -28,7 +29,7 @@ public:
     StreetShow& operator=(const StreetShow&) = delete;
 
     void set(double hour, bool wet);  // in Melbourne, in autumn or spring
-    void fill(engine::Snapshot& into, double seconds = 0);
+    void fill(engine::Snapshot& into, engine::Place eye, double seconds = 0);
     const Counts& counts() const { return counts_; }
 
 private:
@@ -40,7 +41,8 @@ private:
         int tile = -1;
         const std::vector<Stand>* stands = nullptr;  // none: once, where it is
     };
-    void keep(const Solid& solid, bool casts, int tile, const std::vector<Stand>* stands);
+    void keep(const Solid& solid, bool casts, int tile, const std::vector<Stand>* stands, const std::map<Stuff, engine::ShapeLevels>& levels = {});
+    void keep_joined(const Town& town);
     engine::Renderer& renderer_;
     std::vector<std::unique_ptr<std::vector<Stand>>> stands_;
     std::vector<Kept> kept_;

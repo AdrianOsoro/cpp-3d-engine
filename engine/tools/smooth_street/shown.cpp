@@ -4,7 +4,11 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <tuple>
+#include <utility>
 
+#include "engine/base/jobs.hpp"
+#include "engine/render/levels_of_detail.hpp"
 #include "engine/view/daylight.hpp"
 
 namespace street {
@@ -17,6 +21,34 @@ Vec3 sun_at(double hour) {
     return {static_cast<float>(-std::sin(turned)), static_cast<float>(std::cos(kLatitude) * std::cos(turned)), static_cast<float>(-std::sin(kLatitude) * std::cos(turned))};
 }
 
+namespace {
+
+// Simpler shapes for far away, of what has enough triangles that it pays.
+std::map<Stuff, engine::ShapeLevels> found_levels(const Solid& solid, engine::Jobs& jobs) {
+    constexpr std::size_t kLeast = 120;
+    std::map<Stuff, engine::ShapeLevels> out;
+    if (solid.triangles() < kLeast) {
+        return out;
+    }
+    std::vector<engine::PartOfThing> parts;
+    std::vector<Stuff> stuffs;
+    for (std::size_t i = 0; i < kStuffs; ++i) {
+        if (!solid.shapes[i].triangles.empty()) {
+            const auto stuff = static_cast<Stuff>(i);
+            stuffs.push_back(stuff), parts.push_back({.shape = &solid.shapes[i], .shine = look_of(stuff).rough < 0.3F ? 1.0F : 0.0F, .keeps_order = look_of(stuff).clear > 0});
+        }
+    }
+    std::vector<engine::ShapeLevels> found = engine::levels_of(parts, &jobs);
+    for (std::size_t i = 0; i < found.size(); ++i) {
+        if (!found[i].empty()) {
+            out.emplace(stuffs[i], std::move(found[i]));
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
 StreetShow::StreetShow(engine::Renderer& renderer, const Town& town, const Scans& scans, const std::filesystem::path& people, const std::filesystem::path& cars)
     : renderer_(renderer), lamps_(town.lamps), river_(town.river), looks_(renderer, {}, scans, town.ground), cars_(renderer, cars, town.parked) {
     if (std::filesystem::exists(people)) {
@@ -24,13 +56,12 @@ StreetShow::StreetShow(engine::Renderer& renderer, const Town& town, const Scans
         counts_.people = folk_->count(), counts_.triangles_shown += folk_->triangles();
     }
     counts_.triangles_shown += cars_.triangles();
-    for (const Built& built : town.built) {
-        keep(built.solid, built.casts, built.tile, nullptr);
-    }
+    keep_joined(town);
+    engine::Jobs jobs;
     for (const Stamp& stamp : town.stamps) {
         if (!stamp.stands.empty()) {
             stands_.push_back(std::make_unique<std::vector<Stand>>(stamp.stands));
-            keep(stamp.solid, stamp.casts, -1, stands_.back().get());
+            keep(stamp.solid, stamp.casts, -1, stands_.back().get(), stamp.levels.empty() ? found_levels(stamp.solid, jobs) : stamp.levels);
         }
     }
     counts_.lamps = lamps_.size();
@@ -46,14 +77,37 @@ StreetShow::~StreetShow() {
     }
 }
 
-void StreetShow::keep(const Solid& solid, bool casts, int tile, const std::vector<Stand>* stands) {
+// What is small and stands beside others is joined with them, for each piece costs a call for each of its stuffs. But not across the whole city: what nobody sees should be left out.
+void StreetShow::keep_joined(const Town& town) {
+    constexpr float kNearTile = 90, kFarTile = 500;  // metres
+    std::map<std::tuple<bool, bool, int, int>, Solid> joined;
+    for (const Built& built : town.built) {
+        const bool far = built.name.starts_with("far "), ground = built.tile >= 0 && !is_painted(built.tile);
+        if (!far && !ground && !built.name.starts_with("house")) {
+            keep(built.solid, built.casts, built.tile, nullptr);
+            continue;
+        }
+        const auto some = std::ranges::find_if(built.solid.shapes, [](const engine::Shape& shape) { return !shape.corners.empty(); });
+        if (some == built.solid.shapes.end()) {
+            continue;
+        }
+        const Vec3 at = some->corners.front().at;
+        const float wide = far ? kFarTile : kNearTile;
+        joined[{far, built.casts, static_cast<int>(std::floor(at.x / wide)), static_cast<int>(std::floor(at.z / wide))}].add(built.solid);
+    }
+    for (const auto& [place, solid] : joined) {
+        keep(solid, std::get<1>(place), -1, nullptr);
+    }
+}
+
+void StreetShow::keep(const Solid& solid, bool casts, int tile, const std::vector<Stand>* stands, const std::map<Stuff, engine::ShapeLevels>& levels) {
     const std::size_t times = stands == nullptr ? 1 : stands->size();
     for (std::size_t i = 0; i < kStuffs; ++i) {
         const engine::Shape& shape = solid.shapes[i];
         if (shape.triangles.empty()) {
             continue;
         }
-        kept_.push_back({.mesh = renderer_.keep(shape), .stuff = static_cast<Stuff>(i), .first_id = next_id_, .casts = casts, .tile = tile, .stands = stands});
+        kept_.push_back({.mesh = levels.contains(static_cast<Stuff>(i)) ? renderer_.keep(shape, levels.at(static_cast<Stuff>(i))) : renderer_.keep(shape), .stuff = static_cast<Stuff>(i), .first_id = next_id_, .casts = casts, .tile = tile, .stands = stands});
         next_id_ += times;
         ++counts_.meshes;
         counts_.instances += times, counts_.triangles_kept += shape.triangles.size() / 3, counts_.triangles_shown += shape.triangles.size() / 3 * times;
@@ -73,7 +127,7 @@ void StreetShow::set(double hour, bool wet) {
     lit_ = evening > 0;
 }
 
-void StreetShow::fill(engine::Snapshot& into, double seconds) {
+void StreetShow::fill(engine::Snapshot& into, engine::Place eye, double seconds) {
     into.day = day_;
     for (const Kept& kept : kept_) {
         engine::Instance one{.at = {}, .mesh = kept.mesh, .material = looks_.material(kept.stuff, kept.tile), .no_shadow = !kept.casts, .stays = 1};
@@ -95,7 +149,7 @@ void StreetShow::fill(engine::Snapshot& into, double seconds) {
     constexpr std::uint64_t kCars = 1ULL << 30, kPeople = 1ULL << 31;  // their numbers begin far above the others
     cars_.fill(into, kCars);
     if (folk_) {
-        folk_->fill(into, seconds, kPeople);
+        folk_->fill(into, seconds, kPeople, eye);
     }
     for (const engine::WaterSurface& water : river_) {
         into.add(water);

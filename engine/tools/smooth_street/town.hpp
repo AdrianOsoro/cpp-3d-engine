@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "engine/tools/smooth_street/map_cut.hpp"
 #include "engine/tools/smooth_street/solid.hpp"
 #include "engine/view/lamps.hpp"
+#include "engine/view/shape_levels.hpp"
 #include "engine/view/water.hpp"
 
 namespace street {
@@ -33,6 +35,7 @@ struct Stamp {  // stands many times
     Solid solid;
     std::vector<Stand> stands;
     bool casts = true;
+    std::map<Stuff, engine::ShapeLevels> levels{};  // simpler ones for far away, of all its stuffs or of none; of none: they are found when it is kept
 };
 struct Parked {  // a car at the kerb
     Vec3 at;             // on the road, under its middle
