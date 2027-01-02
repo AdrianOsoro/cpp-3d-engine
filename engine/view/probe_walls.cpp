@@ -6,6 +6,7 @@
 #include <iterator>
 #include <optional>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 namespace engine {
@@ -20,6 +21,7 @@ constexpr std::size_t kMostPlanes = 24; // of the largest walls in a cube
 constexpr float kSame = 0.005F;         // planes no further apart are one
 constexpr float kWorthIt = 0.002F;    // of all the doubt in a cube: a cut that takes less away is none
 constexpr int kRoundCorners = 2;        // light that no probe brings to a place comes from places that it sees, so many times over
+constexpr std::size_t kNearest = 16;    // places are asked for it, the nearest ones: a hollow that is closed finds none
 constexpr float kLittle = 1e-5F;
 
 using Three = std::array<Vec3, 3>;
@@ -131,12 +133,24 @@ private:
             normal = normal * -1;
         }
         const float far = dot(corner[0], normal);
-        auto same = std::ranges::find_if(planes_, [&](const Plane& plane) { return dot(plane.normal, normal) > 0.9998F && std::abs(plane.far - far) < kSame; });
-        if (same == planes_.end()) {
-            same = planes_.insert(same, {normal, far, 0});
+        // A tree has thousands of leaves in one cube, so only planes about as far away are looked at.
+        const auto shelf = static_cast<std::int32_t>(std::floor(far / kSame));
+        std::size_t same = planes_.size();
+        for (std::int32_t beside = shelf - 1; beside <= shelf + 1; ++beside) {
+            if (const auto on_it = shelves_.find(beside); on_it != shelves_.end()) {
+                for (const std::size_t which : on_it->second) {
+                    if (which < same && dot(planes_[which].normal, normal) > 0.9998F && std::abs(planes_[which].far - far) < kSame) {
+                        same = which;
+                    }
+                }
+            }
         }
-        same->size += twice / 2;  // all of it: of a large wall there may be no more than a narrow edge in this cube
-        walls_.push_back({corner, across, left, static_cast<std::size_t>(same - planes_.begin())});
+        if (same == planes_.size()) {
+            planes_.push_back({normal, far, 0});
+            shelves_[shelf].push_back(same);
+        }
+        planes_[same].size += twice / 2;  // all of it: of a large wall there may be no more than a narrow edge in this cube
+        walls_.push_back({corner, across, left, same});
     }
 
     // The first wall on the way from `from` to `from + way`, or none. After Moeller and Trumbore, "Fast, Minimum Storage Ray/Triangle Intersection" (1997).
@@ -197,15 +211,22 @@ private:
     void look_round_corners() {
         for (int time = 0; time < kRoundCorners; ++time) {
             std::vector<std::uint8_t> sees(asked_.size());
+            std::vector<std::pair<float, std::size_t>> others;  // how far, and which
             for (std::size_t i = 0; i < asked_.size(); ++i) {
                 sees[i] = asked_[i].sees;
-                float nearest = 1e9F;
-                for (const Asked& other : asked_[i].sees == 0 ? std::span<const Asked>(asked_) : std::span<const Asked>{}) {
-                    const Vec3 way = other.at - asked_[i].at;
-                    if (const float far = dot(way, way); other.sees != 0 && far < nearest && first(asked_[i].at, way) == nullptr) {
-                        nearest = far, sees[i] = other.sees;
+                if (sees[i] != 0) {
+                    continue;
+                }
+                others.clear();
+                for (std::size_t k = 0; k < asked_.size(); ++k) {
+                    if (const Vec3 way = asked_[k].at - asked_[i].at; asked_[k].sees != 0) {
+                        others.emplace_back(dot(way, way), k);
                     }
                 }
+                const auto end = others.begin() + static_cast<std::ptrdiff_t>(std::min(others.size(), kNearest));
+                std::partial_sort(others.begin(), end, others.end());
+                const auto found = std::find_if(others.begin(), end, [&](const auto& other) { return first(asked_[i].at, asked_[other.second].at - asked_[i].at) == nullptr; });
+                sees[i] = found == end ? 0 : asked_[found->second].sees;
             }
             for (std::size_t i = 0; i < asked_.size(); ++i) {
                 asked_[i].sees = sees[i];
@@ -288,6 +309,7 @@ private:
 
     std::uint8_t there_;
     std::vector<Plane> planes_;
+    std::unordered_map<std::int32_t, std::vector<std::size_t>> shelves_;  // planes by how far they are, in steps of kSame
     std::vector<Wall> walls_;
     std::vector<Asked> asked_;
     float all_doubt_ = 0;

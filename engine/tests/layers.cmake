@@ -124,7 +124,7 @@ function(all_included header result)
   endwhile()
   set(${result} "${seen}" PARENT_SCOPE)
 endfunction()
-set(with_cells platform/screen view/figures view/known_land view/land_borders view/land_changes view/land_light view/level_cells view/levels view/lit_cells view/loaded_land
+set(with_cells platform/screen view/cells_in_light view/figures view/known_land view/land_borders view/land_changes view/land_light view/level_cells view/levels view/lit_cells view/loaded_land
   view/surface view/world_loader view/world_loader_parts)
 file(GLOB drawing RELATIVE ${ROOT}/engine ${ROOT}/engine/view/*.hpp ${ROOT}/engine/platform/*.hpp)
 list(TRANSFORM drawing REPLACE "\\.hpp$" "")
