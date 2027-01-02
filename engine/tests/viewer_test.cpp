@@ -52,9 +52,11 @@ public:
     TextureId keep(const Image&) override { return static_cast<TextureId>(new_in(textures)); }
     TextureId keep(const Relief&) override { return static_cast<TextureId>(new_in(textures)); }
     TextureId keep(const NumberImage&) override { return static_cast<TextureId>(new_in(textures)); }
+    TextureId keep(const PackedTexture&) override { return static_cast<TextureId>(new_in(textures)); }
     void change(TextureId, const Image&) override {}
     void change(TextureId, const Relief&) override {}
     void change(TextureId, const NumberImage&) override {}
+    void change(TextureId, const PackedTexture&) override {}
     void forget(TextureId one) override { CHECK(textures.erase(static_cast<std::uint32_t>(one)) == 1); }
     void use_waters(std::span<const Water>) override {}
     void use_patterns(const Patterns&) override {}
@@ -352,8 +354,8 @@ void test_options() {
         return viewer::options_of(all);
     };
     CHECK(!read({}) && !read({"a.glb", "--help"}));
-    const viewer::Options all = *read({"--picture", "out.png", "a.glb", "--size", "640x400", "--from", "-30,15,6.5", "--time", "7:45", "--bare", "--one-number", "--no-smoothing", "--movement", "2", "--second", "0.5"});
-    CHECK(all.file == "a.glb" && all.picture == "out.png" && all.width == 640 && all.height == 400 && all.hour == 7.75 && all.bare && !all.smooth && all.movement == 1 && all.second == 0.5);
+    const viewer::Options all = *read({"--picture", "out.png", "a.glb", "--size", "640x400", "--from", "-30,15,6.5", "--time", "7:45", "--bare", "--whole", "--one-number", "--no-smoothing", "--movement", "2", "--second", "0.5"});
+    CHECK(all.file == "a.glb" && all.picture == "out.png" && all.width == 640 && all.height == 400 && all.hour == 7.75 && all.bare && all.whole && !all.smooth && all.movement == 1 && all.second == 0.5);
     CHECK(all.materials == viewer::Materials::one_number && read({"a.glb"})->materials == viewer::Materials::point_by_point);
     CHECK(all.from.yaw == -30 && all.from.pitch == 15 && all.from.distance == 6.5 && read({"a.glb", "--from", "10,20"})->from.distance == 0);
     for (const std::vector<std::string>& wrong : std::vector<std::vector<std::string>>{{"--size", "640"}, {"--size", "0x5"}, {"--size", "9000x5"}, {"--size", "1.5x5"}, {"--size"}, {"--from", "1"}, {"--from", "1,2,-3"},

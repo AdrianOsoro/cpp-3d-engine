@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#include <tuple>
 
 #include "engine/base/must.hpp"
 #include "engine/card/painter_parts.hpp"
@@ -211,7 +212,7 @@ void ModelsInView::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, bool
             }
         }
     }
-    std::ranges::stable_sort(panes_, std::ranges::greater{}, &PlacedPane::distance);
+    std::ranges::sort(panes_, {}, [](const PlacedPane& pane) { return std::tuple(-pane.distance, pane.shown, pane.thing); });  // not stable_sort(), which asks the heap for room
     if (all_.programs().moving) {
         for (const ModelGroup& group : groups_) {
             const std::size_t parts = group.variants.empty() ? 0 : group.placements.size() / group.variants.size();

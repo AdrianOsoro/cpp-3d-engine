@@ -23,7 +23,7 @@ endfunction()
 set(small --size 320x200 --movement 2 --second 0.4 --time 9:30)
 view(${FOLDER} 0 0 "" person.glb --picture 1.png ${small})
 view(${FOLDER} 0 0 "" person.glb --picture 2.png ${small})
-view(${FOLDER}/elsewhere 0 0 "" ../person.shape --picture 3.png ${small})
+view(${FOLDER}/elsewhere 0 0 "" ../person.shape --picture 3.png ${small} --whole)  # of its levels of detail the .glb has none
 view(${FOLDER} 0 0 "" person.glb --picture other.png ${small} --bare)
 file(RENAME ${FOLDER}/elsewhere/3.png ${FOLDER}/3.png)
 foreach(name 1 2 3 other)

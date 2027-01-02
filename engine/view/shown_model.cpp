@@ -11,11 +11,12 @@ ShownModel::ShownModel(Painter& painter, const ShapeModel& model) : painter_(pai
     parts_.reserve(model.parts.size());  // so that nothing can fail between keeping a thing and writing down that we did
     try {
         // Only those that are worn here: a painter knows no SurfaceMaps, and what is there for these alone would fill the card for nothing.
+        const auto is_packed = [](const std::vector<PackedTexture>& packed, std::size_t i) { return i < packed.size() && !packed[i].empty(); };
         for (std::uint32_t i = 0; i < model.pictures.size(); ++i) {
-            pictures_.push_back(std::ranges::contains(model.materials, i, &ShapeMaterial::picture) ? painter.keep_textures({&model.pictures[i], 1}) : TextureHandle{});
+            pictures_.push_back(!std::ranges::contains(model.materials, i, &ShapeMaterial::picture) ? TextureHandle{} : is_packed(model.packed_pictures, i) ? painter.keep_packed(model.packed_pictures[i]) : painter.keep_textures({&model.pictures[i], 1}));
         }
-        for (const Relief& relief : model.reliefs) {
-            reliefs_.push_back(painter.keep_reliefs({&relief, 1}));
+        for (std::size_t i = 0; i < model.reliefs.size(); ++i) {
+            reliefs_.push_back(is_packed(model.packed_reliefs, i) ? painter.keep_packed(model.packed_reliefs[i]) : painter.keep_reliefs({&model.reliefs[i], 1}));
         }
         for (const ShapePart& part : model.parts) {
             const ShapeMaterial& m = model.materials[part.material];
