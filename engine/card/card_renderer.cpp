@@ -208,6 +208,7 @@ void CardRenderer::forget(TextureId texture) {
 void CardRenderer::use_waters(std::span<const Water> waters) { inside_->parts.use_waters(waters); }
 void CardRenderer::use_patterns(const Patterns& patterns) { inside_->parts.use_patterns(patterns); }
 void CardRenderer::smooth_over_time(bool wanted) { inside_->parts.smooth_over_time(wanted); }
+void CardRenderer::mirror_lamps(bool wanted) { inside_->parts.mirror_lamps(wanted); }
 void CardRenderer::draw_clouds(bool wanted, Clouds when) { inside_->parts.draw_clouds(wanted, when); }
 bool CardRenderer::sky_ready() const { return inside_->parts.sky_ready(); }
 
