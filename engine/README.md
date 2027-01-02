@@ -334,6 +334,8 @@ ctest --preset debug -L engine_alone --parallel 8
 
 Not tested there: the window and the card, the bridge to the replica, everything outside `engine/`, and races between threads (ThreadSanitizer).
 
+What was compiled is kept for the next run (ccache). After a merge main is built once, without tests, so that new pull requests find it there.
+
 `scripts/tidy.sh` lets clang-tidy look through what a branch changed (`--all`: through everything, about 20 minutes on a laptop). GitHub does it too, for all
 that needs no graphics card. `.clang-tidy` says what it looks for, and why some of its checks are off.
 
