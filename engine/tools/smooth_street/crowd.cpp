@@ -6,6 +6,7 @@
 #include <functional>
 #include <limits>
 #include <numbers>
+#include <utility>
 
 #include "engine/tools/smooth_street/land.hpp"
 #include "engine/tools/smooth_street/sight.hpp"
@@ -18,12 +19,27 @@ namespace {
 
 constexpr double kReach = 95;      // metres from the crossing in which there are people
 constexpr double kCell = 0.2;
+constexpr std::size_t kMoments = 161;
 constexpr int kCells = static_cast<int>(2 * kReach / kCell);
 constexpr double kRoom = 0.36;     // from a person's middle to whatever stands there
-constexpr double kBetween = 0.62;  // from one's middle to another's
+constexpr double kBetween = 0.60;  // from one's middle to another's
 constexpr Point kCrossing{3, -12.5};
 
 float turn_to(Point way) { return static_cast<float>(std::atan2(-way.x, -way.z)); }
+
+// So many metres along the whole way, and where one looks there.
+std::pair<Point, Point> place_on(const Passer& one, double gone) {
+    const std::array corners{one.from, one.into, one.into + one.back, one.from + one.back, one.from};
+    for (std::size_t i = 0; i + 1 < corners.size(); ++i) {
+        const Point way = corners[i + 1] - corners[i];
+        const double long_ = length(way);
+        if (long_ > 0 && (gone <= long_ || i + 2 == corners.size())) {
+            return {corners[i] + way * std::min(gone / long_, 1.0), way};
+        }
+        gone -= long_;
+    }
+    return {one.from, one.into - one.from};
+}
 
 // One who looks for room in the street, and keeps what was found.
 class Finder {
@@ -53,11 +69,10 @@ public:
 
     // False if there is no room for it.
     bool add(Passer one) {
-        const double long_ = length(one.into - one.from);
         constexpr double kStep = 0.25;
-        const int parts = std::max(1, static_cast<int>(std::ceil(long_ / kStep)));
+        const int parts = one.walks() ? static_cast<int>(std::ceil(one.whole() / kStep)) : 1;
         for (int i = 0; i <= parts; ++i) {
-            const Point at = one.from + (one.into - one.from) * (static_cast<double>(i) / parts);
+            const Point at = place_on(one, one.whole() * i / parts).first;
             if (!is_free(at)) {
                 return false;
             }
@@ -74,16 +89,21 @@ public:
 
 private:
     bool keep(Passer one) {
-        constexpr double kMoment = 0.25;
-        for (double t = 0; t <= kClearFor; t += kMoment) {
-            const Vec3 own = stance_of(one, t).at;
-            for (const Passer& other : all_) {
-                const Vec3 there = stance_of(other, t).at;
-                if (std::hypot(own.x - there.x, own.z - there.z) < static_cast<float>(kBetween)) {
+        std::array<std::array<float, 2>, kMoments> own{};
+        for (std::size_t i = 0; i < kMoments; ++i) {
+            const Vec3 at = stance_of(one, static_cast<double>(i) * kClearFor / (kMoments - 1)).at;
+            own[i] = {at.x, at.z};
+        }
+        constexpr auto kLeast = static_cast<float>(kBetween * kBetween);
+        for (const auto& other : taken_) {
+            for (std::size_t i = 0; i < kMoments; ++i) {
+                const float x = own[i][0] - other[i][0], z = own[i][1] - other[i][1];
+                if (x * x + z * z < kLeast) {
                     return false;
                 }
             }
         }
+        taken_.push_back(own);
         all_.push_back(std::move(one));
         return true;
     }
@@ -151,29 +171,28 @@ private:
         }
         return beside_.covered_to(at) < land_.height(at) + 2.3;
     }
-    static bool is_where_one_crosses(Point at) {
-        const double u = std::abs(dot(at - kCrossing, kAlongFlinders)), v = std::abs(dot(at - kCrossing, kAlongSwanston));
-        const auto between = [](double x) { return x > 13.8 && x < 17.2; };
-        return (between(u) && v < 24) || (between(v) && u < 24);
-    }
-
     const Land& land_;
     Neighbours beside_;
     std::vector<std::uint8_t> full_;
     std::vector<float> heights_;
     std::vector<Passer> all_;
+    std::vector<std::array<std::array<float, 2>, kMoments>> taken_;  // where each of them is, moment by moment
 };
 
 }  // namespace
 
+bool is_where_one_crosses(Point at) {
+    const double u = std::abs(dot(at - kCrossing, kAlongFlinders)), v = std::abs(dot(at - kCrossing, kAlongSwanston));
+    const auto between = [](double x) { return x > 13.8 && x < 17.2; };
+    return (between(u) && v < 24) || (between(v) && u < 24);
+}
+
 Stance stance_of(const Passer& one, double seconds) {
-    const double long_ = length(one.into - one.from);
     if (!one.walks()) {
         return {{static_cast<float>(one.from.x), one.heights.front(), static_cast<float>(one.from.z)}, one.faces};
     }
-    const double gone = std::fmod(static_cast<double>(one.gone) + seconds * static_cast<double>(one.pace), 2 * long_), there = gone < long_ ? gone : 2 * long_ - gone;
-    const Point at = one.from + (one.into - one.from) * (there / long_), way = gone < long_ ? one.into - one.from : one.from - one.into;
-    const double x = there / long_ * static_cast<double>(one.heights.size() - 1);
+    const double gone = std::fmod(static_cast<double>(one.gone) + seconds * static_cast<double>(one.pace), one.whole()), x = gone / one.whole() * static_cast<double>(one.heights.size() - 1);
+    const auto [at, way] = place_on(one, gone);
     const auto i = std::min(static_cast<std::size_t>(x), one.heights.size() - 2);
     return {{static_cast<float>(at.x), std::lerp(one.heights[i], one.heights[i + 1], static_cast<float>(x - static_cast<double>(i))), static_cast<float>(at.z)}, turn_to(way)};
 }
@@ -190,19 +209,36 @@ std::vector<Passer> find_passers(const Town& town, const MapCut& cut, const Land
         }
     };
     // On the steps under the clocks, where all of Melbourne meets.
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < 22; ++i) {
         ++seed;
         finder.add_at(on_steps(static_cast<float>(4.2 + 8.3 * lot(0)), static_cast<int>(7.9 * lot(1))), steps_face() + static_cast<float>(1.6 * (lot(2) - 0.5)), seed);
     }
-    // Over the road: most along Swanston Street, for there it is green.
-    try_for(most / 4, 5000, [&] {
-        const bool along_swanston = lot(0) < 0.75;
+    // Over the road, those who go there on one side and those who come on the other: most along Swanston Street, for there it is green.
+    for (int band = 0; band < 8; ++band) {
+        const bool along_swanston = band < 4, outer = band % 2 == 0;
         const Point way = along_swanston ? kAlongSwanston : kAlongFlinders, aside = along_swanston ? kAlongFlinders : kAlongSwanston;
-        const Point middle = kCrossing + aside * ((lot(1) < 0.5 ? -1 : 1) * (14.3 + 2.4 * lot(2)));
-        const double half = 14 + 7 * lot(3);
-        const Point a = middle - way * half, b = middle + way * half;
-        return finder.add({.from = lot(4) < 0.5 ? a : b, .into = lot(4) < 0.5 ? b : a, .pace = pace(), .gone = static_cast<float>(2 * half * 0.95 * lot(5)), .seed = seed, .heights = {}});
-    });
+        const double side = band % 4 < 2 ? -1 : 1, half_wide = outer ? 1.45 : 0.72;
+        const int wanted = most * (along_swanston ? 10 : 3) / 150;
+        for (int i = 0; i < 400; ++i) {
+            ++seed;
+            const Point middle = kCrossing + aside * (side * (15.3 + 0.8 * (lot(1) - 0.5))) + way * (2 * (lot(2) - 0.5));
+            const double half = 12 + 3.5 * lot(3) - (outer ? 0 : 0.8);
+            Passer one{.from = middle - way * half - aside * half_wide, .into = middle + way * half - aside * half_wide, .back = aside * (2 * half_wide), .pace = static_cast<float>(1.15 + 0.3 * lot(4)), .heights = {}};
+            const std::uint32_t first = seed;
+            int found = 0;
+            for (double gone = 0; gone < one.whole() - 1; gone += 0.95 + one.whole() / wanted * 1.1 * static_cast<double>(chance(++seed, 830))) {
+                one.gone = static_cast<float>(gone), one.seed = seed;
+                found += finder.add(one) ? 1 : 0;
+                if (found == 0) {
+                    break;  // something stands in the way
+                }
+            }
+            if (found > 0) {
+                break;
+            }
+            seed = first;
+        }
+    }
     const auto somewhere = [&] {  // most near the crossing
         const double away = 14 + (kReach - 18) * lot(0) * lot(0), turn = lot(1) * 2 * std::numbers::pi;
         return kCrossing + Point{away * std::cos(turn), away * std::sin(turn)};

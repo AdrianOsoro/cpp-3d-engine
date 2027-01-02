@@ -67,6 +67,8 @@ void build_bollards(Town& to, const MapCut& cut, const Land& land);
 
 void build_trees(Town& to, const MapCut& cut, const Land& land);
 void build_furniture(Town& to, const MapCut& cut, const Land& land);
+void build_bicycles(Town& to);                      // at the rails that stand there already
+void build_pigeons(Town& to, const Land& land);    // where nobody treads on them: after the people
 void build_parking(Town& to, const Land& land);
 
 }  // namespace street

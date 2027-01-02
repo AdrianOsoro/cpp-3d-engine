@@ -193,6 +193,9 @@ void build_bollards(Town& to, const MapCut& cut, const Land& land) {
     Stamp bollards{.name = "bollards", .solid = bollard(), .stands = {}};
     for (const Piece& piece : cut.pieces) {
         if (piece.kind == "Bollard" && std::abs(dot(piece.at, kAlongFlinders)) < 280 && dot(piece.at, kAlongSwanston) > -220 && dot(piece.at, kAlongSwanston) < 130) {
+            if (is_where_one_crosses(piece.at)) {
+                continue;  // the city counts some there, but one has to get through
+            }
             bollards.stands.push_back({.at = {static_cast<float>(piece.at.x), static_cast<float>(land.height(piece.at)), static_cast<float>(piece.at.z)}});
         }
     }

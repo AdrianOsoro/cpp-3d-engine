@@ -46,10 +46,11 @@ Town build_town(const MapCut& cut, const Scans* scans) {
     out.built.push_back(std::move(station));
     build_cathedral(out), build_corner_house(out), build_square(out, cut, land), build_bridge(out);
     build_tramway(out, land), build_trams(out, land), build_bollards(out, cut, land);
-    build_furniture(out, cut, land), build_trees(out, cut, land), build_parking(out, land);
+    build_furniture(out, cut, land), build_bicycles(out), build_trees(out, cut, land), build_parking(out, land);
     light_station(out);
     constexpr int kPeople = 150;
     out.people = find_passers(out, cut, land, kPeople);
+    build_pigeons(out, land);
     // The Yarra: one flat piece at its usual height, which the banks and all that is higher hide where it does not belong.
     constexpr double kWest = kOuterWest, kEast = kOuterEast, kNorth = 20, kSouth = kOuterSouth;
     const Vec3 corner = spot(kWest, kNorth, kRiverHigh);

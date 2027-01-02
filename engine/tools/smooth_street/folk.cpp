@@ -57,7 +57,7 @@ struct Folk::Figure {
             }
             return &*found;
         };
-        walk = clip("walk"), idle = clip("idle");
+        walk = clip("walk"), idle = clip("idle"), wave = clip("wave");
         const std::array soles{model.skeleton.bone("left foot"), model.skeleton.bone("left toes"), model.skeleton.bone("right foot"), model.skeleton.bone("right toes")};
         pace = engine::pace_of(model.skeleton, *walk, soles);
     }
@@ -76,6 +76,7 @@ struct Folk::Figure {
     std::vector<engine::BonePose> stance, stood;
     const engine::Clip* walk = nullptr;
     const engine::Clip* idle = nullptr;
+    const engine::Clip* wave = nullptr;
     float pace = 1.3F;
     std::size_t triangles = 0;
 };
@@ -98,7 +99,7 @@ void Folk::fill(engine::Snapshot& into, double seconds, std::uint64_t first_id) 
         Person& one = people_[i];
         Figure& figure = *one.figure;
         const Stance where = stance_of(*one.passer, seconds);
-        const engine::Clip& clip = one.passer->walks() ? *figure.walk : *figure.idle;
+        const engine::Clip& clip = one.passer->walks() ? *figure.walk : one.passer->seed % 23 == 5 ? *figure.wave : *figure.idle;  // some have seen whom they wait for
         // Feet do not slide if the steps come as fast as the legs are long.
         const float faster = one.passer->walks() ? one.passer->pace / (figure.pace * one.size) : 1;
         clip.sample(static_cast<float>(std::fmod(static_cast<double>(one.begins) + seconds * static_cast<double>(faster), static_cast<double>(clip.seconds()))), figure.stance);

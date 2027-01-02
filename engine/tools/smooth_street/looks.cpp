@@ -32,9 +32,9 @@ constexpr std::array<StuffLook, kStuffs> make_looks() {
     is(Stuff::render) = {.cover = Cover::courses, .colour = {0.86F, 0.76F, 0.59F}, .rough = 0.85F};
     is(Stuff::render_plain) = {.cover = Cover::grainy, .colour = {0.88F, 0.79F, 0.63F}, .rough = 0.85F};
     is(Stuff::station_brick) = {.cover = Cover::bricks, .colour = {0.58F, 0.37F, 0.31F}, .rough = 0.9F};
-    is(Stuff::base_stone) = {.cover = Cover::slabs, .colour = {0.60F, 0.62F, 0.64F}, .rough = 0.85F};
-    is(Stuff::copper) = {.cover = Cover::seams, .colour = {0.44F, 0.48F, 0.41F}, .rough = 0.62F};
-    is(Stuff::copper_dark) = {.cover = Cover::seams, .colour = {0.34F, 0.38F, 0.32F}, .rough = 0.6F};
+    is(Stuff::base_stone) = {.cover = Cover::slabs, .colour = {0.47F, 0.475F, 0.475F}, .rough = 0.85F};
+    is(Stuff::copper) = {.cover = Cover::seams, .colour = {0.92F, 0.93F, 0.90F}, .rough = 0.62F};
+    is(Stuff::copper_dark) = {.cover = Cover::seams, .colour = {0.66F, 0.69F, 0.65F}, .rough = 0.6F};
     is(Stuff::green_iron) = {.colour = {0.12F, 0.22F, 0.18F}, .rough = 0.45F};
     is(Stuff::station_glass) = {.cover = Cover::rooms, .colour = {0.62F, 0.62F, 0.60F}, .rough = 0.06F, .shines = {1.5F, 1.25F, 0.95F}};
     is(Stuff::stained_glass) = {.cover = Cover::stained, .colour = {0.34F, 0.37F, 0.32F}, .rough = 0.16F, .shines = {1.1F, 0.85F, 0.35F}};
@@ -42,12 +42,12 @@ constexpr std::array<StuffLook, kStuffs> make_looks() {
     is(Stuff::clock_hand) = {.colour = {0.06F, 0.06F, 0.07F}, .rough = 0.5F};
     is(Stuff::line_board) = {.cover = Cover::boards, .rough = 0.5F, .shines = {0.55F, 0.42F, 0.13F}};
     is(Stuff::gilt) = {.colour = {0.93F, 0.78F, 0.44F}, .rough = 0.4F, .shines = {1.0F, 0.75F, 0.3F}};
-    is(Stuff::roof_tin) = {.cover = Cover::sheets, .colour = {0.72F, 0.73F, 0.76F}, .rough = 0.55F};
-    is(Stuff::canopy_edge) = {.colour = {0.86F, 0.70F, 0.36F}, .rough = 0.6F};
+    is(Stuff::roof_tin) = {.cover = Cover::sheets, .colour = {0.60F, 0.60F, 0.60F}, .rough = 0.55F};
+    is(Stuff::canopy_edge) = {.colour = {0.78F, 0.68F, 0.46F}, .rough = 0.6F};
     is(Stuff::hall_dark) = {.cover = Cover::grainy, .colour = {0.30F, 0.27F, 0.22F}, .rough = 0.9F, .shines = {0.30F, 0.22F, 0.12F}};
 
     is(Stuff::sandstone) = {.cover = Cover::blocks, .colour = {0.74F, 0.67F, 0.53F}, .rough = 0.92F};
-    is(Stuff::spire_stone) = {.cover = Cover::blocks, .colour = {0.74F, 0.56F, 0.42F}, .rough = 0.92F};
+    is(Stuff::spire_stone) = {.cover = Cover::blocks, .colour = {0.70F, 0.56F, 0.39F}, .rough = 0.92F};
     is(Stuff::pale_stone) = {.cover = Cover::grainy, .colour = {0.78F, 0.71F, 0.57F}, .rough = 0.9F};
     is(Stuff::slate) = {.cover = Cover::slates, .colour = {0.56F, 0.52F, 0.47F}, .rough = 0.8F};
     is(Stuff::church_glass) = {.cover = Cover::stained, .colour = {0.20F, 0.21F, 0.22F}, .rough = 0.2F, .shines = {0.35F, 0.25F, 0.12F}};
@@ -95,11 +95,11 @@ constexpr std::array<StuffLook, kStuffs> make_looks() {
     is(Stuff::bin_green) = {.colour = {0.13F, 0.26F, 0.20F}, .rough = 0.5F};
     is(Stuff::lamp_glass) = {.colour = {0.90F, 0.89F, 0.85F}, .rough = 0.3F, .shines = {5.0F, 3.9F, 2.5F}};
     is(Stuff::bark) = {.cover = Cover::bark, .colour = {0.72F, 0.70F, 0.64F}, .rough = 0.95F};
-    is(Stuff::leaves) = {.cover = Cover::foliage, .colour = {0.60F, 0.64F, 0.52F}, .rough = 0.65F, .clear = 0.25F, .holes = 0.5F};
-    is(Stuff::leaves_pale) = {.cover = Cover::foliage, .colour = {0.66F, 0.68F, 0.55F}, .rough = 0.65F, .clear = 0.28F, .holes = 0.5F};
-    is(Stuff::dead_leaves) = {.cover = Cover::foliage, .colour = {0.78F, 0.58F, 0.34F}, .rough = 0.8F, .holes = 0.5F};
+    is(Stuff::leaves) = {.cover = Cover::foliage, .colour = {0.60F, 0.64F, 0.50F}, .rough = 0.9F, .clear = 0.25F, .holes = 0.5F};
+    is(Stuff::leaves_pale) = {.cover = Cover::foliage, .colour = {0.66F, 0.68F, 0.55F}, .rough = 0.9F, .clear = 0.28F, .holes = 0.5F};
+    is(Stuff::dead_leaves) = {.cover = Cover::grainy, .colour = {0.47F, 0.36F, 0.24F}, .rough = 0.9F};
     is(Stuff::cover_iron) = {.cover = Cover::iron, .colour = {0.34F, 0.33F, 0.32F}, .rough = 0.6F, .metal = 0.6F, .lies_open = true};
-    is(Stuff::stud_yellow) = {.cover = Cover::grainy, .colour = {0.80F, 0.62F, 0.20F}, .rough = 0.7F, .lies_open = true};
+    is(Stuff::stud_yellow) = {.cover = Cover::bed, .colour = {0.70F, 0.55F, 0.24F}, .rough = 0.7F, .lies_open = true};
     is(Stuff::screen) = {.colour = {0.05F, 0.05F, 0.06F}, .rough = 0.2F, .shines = {0.30F, 0.42F, 0.60F}};
     is(Stuff::sign_blue) = {.colour = {0.10F, 0.20F, 0.48F}, .rough = 0.4F};
     is(Stuff::sign_red) = {.colour = {0.70F, 0.12F, 0.10F}, .rough = 0.4F, .shines = {0.9F, 0.08F, 0.05F}};
@@ -118,6 +118,7 @@ constexpr std::array<StuffLook, kStuffs> make_looks() {
     is(Stuff::head_light) = {.colour = {0.90F, 0.90F, 0.88F}, .rough = 0.15F, .shines = {6.0F, 5.8F, 5.2F}, .always = 0.5F};
     is(Stuff::board_letters) = {.colour = {0.95F, 0.60F, 0.12F}, .rough = 0.5F, .shines = {2.2F, 1.2F, 0.2F}, .always = 0.8F};
     is(Stuff::dirt) = {.cover = Cover::streaks, .rough = 0.95F, .veil = true};
+    is(Stuff::pigeon_grey) = {.colour = {0.52F, 0.54F, 0.58F}, .rough = 0.8F};
     return all;
 }
 constexpr std::array<StuffLook, kStuffs> kLooks = make_looks();
