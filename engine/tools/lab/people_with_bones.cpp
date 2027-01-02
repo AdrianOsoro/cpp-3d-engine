@@ -135,7 +135,7 @@ public:
             }
             const bool runs = i < kRunners;
             rigid::WalkerWish wish = i == 0 && by_hand_ ? *by_hand_ : along(runs ? std::span<const Vec3>(kRoundAll) : std::span<const Vec3>(kOverTerrace), goings_[i], at);
-            if (runs && !(i == 0 && by_hand_) && wish.velocity.x > 2) {
+            if (runs && !(i == 0 && by_hand_) && wish.velocity.x > 1) {  // the beams are higher than a step: nobody gets over them without
                 for (const double beam : {-static_cast<double>(kBeamX), static_cast<double>(kBeamX)}) {
                     const double before = beam - at.x;
                     wish.jump = before > 0.95 && before < 1.15 && at.z > 1 ? 0.72F : wish.jump;
