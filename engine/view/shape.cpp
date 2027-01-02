@@ -102,6 +102,39 @@ Shape capsule(float radius, float half_line, int parts) {
     });
 }
 
+void add_side(Shape& to, Vec3 low, Vec3 high, Side side) {
+    const std::array<float, 3> lows{low.x, low.y, low.z}, highs{high.x, high.y, high.z};
+    const auto axis = static_cast<std::size_t>(axis_of(side));
+    std::array<float, 3> out{};
+    out[axis] = is_positive(side) ? 1.0F : -1.0F;
+    const Vec3 normal{out[0], out[1], out[2]};
+    // Where a picture's upper edge is: above on the walls, in the north of the upper side and in the south of the lower one.
+    const Vec3 up = axis == 1 ? Vec3{0, 0, -normal.y} : Vec3{0, 1, 0}, right = cross(up, normal);
+    const auto first = static_cast<std::uint32_t>(to.corners.size());
+    for (const auto& [u, v] : {std::pair{0.0F, 0.0F}, {0.0F, 1.0F}, {1.0F, 1.0F}, {1.0F, 0.0F}}) {  // anticlockwise as seen from outside
+        const Vec3 way = normal + right * (2 * u - 1) + up * (1 - 2 * v);  // to the corner: each number is 1 or -1, and says which of the two it has
+        to.corners.push_back({.at = {way.x > 0 ? highs[0] : lows[0], way.y > 0 ? highs[1] : lows[1], way.z > 0 ? highs[2] : lows[2]}, .normal = normal, .texture = {u, v}, .along = {right.x, right.y, right.z, -1}});
+    }
+    for (const std::uint32_t k : {0U, 1U, 2U, 0U, 2U, 3U}) {
+        to.triangles.push_back(first + k);
+    }
+}
+
+Shape sharp_box(Vec3 half) {
+    for (const float edge : {half.x, half.y, half.z}) {
+        if (!(edge > 0) || !std::isfinite(edge)) {
+            throw std::invalid_argument("a box needs three edges longer than 0");
+        }
+    }
+    Shape out;
+    out.corners.reserve(4 * kSides.size());
+    out.triangles.reserve(6 * kSides.size());
+    for (const Side side : kSides) {
+        add_side(out, half * -1, half, side);
+    }
+    return out;
+}
+
 // A ball cut into eight, drawn apart to the corners of a smaller box: between the pieces lie the flat faces.
 Shape rounded_box(Vec3 half, float round, int parts) {
     if (parts < 4 || parts % 4 != 0 || !(round > 0) || !(std::min({half.x, half.y, half.z}) >= round)) {

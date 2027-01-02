@@ -9,6 +9,7 @@
 
 #include "engine/base/maths.hpp"
 #include "engine/base/rotation.hpp"
+#include "engine/base/side.hpp"
 #include "engine/view/surface_maps.hpp"
 
 namespace engine {
@@ -58,6 +59,11 @@ Placement sized(const Placement& at, Vec3 size);  // first makes it so many time
 Shape ball(int parts);
 // A ball cut in half, with a cylinder of `half_line` up and as much down between: upright, round the middle. `parts`: a multiple of four.
 Shape capsule(float radius, float half_line, int parts);
+// A box round the middle with sharp edges: 24 corners, four to a side, so that each side is flat in the light too. `half`: half of each edge. One of {1, 1, 1}
+// is enough for all boxes, each with a size of its own. A picture lies once on each side, upright on the walls. Throws std::invalid_argument if an edge is not above 0.
+Shape sharp_box(Vec3 half);
+// The same, side by side: two triangles more in `to`, for one side of the box between these corners.
+void add_side(Shape& to, Vec3 low, Vec3 high, Side side);
 // A box round the middle whose edges and corners are round. `half`: half of each edge, the round part and all; `parts` as for a capsule. A picture lies
 // once round the sides, and once on the top and the bottom.
 Shape rounded_box(Vec3 half, float round, int parts);
