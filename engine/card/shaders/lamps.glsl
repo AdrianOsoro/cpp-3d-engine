@@ -5,8 +5,8 @@ layout(std430, set = 2, binding = LAMPS_AT + 1) readonly buffer Lamps { vec4 lam
 
 vec3 lamps_on_varnish = vec3(0.0);  // what varnish mirrors of the lamps that the two functions below have met
 #ifdef VARNISH
-vec4 varnish = vec4(0.0);  // where it looks, and how rough it is. Only looked at under_varnish
-float mirrored_by_varnish(vec3 to_eye, vec3 to_light) { return under_varnish && frame.sky_light[0].w != 0.0 ? back_from_varnish(varnish, to_eye, to_light) : 0.0; }
+vec4 varnish = vec4(0.0);  // where it looks, and how rough it is: 0 where there is none, or nobody wants lamps in it
+float mirrored_by_varnish(vec3 to_eye, vec3 to_light) { return varnish.w > 0.0 ? back_from_varnish(varnish, to_eye, to_light) : 0.0; }
 #else
 float mirrored_by_varnish(vec3 to_eye, vec3 to_light) { return 0.0; }
 #endif

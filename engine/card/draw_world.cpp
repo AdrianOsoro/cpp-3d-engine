@@ -124,7 +124,13 @@ FrameUniform CardParts::frame_of(const CardView& view, const Camera& camera) con
     const Place metres{std::floor(camera.eye.x), std::floor(camera.eye.y), std::floor(camera.eye.z)};
     std::array<std::array<float, 4>, 6> sky_light{};
     std::ranges::transform(day.sky_light, sky_light.begin(), [](Vec3 bright) { return four(bright, 0); });
-    sky_light[0][3] = lamps_mirrored ? 1.0F : 0.0F;
+    // Nothing that is mirrored by something rough counts for more than what is white and lit by the sun. When that is gone it says nothing, and a lamp may be four
+    // times as bright as what the eye shows as white. `gone`: 0 until the sun is a degree above the horizon. The exposure is that of the day: an eye that has opened
+    // in a dark room shows either as brighter still.
+    const float sun = dot(day.sun_light, Vec3{0.2126F, 0.7152F, 0.0722F}), exposure = std::max(day.exposure, 1e-6F), far = std::clamp((sun * exposure - 0.1F) / 0.5F, 0.0F, 1.0F);
+    const float gone = lamps_mirrored ? 1 - far * far * (3 - 2 * far) : 0;
+    sky_light[0][3] = sun + (4 / exposure - sun) * gone;
+    sky_light[1][3] = lamps_mirrored ? 1.0F : 0.0F;
     const float grow = kGrow * 2 * camera.half_width / static_cast<float>(view.scene.width);
     return {four(camera.right, camera.half_width),
                 four(camera.up, camera.half_height),

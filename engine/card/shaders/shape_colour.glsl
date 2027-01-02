@@ -49,7 +49,7 @@ float with_relief(inout vec3 upright, float rough) {
 // Called before light_from(), which meets the lamps.
 void lay_varnish(vec3 upright) {
     under_varnish = true;
-    varnish = vec4(upright, bent(over.z, bend(upright)));
+    varnish = vec4(upright, max(bent(over.z, bend(upright)), 1e-3) * frame.sky_light[1].w);
 }
 
 // Clear varnish over a surface, as on a car: it mirrors sharply by itself, and what it mirrors does not reach the paint below. It is smooth where the
