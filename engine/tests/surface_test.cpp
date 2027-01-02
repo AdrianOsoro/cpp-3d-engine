@@ -98,10 +98,10 @@ void test_furnace() {
                 if (std::abs(exact - wanted) > std::abs(worst)) {
                     worst = exact - wanted;
                 }
-                if (std::abs(exact - wanted) > 0.005F || std::abs(both - wanted) > 0.005F) {
+                if (std::abs(exact - wanted) > 0.002F || std::abs(both - wanted) > 0.002F) {
                     std::println("{}, rough {}, cosine {}: {:.4f} comes back, {:.4f} is said, and it should be {:.4f}", m == metal ? "metal" : m == white ? "white" : "black", rough, across, exact, both, wanted);
                 }
-                CHECK(std::abs(exact - wanted) < 0.005F && std::abs(both - wanted) < 0.005F);
+                CHECK(std::abs(exact - wanted) < 0.002F && std::abs(both - wanted) < 0.002F);
             }
         }
     }
