@@ -46,6 +46,7 @@ std::uint16_t MovingModels::add(BoxModel model) {
 
 void MovingModels::show(Things& things, const Camera& camera, float part, const MovingRules& rules, Jobs& jobs) {
     places_.assign(things.count<Pose, Shown>(), kNotSeen);
+    const Sight sight(camera);
     things.each_block<const Pose, const Shown>(jobs, [&](std::size_t first, std::span<const Thing> who, std::span<const Pose> poses, std::span<const Shown> shown) {
         const BlockData data(things, who, poses);
         for (std::size_t i = 0; i < who.size(); ++i) {
@@ -55,7 +56,7 @@ void MovingModels::show(Things& things, const Camera& camera, float part, const 
             const float reach = models_[shown[i].model].reach;
             const Vec3 middle = data.pose(i, part).at - camera.eye, around{reach, reach, reach};
             const float squared = dot(middle, middle), depth = std::max(dot(middle, camera.forward), camera.nearest);
-            if (static_cast<double>(squared) <= rules.farthest * rules.farthest && reach >= rules.smallest * depth * camera.half_width && camera.sees(middle - around, middle + around)) {
+            if (static_cast<double>(squared) <= rules.farthest * rules.farthest && reach >= rules.smallest * depth * camera.half_width && sight.sees(middle - around, middle + around)) {
                 places_[first + i] = shown[i].model;
             } else if (static_cast<double>(squared) <= rules.shadows * rules.shadows) {
                 places_[first + i] = static_cast<std::uint32_t>(models_.size()) + shown[i].model;

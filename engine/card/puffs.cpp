@@ -90,12 +90,13 @@ void PuffPrograms::make_ready(SDL_GPUDevice* device, SDL_GPUSampleCount samples,
 void Puffs::send(SDL_GPUCommandBuffer* buffer, PuffPrograms& programs, const Camera& camera, SDL_GPUSampleCount samples, bool over_time) {
     seen_.clear();
     order_.clear();
+    const Sight sight(camera);
     for (std::uint32_t i = 0; i < given_.size(); ++i) {
         const Puff& puff = given_[i];
         const Vec3 at = puff.at - camera.eye;
         const float round = puff.size + std::sqrt(dot(puff.along, puff.along));
         const Vec3 half{round, round, round};
-        if (puff.thick > 0 && puff.size > 0 && dot(at, camera.forward) + round > camera.nearest && camera.sees(at - half, at + half)) {
+        if (puff.thick > 0 && puff.size > 0 && dot(at, camera.forward) + round > camera.nearest && sight.sees(at - half, at + half)) {
             order_.emplace_back(dot(at, at), i);
         }
     }
