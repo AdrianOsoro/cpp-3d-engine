@@ -70,8 +70,9 @@ ParkedCars::ParkedCars(engine::Renderer& renderer, const std::filesystem::path& 
         }
         auto made = std::make_unique<Model>();
         Model& model = *made;
-        // The near ones have up to ten times as many triangles. The patrol's far one is torn at its bumpers, so it has the middle one.
-        model.body = load(model, here / (std::string_view(kind) == "patrol" ? "body_middle.shape" : "body_far.shape"));
+        // Each has simpler levels of its own for afar. Made coarser beforehand, the patrol is torn at its bumpers and the camry's doors are dented.
+        const bool whole = std::string_view(kind) == "patrol" || std::string_view(kind) == "camry";
+        model.body = load(model, here / (whole ? "body.shape" : "body_far.shape"));
         keep_looks(*model.body, model.body_looks);
         std::ifstream words(here / "car.txt");
         int wheel = 0;
