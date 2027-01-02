@@ -40,7 +40,10 @@ struct Texel {
     std::uint8_t rough = 255, metal = 0, shade = 255;
     Lies lies = Lies::other;
 };
-std::uint8_t byte_of(float part) { return static_cast<std::uint8_t>(std::clamp(part, 0.0F, 1.0F) * 255 + 0.5F); }
+std::uint8_t byte_of(float part) {
+    const float up = std::clamp(part, 0.0F, 1.0F) * 255 + 0.5F;  // lround() is a call, and this is asked for each point of many millions
+    return static_cast<std::uint8_t>(up);
+}
 
 struct Papers {  // the scans, each as fine as the tile that is painted
     Scan dark, tarred, concrete, rough_concrete, stone;
@@ -292,7 +295,7 @@ private:
                 const Colour stone = scanned(from_.stone, 0);
                 paint(t, times(times({0.38F, 0.385F, 0.39F}, stone), (0.8F + 0.3F * middle) * (along_it < 0.02F || from_kerb > kGutter - 0.015F ? 0.5F : 1.0F)), 0.7F);
             }
-            cover(t, {0.36F, 0.32F, 0.26F}, dust, 0.95F);
+            cover(t, {0.35F, 0.335F, 0.305F}, dust, 0.95F);
             return;
         }
         constexpr float kKerbWide = 0.32F;

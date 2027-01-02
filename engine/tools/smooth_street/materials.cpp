@@ -29,7 +29,10 @@ const Scanned* scanned_for(Cover cover) {
     return found == kScanned.end() ? nullptr : &*found;
 }
 
-std::uint8_t byte_of(float part) { return static_cast<std::uint8_t>(std::clamp(part, 0.0F, 1.0F) * 255 + 0.5F); }
+std::uint8_t byte_of(float part) {
+    const float up = std::clamp(part, 0.0F, 1.0F) * 255 + 0.5F;
+    return static_cast<std::uint8_t>(up);
+}
 
 // A scan's colours as parts of their mean, so that the material's own colour stays what it was chosen to be.
 engine::Image evened(const Scan& scan) {

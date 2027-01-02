@@ -76,11 +76,11 @@ Solid stud_tile() {
 }
 Solid fallen_leaves(std::uint32_t seed) {
     Solid out;
-    for (std::uint32_t i = 0; i < 26; ++i) {
+    for (std::uint32_t i = 0; i < 44; ++i) {
         const auto lot = [&](std::uint32_t kind) { return chance(seed * 977 + i, kind); };
-        const float x = 1.5F * (lot(1) - 0.5F), z = 0.5F * lot(2) * lot(2), a = 6.28F * lot(3), half = 0.045F + 0.05F * lot(4), lift = 0.012F * lot(5);
-        const Vec3 right{std::cos(a) * half, lift, std::sin(a) * half}, down{-std::sin(a) * half, 0.004F, std::cos(a) * half}, at{x, 0.012F + lift, z};
-        face(out, Stuff::dead_leaves, {at - right + down, at + right + down, at + right - down, at - right - down});
+        const float x = 1.6F * (lot(1) - 0.5F), z = 0.55F * lot(2) * lot(2), a = 6.28F * lot(3), half = 0.022F + 0.032F * lot(4), lift = 0.010F * lot(5);
+        const Vec3 along{std::cos(a) * half, lift, std::sin(a) * half}, side{-std::sin(a) * half * 0.62F, 0.003F, std::cos(a) * half * 0.62F}, at{x, 0.011F + lift, z};
+        face(out, Stuff::dead_leaves, {at - along, at - along * 0.3F + side, at + along * 0.35F + side * 0.9F, at + along, at + along * 0.35F - side * 0.9F, at - along * 0.3F - side});
     }
     return out;
 }

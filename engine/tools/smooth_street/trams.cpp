@@ -36,7 +36,7 @@ public:
     }
     Vec3 normal(float s, float y) const {
         constexpr float kStep = 0.01F;
-        const float low = std::max(y - kStep, 0.3F), high = std::min(y + kStep, 3.34F);
+        const float low = std::clamp(y - kStep, 0.3F, 3.32F), high = std::clamp(y + kStep, 0.32F, 3.34F);
         // At an edge the slope is taken from the side the corner belongs to, which the caller sees to by staying a little inside.
         return unit(cross((*this)(s + kStep, y) - (*this)(s - kStep, y), (*this)(s, high) - (*this)(s, low)));
     }
@@ -160,7 +160,7 @@ void lay_front(Solid& to, const Front& f, std::string_view number, std::string_v
     }
     const Front board = on_front(0, 2.62F);
     box(to, Stuff::black, board, {-0.72F, -0.17F, -0.25F}, {0.72F, 0.16F, 0.10F});
-    write(to, Stuff::board_letters, board.moved(-0.52F, -0.09F, 0.101F), number, 0.19F, 0), write(to, Stuff::board_letters, board.moved(0.16F, -0.055F, 0.101F), goes_to, 0.115F, 0);
+    write(to, Stuff::board_letters, board.moved(-0.52F, -0.09F, 0.101F), number, 0.19F, 0), write(to, Stuff::board_letters, board.moved(0.17F, -0.04F, 0.101F), goes_to, 0.08F, 0);
     box(to, Stuff::dark_steel, on_front(0, 0.45F), {-0.72F, -0.10F, -0.3F}, {0.72F, 0.06F, 0.10F});
     const Front glass = on_front(0, 1.05F);
     bar(to, Stuff::black, glass(-0.15F, 0, 0.04F), glass(0.42F, 0.55F, -0.07F), 0.012F, 6);  // the wiper

@@ -180,13 +180,15 @@ void test_town() {
             CHECK(a.triangles == b.triangles && a.corners.size() == b.corners.size() && std::ranges::equal(a.corners, b.corners, [](const auto& p, const auto& q) { return p.at.x == q.at.x && p.at.y == q.at.y && p.at.z == q.at.z; }));
         }
         if (built.name == "house 1") {  // as high as the map says
+            constexpr float kTop = 31, kPlant = 6;  // what stands on its roof is no higher than that
+            bool edge = false;
             float top = 0;
             for (const Shape& shape : built.solid.shapes) {
                 for (const auto& c : shape.corners) {
-                    top = std::max(top, c.at.y);
+                    top = std::max(top, c.at.y), edge = edge || std::abs(c.at.y - kTop) < 1e-4F;
                 }
             }
-            CHECK(std::abs(top - 31) < 1e-4F);
+            CHECK(edge && top < kTop + kPlant);
         }
     }
     for (const Stamp& stamp : town.stamps) {

@@ -269,7 +269,10 @@ double Land::outer_level(Point at) const {
     return std::max(std::lerp(near, h / w, t * t * (3 - 2 * t)), kLeast);
 }
 
-Point corner_of_tile(int tile) { return {kWest + tile % kTilesAcross * kTileWide, kNorth + tile / kTilesAcross * kTileWide}; }
+Point corner_of_tile(int tile) {
+    const int across = tile % kTilesAcross, down = tile / kTilesAcross;
+    return {kWest + across * kTileWide, kNorth + down * kTileWide};
+}
 
 int tile_at(Point at) {
     const Along a = along(at);

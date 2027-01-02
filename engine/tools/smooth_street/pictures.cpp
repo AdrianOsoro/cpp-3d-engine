@@ -148,9 +148,9 @@ Dot slates(float u, float v) {
 Dot seams(float u, float v) {
     constexpr int kSheets = 4;
     const float x = u * kSheets, in = std::min(x - std::floor(x), std::ceil(x) - x) / kSheets * metres_of(Cover::seams);
-    const float streaks = spots(u, v, 48, 3, 36), soft = spots(u, v, 7, 5, 37), grain = spots(u, v, 200, 200, 38) - 0.5F;
-    const float worn = std::clamp(1.5F * streaks + 0.9F * soft - 0.95F, 0.0F, 1.0F);
-    const Colour own = mixed({0.98F, 1.0F, 0.94F}, {0.86F, 0.70F, 0.52F}, worn);  // green, and brown where it runs off
+    const float streaks = 0.5F * spots(u, v, 64, 7, 36) + 0.3F * spots(u, v, 29, 5, 35) + 0.2F * spots(u, v, 150, 40, 34), soft = spots(u, v, 7, 5, 37), grain = spots(u, v, 200, 200, 38) - 0.5F;
+    const float worn = std::clamp(1.7F * streaks + 1.1F * soft - 0.85F - 0.5F * std::clamp(1 - in / 0.12F, 0.0F, 1.0F), 0.0F, 1.0F);
+    const Colour own = mixed({0.54F, 0.59F, 0.52F}, {0.45F, 0.39F, 0.34F}, worn);  // green beside the seams, and brown between them
     return {times(own, 0.9F + 0.12F * grain + 0.1F * (soft - 0.5F)), 0.028F * std::clamp(1.6F - in / 0.016F, 0.0F, 1.0F) + 0.001F * soft, 0.85F + 0.1F * worn};
 }
 Dot sheets(float u, float v) {
@@ -204,7 +204,7 @@ Dot streaks(float u, float v) {
     const float fine = spots(u, v * 0.05F, 90, 2, 84), wide = spots(u, v * 0.1F, 22, 2, 85), cloud = spots(u, v, 7, 3, 86), grain = spots(u, v, 130, 130, 87);
     const float ends = 0.15F + 0.85F * (0.6F * wide + 0.4F * fine), down = std::clamp(1 - v / std::max(ends, 0.05F), 0.0F, 1.0F);
     const float there = down * down * (0.30F + 0.75F * fine * wide * 2) * (0.6F + 0.6F * cloud) * (0.8F + 0.4F * grain);
-    return {{0.15F + 0.05F * cloud, 0.135F + 0.045F * cloud, 0.115F + 0.035F * cloud}, 0, 1, std::clamp(there, 0.0F, 0.8F) * std::min(1.0F, v * 60)};
+    return {{0.13F + 0.05F * cloud, 0.115F + 0.045F * cloud, 0.095F + 0.035F * cloud}, 0, 1, std::clamp(there * 1.35F, 0.0F, 0.85F) * std::min(1.0F, v * 60)};
 }
 Dot curtain(float u, float v) {
     constexpr int kPanes = 4, kStoreys = 2;
@@ -290,7 +290,7 @@ float metres_of(Cover cover) {
         case Cover::grass: return 3;
         case Cover::bark:
         case Cover::tiles: return 1.5F;
-        case Cover::foliage: return 1.6F;
+        case Cover::foliage: return 1.15F;
         case Cover::curtain: return 7.2F;
         case Cover::stained: return 3.2F;
         case Cover::dial:

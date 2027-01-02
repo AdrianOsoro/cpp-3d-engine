@@ -13,7 +13,7 @@ namespace street {
 namespace {
 
 constexpr std::array<NamedLook, 9> kLooks{{
-    {"street", "the crossing as one sees it who stands there, towards the station", {.from = {12.5, 9.75, -32.5}, .to = {-21, 14.6, 8}, .degrees = 76, .hour = 9.0}},
+    {"street", "the crossing as one sees it who stands there, towards the station", {.from = {12.1, 9.85, -34.0}, .to = {-20, 14.0, 8}, .degrees = 68, .hour = 9.0}},
     {"station", "the station with its dome from the crossing, in low sun", {.from = {13, 9.9, -26}, .to = {-17, 20, 14}, .degrees = 78, .hour = 8.2}},
     {"rain", "the same crossing wet after rain, as the lamps come on", {.from = {30, 9.8, -23}, .to = {-25, 17.5, 8}, .degrees = 72, .hour = 17.95, .wet = true}},
     {"above", "along Flinders Street to the west, from above", {.from = {96, 62, -4}, .to = {-60, 8, 22}, .degrees = 66, .hour = 15.5}},
