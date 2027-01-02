@@ -3,6 +3,7 @@
 // "tiles" the four regions round Flinders Street Station, from data/tiles or the folder TILES. Without those it says that it
 // was skipped.
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -495,6 +496,75 @@ void forbidden_turn_is_not_taken(const Network& network, const real::Tile& tile)
     CHECK(turns > 4 && forbidden == 0);
 }
 
+// A street between two corners that two tracks cut across, side by side: a car that has come between the two when a tram asks for
+// the way is on the first track already, and drives on over the second. If it stopped there, both would wait for ever.
+void nobody_stops_on_the_first_of_two_tracks() {
+    const std::filesystem::path folder = std::filesystem::path(PROJECT_DIR) / "build/two_tracks_map";
+    std::filesystem::create_directories(folder);
+    for (const int region_x : {0, 1}) {
+        real::Tile t = map_by_hand(region_x);
+        // Tracks in a ring, down and up between two of the short streets: on a track that ends nowhere there are no trams.
+        const real::Line one = t.ways[4].points, other = t.ways[5].points;
+        const double long_ = std::hypot(one.back().x - one.front().x, one.back().z - one.front().z), ux = (one.back().x - one.front().x) / long_, uz = (one.back().z - one.front().z) / long_;
+        std::array<real::Way, 2> halves;
+        const auto add = [&](real::Way& half, std::int64_t node, double along, double across) {
+            half.points.push_back({(one.front().x + other.front().x) / 2 + ux * along - uz * across, (one.front().z + other.front().z) / 2 + uz * along + ux * across});
+            half.nodes.push_back(node);
+            half.ground.push_back(12);
+        };
+        constexpr double kAside = 2, kBeyond = 50;
+        for (const int k : {0, 1}) {
+            real::Way& half = halves[static_cast<std::size_t>(k)];
+            half.id = 40 + k;
+            half.kind = real::WayKind::tram;
+            half.width = 3;
+            half.one_way = true;
+            const double side = k == 0 ? 1 : -1;
+            add(half, 400 + k, k == 0 ? -kBeyond / 2 : long_ + kBeyond / 2, -side * kAside);
+            for (int i = 0; i <= 4; ++i) {
+                const double turned = i * std::numbers::pi / 4;
+                add(half, 410 + k * 10 + i, (k == 0 ? long_ + kBeyond : -kBeyond) + side * kAside * std::sin(turned), -side * kAside * std::cos(turned));
+            }
+            add(half, 401 - k, k == 0 ? long_ + kBeyond / 2 : -kBeyond / 2, side * kAside);
+            t.ways.push_back(half);
+        }
+        real::save_tile(folder, t);
+    }
+    Network network(1, std::make_shared<const RealRoads>(folder));
+    network.add_region({0, 0});
+    network.add_region({1, 0});
+    const Fleet fleet = make_fleet();
+    const auto kind_of = [&](std::string_view name) { return static_cast<int>(std::ranges::find(fleet.kinds, name, &VehicleKind::name) - fleet.kinds.begin()); };
+    int scenes = 0, stuck = 0;
+    for (std::size_t track = 0; track < network.lanes().size(); ++track) {
+        for (const TrackCrossing& c : network.tracks().crossings(static_cast<int>(track))) {
+            if (c.key >= 0 || network.tracks().cuts(-1 - c.key).size() < 2) {
+                continue;
+            }
+            for (int which = 0; which < 9 * 14; ++which) {
+                const double tram_before = 16 + 4 * (which % 9), car_before = 3 + which / 9;  // NOLINT(bugprone-integer-division)
+                Traffic traffic(network, fleet, 1);
+                if (!traffic.place(static_cast<int>(track), c.from - tram_before, kind_of("tram"), 1) || !traffic.place(-1 - c.key, c.lane_from - car_before, kind_of("saloon"), 9)) {
+                    continue;
+                }
+                ++scenes;
+                double longest = 0;
+                for (int step = 0; step < 900; ++step) {
+                    traffic.step(step * 0.1, 0.1, {});
+                    for (const Vehicle& v : traffic.vehicles()) {
+                        if (v.lanes.back() == static_cast<int>(track) ? v.id == 1 && v.front < c.from : v.id == 9 && v.lanes.back() == -1 - c.key) {
+                            longest = std::max(longest, v.patience);
+                        }
+                    }
+                }
+                stuck += longest > 40 ? 1 : 0;
+            }
+        }
+    }
+    std::println("a car and a tram at two tracks side by side, {} times: {} times both wait for ever", scenes, stuck);
+    CHECK(scenes > 20 && stuck == 0);
+}
+
 struct Place {
     std::filesystem::path tiles;
     std::vector<RegionKey> regions;
@@ -656,6 +726,7 @@ int main(int argc, char** argv) {
         network.add_region({0, 0});
         network.add_region({1, 0});
         forbidden_turn_is_not_taken(network, map_by_hand(0));
+        nobody_stops_on_the_first_of_two_tracks();
         check_place({folder, {{0, 0}, {1, 0}}, 30, 0, 10, {540, 13, 250}, 6, 25});
     }
     std::println("real_life_test passed");

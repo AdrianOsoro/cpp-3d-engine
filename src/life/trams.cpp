@@ -13,6 +13,7 @@ constexpr double kBeforeIt = 0.5;    // between the front of a waiting tram and 
 constexpr double kGapBehind = 2.5;   // left free behind a tram that has crossed
 constexpr double kStops = 12;        // seconds, and up to so many more:
 constexpr int kMoreSeconds = 7;
+constexpr double kAsksFrom = 40;     // it never takes a crossing that is as far away as this
 constexpr double kAtTheStop = 14;    // a tram that has to wait this close before its stop lets people on right there
 
 double braking_way(double speed) { return speed * speed / (2 * kBrake); }
@@ -36,8 +37,13 @@ std::vector<Traffic::Ahead> Traffic::crossings_ahead(const Vehicle& v) const {
     for (const int id : route) {
         for (const TrackCrossing& c : network_.tracks().crossings(id)) {
             const double from = start + c.from, to = start + c.to;
-            // The same junction may touch two pieces of track in a row.
+            // The same junction may touch two pieces of track in a row. So may a street, but where the track comes back to it only
+            // later, that is another crossing: whoever took both for one would keep the street shut until then.
             const auto known = std::ranges::find(out, c.key, &Ahead::key);
+            const double length = kind(v).whole_length();
+            if (c.key < 0 && (to < -length || (known != out.end() && from > known->to + length + kGapBehind))) {
+                continue;
+            }
             if (known == out.end()) {
                 out.push_back({c.key, from, to, {&c}});
             } else {
@@ -142,7 +148,8 @@ bool Traffic::next_is_clear(const Vehicle& v, const Ahead& crossing, const std::
 void Traffic::keep_next_clear(const Vehicle& v, const Ahead& crossing, const std::vector<Ahead>& all) {
     for (const Ahead& next : all) {
         const auto mine = granted_.find(next.key);
-        if (next.key < 0 && comes_soon(v, crossing, next) && (mine == granted_.end() || !std::ranges::contains(mine->second, v.id, &Grant::tram))) {
+        const bool passed = next.to < -kind(v).whole_length();
+        if (next.key < 0 && !passed && comes_soon(v, crossing, next) && (mine == granted_.end() || !std::ranges::contains(mine->second, v.id, &Grant::tram))) {
             asking_[next.key].push_back({v.id, {}});
         }
     }
@@ -166,6 +173,12 @@ double Traffic::way_for_a_tram(Vehicle& v, std::size_t self, double time, double
             keep_next_clear(v, crossing, all);
             continue;
         }
+        // While it waits here, whoever comes out of this crossing must be able to drive on over the tracks beyond it.
+        for (const Ahead& beyond : all) {
+            if (beyond.from > crossing.from) {
+                std::erase_if(asking_[beyond.key], [&](const Grant& g) { return g.tram == v.id; });
+            }
+        }
         // Not before it has done with its stop.
         const Lane& l = lane(v.lanes.back());
         const bool stops_first = v.next_stop < l.stops.size() && l.stops[v.next_stop] - v.front < away + kAtTheStop;
@@ -183,7 +196,7 @@ void Traffic::leave_crossings(const Vehicle& v) {
     const std::vector<Ahead> near = crossings_ahead(v);
     for (auto& [key, trams] : granted_) {
         std::erase_if(trams, [&](const Grant& g) {
-            return g.tram == v.id && std::ranges::none_of(near, [&](const Ahead& a) { return a.key == key && a.to > -length; });
+            return g.tram == v.id && std::ranges::none_of(near, [&](const Ahead& a) { return a.key == key && a.to > -length && a.from < kAsksFrom; });
         });
     }
 }
@@ -198,6 +211,11 @@ double Traffic::clear_of_tracks(const Vehicle& v) const {
     for (const auto* list : {&granted_, &asking_}) {
         const auto found = list->find(-1 - id);
         if (found == list->end() || found->second.empty()) {
+            continue;
+        }
+        // Who stands on a track already when a tram asks for it has to get off, over the next one too.
+        const double rear = v.front - kind(v).whole_length();
+        if (list == &asking_ && std::ranges::any_of(network_.tracks().cuts(id), [&](const auto& cut) { return v.front > cut.first && rear < cut.second; })) {
             continue;
         }
         for (const auto& [from, to] : network_.tracks().cuts(id)) {
