@@ -94,6 +94,7 @@ PackedTexture packed_texture(const NumberImage& numbers, Jobs& jobs, NumbersRead
 std::vector<Image> unpacked_sizes(const PackedTexture& texture, Jobs& jobs) {
     must_fit(texture);
     std::vector<Image> out;
+    out.reserve(texture.layers.front().sizes.size());
     for (std::size_t i = 0; i < texture.layers.front().sizes.size(); ++i) {
         out.push_back(unpacked_size(texture, i, jobs));
     }

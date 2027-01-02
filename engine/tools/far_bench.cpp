@@ -72,7 +72,7 @@ Options read_options(int argc, char** argv) {
         } else if (word == "--one") {
             out.one = std::stod(next());
         } else if (word == "--drive") {
-            out.drive = std::atoi(next());
+            out.drive = std::stoi(next());
         } else {
             out.models.push_back(std::filesystem::absolute(word));
         }
