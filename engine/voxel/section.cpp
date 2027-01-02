@@ -60,27 +60,61 @@ PackedSection PackedSection::holding(Bytes bytes) {
     return section;
 }
 
+namespace {
+
+// Cells that follow each other and are equal.
+struct Stretch {
+    std::uint16_t place;  // in the palette
+    std::uint16_t first;  // of these cells
+};
+
+// Finds all stretches, in order. Most are long, so where one goes on for 32 cells they are looked at together.
+void find_stretches(CellsView cells, PaletteFinder& palette, std::vector<Stretch>& out) {
+    constexpr std::size_t kTogether = 32;
+    CellId now = cells[0];
+    out.assign(1, {palette.place_of(now), 0});
+    for (std::size_t from = 0; from < kSectionCells; from += kTogether) {
+        unsigned differs = 0;
+        for (std::size_t i = from; i < from + kTogether; ++i) {
+            differs |= static_cast<unsigned>(cells[i] ^ now);
+        }
+        for (std::size_t i = from; differs != 0 && i < from + kTogether; ++i) {
+            if (cells[i] != now) {
+                now = cells[i];
+                out.push_back({palette.place_of(now), static_cast<std::uint16_t>(i)});
+            }
+        }
+    }
+}
+
+// The places in the palette, `bits` for each.
+template <unsigned kBits>
+void write_grid(std::span<const std::uint16_t, kSectionCells> places, std::uint8_t* to) {
+    constexpr std::size_t kInAByte = 8 / kBits;
+    for (std::size_t i = 0; i < kSectionCells / kInAByte; ++i) {
+        unsigned byte = 0;
+        for (std::size_t j = 0; j < kInAByte; ++j) {
+            byte |= static_cast<unsigned>(places[i * kInAByte + j]) << (j * kBits);
+        }
+        to[i] = static_cast<std::uint8_t>(byte);
+    }
+}
+
+}  // namespace
+
 PackedSection PackedSection::pack(CellsView cells) {
     thread_local PaletteFinder palette;
-    thread_local std::array<std::uint16_t, kSectionCells> places;
+    thread_local std::vector<Stretch> stretches;
     palette.clear();
-    std::size_t runs = 0, run = kLongestRun;
-    std::uint16_t place = 0;
-    for (std::size_t i = 0; i < kSectionCells; ++i) {
-        const bool goes_on = i > 0 && cells[i] == cells[i - 1];
-        if (!goes_on) {
-            place = palette.place_of(cells[i]);
-        }
-        if (!goes_on || run == kLongestRun) {
-            ++runs;
-            run = 0;
-        }
-        ++run;
-        places[i] = place;
-    }
+    find_stretches(cells, palette, stretches);
     const std::size_t entries = palette.entries().size();
     if (entries == 1) {
         return PackedSection(cells[0]);
+    }
+    const auto end_of = [&](std::size_t i) { return i + 1 < stretches.size() ? std::size_t{stretches[i + 1].first} : kSectionCells; };
+    std::size_t runs = 0;
+    for (std::size_t i = 0; i < stretches.size(); ++i) {
+        runs += (end_of(i) - stretches[i].first + kLongestRun - 1) / kLongestRun;
     }
     const unsigned grid_bits = bits_for(entries), run_bits = std::max(8U, grid_bits);
     const bool as_runs = runs * (run_bits / 8 + 1) < kSectionCells * grid_bits / 8;
@@ -92,40 +126,36 @@ PackedSection PackedSection::pack(CellsView cells) {
     for (const CellId id : palette.entries()) {
         out.number(id);
     }
-    if (as_runs) {
-        for (std::size_t i = 0; i < kSectionCells;) {
-            std::size_t end = i + 1;
-            while (end < kSectionCells && end - i < kLongestRun && places[end] == places[i]) {
-                ++end;
-            }
-            if (run_bits == 8) {
-                out.number(static_cast<std::uint8_t>(places[i]));
-            } else {
-                out.number(places[i]);
-            }
-            out.number(static_cast<std::uint8_t>(end - i - 1));
-            i = end;
-        }
-        return holding(out.take());
-    }
     Bytes bytes = out.take();
     const std::size_t body = bytes.size();
-    bytes.resize(body + kSectionCells * grid_bits / 8);
+    bytes.resize(body + (as_runs ? runs * (run_bits / 8 + 1) : kSectionCells * grid_bits / 8));
     std::uint8_t* to = bytes.data() + body;
-    if (grid_bits == 16) {
-        for (std::size_t i = 0; i < kSectionCells; ++i) {
-            to[2 * i] = static_cast<std::uint8_t>(places[i] & 0xff);
-            to[2 * i + 1] = static_cast<std::uint8_t>(places[i] >> 8);
-        }
-    } else {
-        const std::size_t in_a_byte = 8 / grid_bits;
-        for (std::size_t i = 0; i < kSectionCells; i += in_a_byte) {
-            unsigned byte = 0;
-            for (std::size_t j = 0; j < in_a_byte; ++j) {
-                byte |= static_cast<unsigned>(places[i + j]) << (j * grid_bits);
+    if (as_runs) {
+        for (std::size_t i = 0; i < stretches.size(); ++i) {
+            for (std::size_t from = stretches[i].first; from < end_of(i); from += kLongestRun) {
+                *to++ = static_cast<std::uint8_t>(stretches[i].place & 0xff);
+                if (run_bits == 16) {
+                    *to++ = static_cast<std::uint8_t>(stretches[i].place >> 8);
+                }
+                *to++ = static_cast<std::uint8_t>(std::min(end_of(i) - from, kLongestRun) - 1);
             }
-            to[i / in_a_byte] = static_cast<std::uint8_t>(byte);
         }
+        return holding(std::move(bytes));
+    }
+    thread_local std::array<std::uint16_t, kSectionCells> places;
+    for (std::size_t i = 0; i < stretches.size(); ++i) {
+        std::fill(places.begin() + stretches[i].first, places.begin() + static_cast<std::ptrdiff_t>(end_of(i)), stretches[i].place);
+    }
+    switch (grid_bits) {
+        case 1: write_grid<1>(places, to); break;
+        case 2: write_grid<2>(places, to); break;
+        case 4: write_grid<4>(places, to); break;
+        case 8: write_grid<8>(places, to); break;
+        default:
+            for (std::size_t i = 0; i < kSectionCells; ++i) {
+                to[2 * i] = static_cast<std::uint8_t>(places[i] & 0xff);
+                to[2 * i + 1] = static_cast<std::uint8_t>(places[i] >> 8);
+            }
     }
     return holding(std::move(bytes));
 }

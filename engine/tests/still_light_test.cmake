@@ -1,0 +1,1 @@
+engine_test(still_light_test LINK engine_still_core)

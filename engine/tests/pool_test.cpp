@@ -203,6 +203,36 @@ void test_steady_force_afloat() {
     }
 }
 
+// What is struck while it sleeps has its lift in that same step: it floats on as deep as before, and does not first fall as if there were no water. The same
+// with a push between the water's turn and the step.
+void test_struck_afloat() {
+    for (const bool by_ball : {true, false}) {
+        World world;
+        Pool pool(kLake);
+        const BodyId raft = put(world, {.half = {1, 0.3f, 1}}, {0, 0, 0}, 500);
+        run(world, pool, 20);
+        CHECK(world.asleep(raft));
+        if (by_ball) {
+            Setup s;
+            s.solid = {.shape = Shape::ball, .half = {0.1f, 0, 0}}, s.where = {{-1.5, 0.15, 0}, {}}, s.density = 1000, s.velocity = {8, 0, 0}, s.friction = 0;
+            world.add(s);
+        }
+        float falls = 0;
+        int steps = 0;
+        for (int i = 0; i < 30 && steps < 3; ++i) {
+            pool.act(world, kStep);
+            if (!by_ball && i == 0) {
+                world.push(raft, {100, 0, 0});
+            }
+            world.step(kStep);
+            steps += world.asleep(raft) ? 0 : 1;
+            falls = std::max(falls, std::abs(world.velocity(raft).y));
+        }
+        std::println("a raft that sleeps afloat and is {}: {:.4f} m/s up or down in its first steps; without lift one step makes 0.1635", by_ball ? "struck" : "pushed", falls);
+        CHECK(steps == 3 && falls < 0.02f);
+    }
+}
+
 // On the bottom it presses with its own weight less the lift.
 void test_on_the_bottom() {
     World world;
@@ -266,6 +296,7 @@ int main() {
     test_turns_over();
     test_river_and_tide();
     test_steady_force_afloat();
+    test_struck_afloat();
     test_on_the_bottom();
     test_crowd();
     std::println("pool_test: all good");

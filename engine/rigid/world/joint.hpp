@@ -57,8 +57,10 @@ struct JointSetup {
     Motor motor{};
     Spring spring{};
     bool touch = false;    // may the two touch each other as well?
-    float breaks = std::numeric_limits<float>::infinity();  // newtons: if more pulls at it, it is gone
-    // Newton metres: the same for the turning that it passes on, also that of its motor, its spring and its limits. A rope passes on none.
+    // Newtons: if it has to pass on more, it is gone. A blow counts as if it lasted a sixtieth of a second, whenever in a step it falls and however long the steps are:
+    // one of 1 newton second as 60 newtons.
+    float breaks = std::numeric_limits<float>::infinity();
+    // Newton metres: the same, measured the same way, for the turning that it passes on, also that of its motor, its spring and its limits. A rope passes on none.
     float breaks_turning = std::numeric_limits<float>::infinity();
 };
 

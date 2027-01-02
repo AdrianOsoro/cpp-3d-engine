@@ -1,4 +1,4 @@
-# The game engine. The libraries `engine_core`, `engine_rigid`, `engine_render`, `engine_scene` and `engine` stand on the standard library alone; `engine_replica` is the one bridge to the
+# The game engine. The libraries `engine_core`, `engine_rigid`, `engine_render`, `engine_scene`, `engine_still_core`, `engine_still_cells` and `engine` stand on the standard library alone; `engine_replica` is the one bridge to the
 # generator. tests/layers.cmake makes sure that it stays so in both directions.
 #
 # A game in a repository of its own adds this folder and links engine_app; README.md shows how. It gets the libraries alone: tests,
@@ -48,6 +48,15 @@ target_link_libraries(engine_rigid PUBLIC engine_core)
 file(GLOB scene_sources CONFIGURE_DEPENDS scene/*.cpp)
 add_library(engine_scene ${scene_sources})
 target_link_libraries(engine_scene PUBLIC engine_core engine_render)
+
+# The slow renderer: what light really does in a scene, on the processor, for stills and as the measure of the fast one. No window and no card. What draws worlds of cells
+# with it lies in a folder and a library of its own.
+file(GLOB still_sources CONFIGURE_DEPENDS still/*.cpp)
+add_library(engine_still_core ${still_sources})
+target_link_libraries(engine_still_core PUBLIC engine_render)
+file(GLOB still_cell_sources CONFIGURE_DEPENDS still/cells/*.cpp)
+add_library(engine_still_cells ${still_cell_sources})
+target_link_libraries(engine_still_cells PUBLIC engine_still_core engine)
 
 if(NOT ENGINE_AT_HOME)
   include(card/card.cmake)

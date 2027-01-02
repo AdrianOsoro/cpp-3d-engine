@@ -3,8 +3,9 @@
 #include <algorithm>
 #include <bit>
 #include <concepts>
-#include <ranges>
+#include <cstring>
 
+#include "engine/voxel/cell_map.hpp"
 #include "engine/voxel/rectangles.hpp"
 
 // How it works. Most cells are plain cubes, so they are handled 32 at a time: one 64-bit number says for a whole row which
@@ -54,6 +55,26 @@ Borders Borders::of(const PackedSection& section, CellsView cells) {
     return borders;
 }
 
+Borders Borders::of_side(const PackedSection& section, Side side) {
+    Borders borders;
+    borders.everywhere_ = section.everywhere();
+    if (section.same_everywhere()) {
+        return borders;
+    }
+    borders.first_ = index_of(side) << 10;
+    borders.cells_.resize(std::size_t{kSectionEdge} * kSectionEdge);
+    CellsInOrder cells(section);
+    const int along = is_positive(side) ? kSectionEdge - 1 : 0;
+    const bool lying = axis_of(side) == 1;  // v is then z, and not y
+    auto next = borders.cells_.begin();
+    for (int v = 0; v < kSectionEdge; ++v) {
+        for (int u = 0; u < kSectionEdge; ++u) {
+            *next++ = cells.at(axis_of(side) == 0 ? cell_index(along, v, u) : lying ? cell_index(u, along, v) : cell_index(u, v, along));
+        }
+    }
+    return borders;
+}
+
 Mesh Mesher::build(const LookTable& looks, CellsView cells, const std::array<const Borders*, 6>& neighbours, std::span<const RimCell> rim) {
     take_cells(cells, neighbours, rim);
     sort_cells(looks);
@@ -84,7 +105,11 @@ ShadingCells Mesher::shading_near(std::span<const Vertex> vertices) const {
     if (vertices.empty()) {
         return {};
     }
-    const auto [lowest, highest] = std::ranges::minmax(vertices | std::views::transform(&Vertex::y));
+    int lowest = vertices[0].y(), highest = lowest;
+    for (const Vertex& vertex : vertices) {
+        lowest = std::min(lowest, vertex.y());
+        highest = std::max(highest, vertex.y());
+    }
     // One cell further for the neighbours of the outermost faces, and another in case the card rounds a place just beyond them.
     const int low = std::max(lowest / 16 - 2, -1), high = std::min((highest + 15) / 16 + 1, kSectionEdge);
     ShadingCells shading(low, high);
@@ -111,10 +136,12 @@ void Mesher::take_cells(CellsView cells, const std::array<const Borders*, 6>& ne
     }
     for (const Side side : kSides) {
         const Borders* beyond = neighbours[index_of(side)];
-        for (int v = 0; beyond != nullptr && v < kSectionEdge; ++v) {
-            for (int u = 0; u < kSectionEdge; ++u) {
-                const auto p = place_on(side, is_positive(side) ? kPadded - 1 : 0, u + 1, v + 1);
-                cells_[cell_at(p[0], p[1], p[2])] = beyond->at(opposite(side), u, v);
+        const auto p = place_on(side, is_positive(side) ? kPadded - 1 : 0, 1, 1);
+        CellId* const first = cells_.data() + cell_at(p[0], p[1], p[2]);
+        const std::size_t u_step = along_u(side), v_step = along_v(side);
+        for (std::size_t v = 0; beyond != nullptr && v < kSectionEdge; ++v) {
+            for (std::size_t u = 0; u < kSectionEdge; ++u) {
+                first[u * u_step + v * v_step] = beyond->at(opposite(side), static_cast<int>(u), static_cast<int>(v));
             }
         }
     }
@@ -122,9 +149,22 @@ void Mesher::take_cells(CellsView cells, const std::array<const Borders*, 6>& ne
 
 void Mesher::sort_cells(const LookTable& looks) {
     shapes_.clear();
+    bool plain = false;  // the row before has only whole cubes, or nothing
     for (int y = 0; y < kPadded; ++y) {
         for (int z = 0; z < kPadded; ++z) {
             CellId* const row = cells_.data() + cell_at(0, y, z);
+            if (plain && std::memcmp(row - kPadded, row, sizeof(CellId) * kPadded) == 0) {  // as in the middle of walls, of rock and of air
+                const std::size_t at = row_at(y, z);
+                solid_[at] = solid_[at - 1];
+                other_[at] = 0;
+                closed_[at] = closed_[at - 1];
+                shading_[at] = shading_[at - 1];
+                for (Rows& hides : hides_) {
+                    hides[at] = hides[at - 1];
+                }
+                continue;
+            }
+            plain = true;
             std::uint64_t solid = 0, other = 0, closed = 0, shading = 0;
             std::array<std::uint64_t, 6> hides{};
             for (int x = 0; x < kPadded;) {
@@ -143,6 +183,7 @@ void Mesher::sort_cells(const LookTable& looks) {
                     hides[index_of(side)] |= (traits & LookTable::hides(side)) != 0 ? bits : 0;
                 }
                 if ((traits & (LookTable::kOtherCube | LookTable::kShape)) != 0) {
+                    plain = false;
                     for (; x < end; ++x) {
                         std::uint16_t own = traits;
                         if ((traits & LookTable::kFillsUnderItself) != 0 && y + 1 < kPadded) {
@@ -175,17 +216,18 @@ void Mesher::sort_cells(const LookTable& looks) {
 }
 
 // The cells of a row whose `side` is hidden by the cell beyond.
-std::uint64_t Mesher::hidden_row(Side side, int y, int z) const {
-    const Rows& beyond = hides_[index_of(opposite(side))];
-    switch (side) {
-        case Side::east: return beyond[row_at(y, z)] >> 1;
-        case Side::west: return beyond[row_at(y, z)] << 1;
-        case Side::up: return beyond[row_at(y + 1, z)];
-        case Side::down: return beyond[row_at(y - 1, z)];
-        case Side::south: return beyond[row_at(y, z + 1)];
-        case Side::north: return beyond[row_at(y, z - 1)];
-    }
-    return 0;
+inline std::uint64_t Mesher::hidden_row(Side side, int y, int z) const {
+    const auto step = kSteps[index_of(side)];
+    const std::uint64_t beyond = hides_[index_of(opposite(side))][row_at(y + step[1], z + step[2])];
+    return step[0] > 0 ? beyond >> 1 : step[0] < 0 ? beyond << 1 : beyond;
+}
+
+// Tells how the faces on this plane look, by their u and v in the section.
+auto Mesher::key_on(const LookTable& looks, Side side, int plane) const {
+    const auto p = place_on(side, plane, 1, 1);
+    return [&looks, side, first = cells_.data() + cell_at(p[0], p[1], p[2]), u_step = along_u(side), v_step = along_v(side)](int u, int v) {
+        return looks.face_key(first[static_cast<std::size_t>(u) * u_step + static_cast<std::size_t>(v) * v_step], side);
+    };
 }
 
 void Mesher::cube_faces(const LookTable& looks, Side side) {
@@ -219,10 +261,7 @@ void Mesher::cube_faces(const LookTable& looks, Side side) {
         }
     }
     for (int plane = 0; plane < kSectionEdge; ++plane) {
-        const auto key = [&](int u, int v) {
-            const auto p = place_on(side, plane + 1, u + 1, v + 1);
-            return looks.face_key(cells_[cell_at(p[0], p[1], p[2])], side);
-        };
+        const auto key = key_on(looks, side, plane + 1);
         join_squares(planes[static_cast<std::size_t>(plane)], key, [&](int u0, int v0, int u1, int v1) {
             const std::uint32_t both = key(u0, v0);
             add(both >> 16, {side, (plane + (is_positive(side) ? 1 : 0)) * kFine, u0 * kFine, v0 * kFine, u1 * kFine, v1 * kFine}, both & 0xffff);
@@ -238,19 +277,25 @@ void Mesher::skirt(const LookTable& looks, Side side) {
     std::array<std::uint64_t, kPadded> open{}, near{};
     std::array<std::uint32_t, kSectionEdge> rows{};
     bool any = false;
-    const auto bit = [](std::uint64_t row, int x) { return row >> x & 1; };
+    constexpr std::uint64_t kAll = (std::uint64_t{1} << kPadded) - 1;
     for (int v = 0; v < kPadded; ++v) {
-        for (int u = 0; u < kPadded; ++u) {
-            const auto p = place_on(side, plane, u, v);
-            const std::size_t row = row_at(p[1], p[2]);
-            const auto i = static_cast<std::size_t>(v);
-            open[i] |= (bit(closed_[row], p[0]) ^ 1) << u;
-            if (u > 0 && v > 0 && u <= kSectionEdge && v <= kSectionEdge) {
-                const std::uint64_t hidden = bit(solid_[row] & hidden_row(side, p[1], p[2]), p[0]);
-                rows[i - 1] |= static_cast<std::uint32_t>(hidden << (u - 1));
+        const auto i = static_cast<std::size_t>(v);
+        const bool inside = v > 0 && v <= kSectionEdge;
+        if (axis_of(side) != 0) {  // u runs along x, as the rows of bits do
+            const int y = axis_of(side) == 1 ? plane : v, z = axis_of(side) == 1 ? v : plane;
+            open[i] = ~closed_[row_at(y, z)] & kAll;
+            if (inside) {
+                rows[i - 1] = static_cast<std::uint32_t>((solid_[row_at(y, z)] & hidden_row(side, y, z)) >> 1);
+            }
+        } else {
+            for (int z = 0; z < kPadded; ++z) {
+                open[i] |= (~closed_[row_at(v, z)] >> plane & 1) << z;
+                if (inside && z > 0 && z <= kSectionEdge) {
+                    rows[i - 1] |= static_cast<std::uint32_t>((solid_[row_at(v, z)] & hidden_row(side, v, z)) >> plane & 1) << (z - 1);
+                }
             }
         }
-        any = any || open[static_cast<std::size_t>(v)] != 0;
+        any = any || open[i] != 0;
     }
     if (!any) {
         return;
@@ -266,10 +311,7 @@ void Mesher::skirt(const LookTable& looks, Side side) {
     for (std::size_t v = 0; v < rows.size(); ++v) {
         rows[v] &= static_cast<std::uint32_t>(near[v + 1] >> 1);
     }
-    const auto key = [&](int u, int v) {
-        const auto p = place_on(side, plane, u + 1, v + 1);
-        return looks.face_key(cells_[cell_at(p[0], p[1], p[2])], side);
-    };
+    const auto key = key_on(looks, side, plane);
     join_squares(rows, key, [&](int u0, int v0, int u1, int v1) {
         add(kLayers + index_of(side), {side, is_positive(side) ? kSectionEdge * kFine : 0, u0 * kFine, v0 * kFine, u1 * kFine, v1 * kFine}, key(u0, v0) & 0xffff);
     });
@@ -307,7 +349,15 @@ void Mesher::shape_faces(const LookTable& looks) {
 void Mesher::join_pieces() {
     constexpr std::uint64_t kHalf = (1U << 20) - 1;
     for (int round = 0; round < 2; ++round) {
-        std::ranges::sort(pieces_);
+        if (round == 0) {
+            std::ranges::sort(pieces_);
+        } else {  // the groups are in order already
+            for (auto from = pieces_.begin(); from != pieces_.end();) {
+                const auto to = std::find_if(from, pieces_.end(), [&](const Piece& piece) { return piece.group != from->group; });
+                std::sort(from, to, [](const Piece& a, const Piece& b) { return a.extent < b.extent; });
+                from = to;
+            }
+        }
         std::size_t kept = 0;
         for (const Piece& piece : pieces_) {
             Piece* last = kept > 0 ? &pieces_[kept - 1] : nullptr;
@@ -331,10 +381,8 @@ void Mesher::join_pieces() {
 
 void Mesher::add(std::size_t part, const Rectangle& where, std::uint32_t material) {
     const std::uint32_t look = material | static_cast<std::uint32_t>(where.side) << 16;
-    const auto corner = [&](int u, int v) {
-        const auto p = place_on(where.side, where.plane, u, v);
-        return Vertex{static_cast<std::uint32_t>(p[0] | p[1] << 10 | p[2] << 20), look};
-    };
+    const int out = 10 * axis_of(where.side), u_at = 10 * u_axis_of(where.side), v_at = 10 * v_axis_of(where.side);  // where they stand in a Vertex
+    const auto corner = [&](int u, int v) { return Vertex{static_cast<std::uint32_t>(where.plane << out | u << u_at | v << v_at), look}; };
     const Vertex a = corner(where.u0, where.v0), b = corner(where.u1, where.v0), c = corner(where.u1, where.v1), d = corner(where.u0, where.v1);
     // Anticlockwise from outside: u, v and the side's direction form a right-handed corner only on the south, west and lower sides.
     const bool forward = axis_of(where.side) == 2 ? is_positive(where.side) : !is_positive(where.side);

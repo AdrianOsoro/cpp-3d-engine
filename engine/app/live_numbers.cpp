@@ -48,7 +48,9 @@ void LiveNumbers::fill(Knobs& knobs, const Host& host) const {
     say("draw calls", "{}", picture.calls);
     say("triangles", "{:.2f} million", static_cast<double>(picture.triangles) / 1e6);
     say("memory", "{:.0f} MB", megabytes(memory_));
-    say("on the card", "{:.0f} MB", megabytes(picture.reserved_bytes + picture.shadow_bytes));
+    // Not all that lies on the card: nobody counts its pictures and shapes.
+    say("land on the card", "{:.0f} MB", megabytes(picture.reserved_bytes));
+    say("shadow maps", "{:.0f} MB", megabytes(picture.shadow_bytes));
 }
 
 }  // namespace engine
