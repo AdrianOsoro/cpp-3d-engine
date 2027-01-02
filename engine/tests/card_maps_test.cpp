@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <print>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -897,6 +898,137 @@ void test_mirrors(Card& card) {
     CHECK(most <= 2 && least > 5);
 }
 
+// Glass that is closed all round is a body, whether its back is drawn or not: a look goes into it once and out once. Of an open sheet both sides are the same pane.
+void test_closed(Card& card) {
+    Game game(card);
+    for (const bool closed : {true, false}) {
+        Maps maps;
+        maps.rough = 0.1F, maps.metal = 0;  // metal would let nothing through
+        const Surface glass{.red = 0.3F, .green = 0.6F, .blue = 0.4F, .clear = 0.8F};
+        const Shape shape = closed ? rounded_box({1, 1, 0.01F}, 0.001F, 8) : sheet();
+        const Picture one = game.picture(shape, with(maps, glass));
+        maps.both_sides = true;
+        const int off = apart(one, game.picture(shape, with(maps, glass)), 0.5F, 0.5F);
+        std::println("glass {} drawn from both sides instead of one: off by {}", closed ? "closed all round" : "in a sheet", off);
+        CHECK(off <= kSame);
+    }
+}
+
+// The same hull with a hole at its edge, where the eye does not look: that one is no body, and both its sides are always drawn.
+Shape with_a_hole(Shape shape) {
+    for (std::size_t i = 0; i < shape.triangles.size(); i += 3) {
+        if (std::ranges::all_of(std::array{0, 1, 2}, [&](std::size_t k) { return shape.corners[shape.triangles[i + k]].at.x < -0.99F; })) {
+            shape.triangles.erase(shape.triangles.begin() + static_cast<std::ptrdiff_t>(i), shape.triangles.begin() + static_cast<std::ptrdiff_t>(i) + 3);
+            return shape;
+        }
+    }
+    CHECK(false);
+    return shape;
+}
+
+// What only fades is no glass: of a paper lantern one sees the far inside through the near side. And who stands inside a body of glass sees it from there.
+void test_insides(Card& card) {
+    Game game(card);
+    const Shape hull = rounded_box({1, 1, 0.5F}, 0.001F, 8);
+    Maps maps;
+    maps.rough = 0.8F, maps.metal = 0, maps.both_sides = true;
+    Maps paper = maps;
+    paper.alpha = SurfaceAlpha::mixed, paper.opacity = 0.5F;
+    const Surface white{.red = 0.8F, .green = 0.7F, .blue = 0.6F}, glass{.red = 0.3F, .green = 0.6F, .blue = 0.4F, .clear = 0.3F};
+    Snapshot nothing;
+    nothing.day = game.light;
+    const Picture empty = game.picture(nothing, {0, 0, 0.4});
+    struct Case {
+        const char* what;
+        Maps maps;
+        Surface surface;
+        Place from;
+    };
+    for (const auto& [what, worn, surface, from] : {Case{"paper from outside", paper, white, {0, 0, 3}}, {"paper from inside", paper, white, {0, 0, 0.4}}, {"glass from inside", maps, glass, {0, 0, 0.4}}}) {
+        const Picture seen = game.picture(hull, with(worn, surface), {}, from), holed = game.picture(with_a_hole(hull), with(worn, surface), {}, from);
+        const int off = apart(seen, holed, 0.5F, 0.5F);
+        std::println("{}: off by {} from the same with a hole in its edge, and by {} from nothing", what, off, apart(seen, empty, 0.5F, 0.5F));
+        CHECK(off <= kSame);
+    }
+}
+
+// A dome whose glass is thick has an outer and an inner wall. Who stands in it is in the air between, not in the glass: each wall counts as one pane, as from outside.
+void test_two_walls(Card& card) {
+    Game game(card);
+    Shape dome = rounded_box({1, 1, 0.5F}, 0.001F, 8);
+    const Shape inner = rounded_box({0.98F, 0.98F, 0.48F}, 0.001F, 8);
+    const auto first = static_cast<std::uint32_t>(dome.corners.size());
+    for (ShapeCorner corner : inner.corners) {
+        corner.normal = corner.normal * -1;
+        dome.corners.push_back(corner);
+    }
+    for (std::size_t i = 0; i < inner.triangles.size(); i += 3) {
+        dome.triangles.insert(dome.triangles.end(), {first + inner.triangles[i], first + inner.triangles[i + 2], first + inner.triangles[i + 1]});
+    }
+    Maps one_side;
+    one_side.rough = 0.8F, one_side.metal = 0;
+    Maps both = one_side;
+    both.both_sides = true;
+    const Surface glass{.red = 0.3F, .green = 0.6F, .blue = 0.4F, .clear = 0.5F};
+    for (const Place from : {Place{0, 0, 0.4}, {0, 0, 0.9}, {0, 0, 3}}) {
+        const int off = apart(game.picture(dome, with(both, glass), {}, from), game.picture(dome, with(one_side, glass), {}, from), 0.5F, 0.5F);
+        std::println("glass with two walls from {}: its backs change it by {}", from.z, off);
+        CHECK(off <= kSame);
+    }
+}
+
+// Who is in a single skin of glass that follows bones sees it too.
+void test_bent_hull(Card& card) {
+    Game game(card);
+    Shape hull = rounded_box({1, 1, 0.5F}, 0.001F, 8);
+    hull.skin.assign(hull.corners.size(), SkinCorner{.bones = {0, 0, 0, 0}, .shares = {255, 0, 0, 0}});
+    Maps maps;
+    maps.rough = 0.8F, maps.metal = 0, maps.both_sides = true;
+    const Surface glass{.red = 0.3F, .green = 0.6F, .blue = 0.4F, .clear = 0.3F};
+    const std::array<Placement, 1> bones{};
+    Instance how;
+    how.bones = bones;
+    const int off = apart(game.picture(hull, with(maps, glass), how, {0, 0, 0.4}), game.picture(with_a_hole(hull), with(maps, glass), how, {0, 0, 0.4}), 0.5F, 0.5F);
+    std::println("glass that bends, from inside: off by {} from the same with a hole in its edge", off);
+    CHECK(off <= kSame);
+}
+
+// Corners that move apart open a hull, and it is a body no more.
+void test_torn(Card& card) {
+    Game game(card);
+    Maps maps;
+    maps.rough = 0.1F, maps.metal = 0, maps.both_sides = true;
+    Shape whole;  // each triangle has corners of its own, so that they can part
+    const Shape box = rounded_box({1, 1, 0.01F}, 0.001F, 8);
+    for (const std::uint32_t corner : box.triangles) {
+        whole.triangles.push_back(static_cast<std::uint32_t>(whole.corners.size()));
+        whole.corners.push_back(box.corners[corner]);
+    }
+    Shape torn = whole;
+    for (std::size_t i = 0; i < torn.corners.size(); i += 3) {
+        if (std::ranges::all_of(std::span(torn.corners).subspan(i, 3), [](const ShapeCorner& corner) { return corner.at.x < -0.99F; })) {
+            std::ranges::for_each(std::span(torn.corners).subspan(i, 3), [](ShapeCorner& corner) { corner.at.x -= 0.5F; });  // the end comes off
+        }
+    }
+    const MaterialId made = game.renderer.keep(with(maps, {.red = 0.3F, .green = 0.6F, .blue = 0.4F, .clear = 0.8F}));
+    const MeshId changed = game.renderer.keep(whole), new_one = game.renderer.keep(torn);
+    const auto seen = [&](MeshId mesh) {
+        Snapshot snapshot;
+        snapshot.day = game.light;
+        Instance one;
+        one.mesh = mesh, one.material = made;
+        CHECK(snapshot.add(one));
+        return game.picture(snapshot);
+    };
+    const Picture before = seen(changed);
+    game.renderer.change(changed, torn.corners);
+    const Picture after = seen(changed), right = seen(new_one);
+    std::println("a hull of glass that is torn open: off by {} from one that was made so, and by {} from what it was", apart(after, right, 0.5F, 0.5F), apart(after, before, 0.5F, 0.5F));
+    CHECK(apart(after, right, 0.5F, 0.5F) <= kSame && apart(after, before, 0.5F, 0.5F) > kSame);
+    game.renderer.change(changed, whole.corners);
+    CHECK(apart(seen(changed), before, 0.5F, 0.5F) == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -925,5 +1057,10 @@ int main() {
     test_other_ways(*card);
     test_in_mirrors(*card);
     test_white_ball(*card);
+    test_closed(*card);
+    test_insides(*card);
+    test_torn(*card);
+    test_two_walls(*card);
+    test_bent_hull(*card);
     test_mirrors(*card);
 }

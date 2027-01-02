@@ -73,11 +73,12 @@ void CardParts::draw(CardView& view, const Camera& camera, std::span<const DrawI
         flush(buffer);
         send_lists(view, buffer);
         const bool before = view.smoother && view.smoother->old_camera() != nullptr;
-        view.models.send(buffer, before);
+        view.models.send(buffer, camera, before);
         view.shapes.send(buffer, camera, before);
+        add_panes(view, camera);
         view.numbers.things_stiff = view.shapes.stiff();
         view.numbers.shape_bytes = shapes->bytes(), view.numbers.picture_bytes = shapes->textures().bytes();
-        view.lamps.send(buffer, camera, view.shadows.light_lamps(view.lamps.all(), camera.eye));
+        view.lamps.send(buffer, camera, view.shadows.light_lamps(view.lamps.all(), camera.eye), surroundings->from());
         lit_cells->send(buffer);
         probes->send(buffer);
         view.puffs.send(buffer, *puff_programs, camera, samples, view.smoother != nullptr);
@@ -181,6 +182,13 @@ void CardParts::read_maps() {
     shadow_programs->of_sun.shapes_mapped = std::move(of_sun);
     shadow_programs->of_lamps.shapes_mapped = std::move(of_lamps);
     shapes->take(std::move(made));
+}
+
+void CardParts::mirror_lamps(bool wanted) {
+    for (View& one : views) {
+        one.state->changes += wanted != lamps_mirrored ? 1U : 0U;
+    }
+    lamps_mirrored = wanted;
 }
 
 void CardParts::draw_mirrors(CardView& view, bool wanted) {

@@ -332,13 +332,18 @@ void test_of_a_lamp() {
     CHECK(worst <= 0.5001 && least_strict / 20'000 > 0.3);
 }
 
-// Cars that drive, one that bends, a lamp and the sun, both with shadows: once the lists have grown nobody asks the heap for memory.
+// Cars that drive, one that bends, bodies of glass with both sides, one of them round the eye, a lamp and the sun, both with shadows: once the lists have grown nobody asks the heap for memory.
 void test_heap(Card& card, bool smooth) {
     Game game(card), bent(card, true, true);
     for (const Game* const one : {&game, &bent}) {
         Snapshot snapshot = one->empty();
         CardRenderer& renderer = const_cast<Game*>(one)->renderer;
         renderer.smooth_over_time(smooth), renderer.look(ViewId{}, one->look);
+        const MeshId hull = renderer.keep(rounded_box({1, 1, 1}, 0.01F, 4));
+        SurfaceMaterial glass{.surface = {.red = 0.3F, .green = 0.6F, .blue = 0.4F, .clear = 0.8F}};
+        glass.maps.emplace();
+        glass.maps->rough = 0.3F, glass.maps->metal = 0, glass.maps->both_sides = true;
+        const MaterialId pane = renderer.keep(glass);
         heap::Record record;
         record.pause();
         for (int i = 0; i < 60; ++i) {
@@ -349,6 +354,9 @@ void test_heap(Card& card, bool smooth) {
             const std::array bones{moved({0, 0, static_cast<float>(i) * 0.1F}), moved({0, 0, static_cast<float>(i) * 0.1F})};
             for (int k = 0; k < 8; ++k) {  // in no order, so that each list has to be sorted
                 one->put(snapshot, {k % 2 == 0 ? -3.0 : 3.0, 0, -4.0 - 7 * (k * 3 % 8) + 0.02 * i}, static_cast<std::uint64_t>(k + 1), 0, one == &bent ? std::span<const Placement>(bones) : std::span<const Placement>());
+            }
+            for (int k = 0; k < 12; ++k) {
+                snapshot.add({.at = {0, 2, 8 - 4.0 * (k * 5 % 12)}, .mesh = hull, .material = pane, .id = InstanceId{100U + static_cast<std::uint64_t>(k)}});
             }
             const View view{.camera = Camera::looking({0, 2, 8}, {0, 0, -30}, 50, kWidth, kHeight), .width = kWidth, .height = kHeight};
             if (i >= 20) {
@@ -377,6 +385,60 @@ void test_changed(Card& card) {
     CHECK(game.numbers().triangles > before + car().parts[0].shape.triangles.size() / 3 / 2);
 }
 
+// A closed body of glass leaves out its back, an open one does not, and a level may be open where the shape is closed or the other way round: what is drawn decides. And things change places on the
+// card, by their levels: whether the eye is in one is asked of that one.
+void test_glass(Card& card) {
+    const Shape closed = rounded_box({1, 1, 1}, 0.001F, 8);
+    Shape open = closed;
+    for (std::size_t i = 0; i < open.triangles.size() && open.triangles.size() == closed.triangles.size(); i += 3) {
+        if (std::ranges::all_of(std::span(open.triangles).subspan(i, 3), [&](std::uint32_t corner) { return open.corners[corner].at.x < -0.99F; })) {
+            open.triangles.erase(open.triangles.begin() + static_cast<std::ptrdiff_t>(i), open.triangles.begin() + static_cast<std::ptrdiff_t>(i) + 3);
+        }
+    }
+    CHECK(is_closed(closed.corners, closed.triangles) && !is_closed(open.corners, open.triangles));
+    const auto with_level = [](const Shape& level) {
+        return ShapeLevels{.triangles = level.triangles, .levels = {{.first = 0, .count = static_cast<std::uint32_t>(level.triangles.size()), .error = 1e-4F, .seen = 1e-4F}}, .middle = {}, .half = {1, 1, 1}};
+    };
+    Game game(card);
+    CardRenderer& renderer = game.renderer;
+    SurfaceMaterial glass{.surface = {.red = 0.3F, .green = 0.6F, .blue = 0.4F, .clear = 0.5F}};
+    glass.maps.emplace();
+    glass.maps->rough = 0.3F, glass.maps->metal = 0, glass.maps->both_sides = true;
+    const MaterialId made = renderer.keep(glass);
+    const auto most = [](const Picture& a, const Picture& b) {
+        int out = 0;
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            out = std::max(out, std::abs(a[i] - b[i]));
+        }
+        return out;
+    };
+    const auto far = [&](MeshId mesh) {
+        Snapshot snapshot = game.empty();
+        snapshot.add({.at = {0, 1, -12}, .mesh = mesh, .material = made, .id = InstanceId{1}});
+        return game.picture(snapshot, {0, 1, 0}, {0, 1, -12});
+    };
+    const MeshId closed_open = renderer.keep(closed, with_level(open)), open_closed = renderer.keep(open, with_level(closed));
+    const Picture as_closed = far(renderer.keep(closed)), as_open = far(renderer.keep(open));
+    const int opens = most(far(closed_open), as_open), closes = most(far(open_closed), as_closed), between = most(as_closed, as_open);
+    std::println("glass far away, closed with an open level: off by {} from an open one; open with a closed level: off by {} from a closed one; these two are {} apart", opens, closes, between);
+    CHECK(opens <= 1 && closes <= 1 && between > 3);
+
+    // Two of one shape, whose level has the same triangles. Without levels they lie on the card as they came; with them the far one goes behind the near one.
+    const MeshId hull = renderer.keep(closed, with_level(closed)), without = renderer.keep(closed);
+    const auto from_within = [&](MeshId mesh, bool near_too) {
+        Snapshot snapshot = game.empty();
+        snapshot.add({.at = {0, 1.5, -14}, .mesh = mesh, .material = made, .id = InstanceId{1}});
+        if (near_too) {
+            snapshot.add({.at = {0, 1.5, 0}, .mesh = mesh, .material = made, .id = InstanceId{2}});
+        }
+        return game.picture(snapshot, {0, 1.5, 0.3}, {0, 1.5, -14});
+    };
+    const Picture with_levels = from_within(hull, true);
+    const int off = most(with_levels, from_within(without, true)), seen = most(with_levels, from_within(hull, false));
+    std::println("from within a hull of glass at one far away: off by {} from the same without levels, and by {} if there is no hull round the eye", off, seen);
+    CHECK(off <= 1 && seen > 3);
+}
+
 }  // namespace
 
 int main() {
@@ -394,6 +456,7 @@ int main() {
     test_bending(*card);
     test_wide(*card);
     test_changed(*card);
+    test_glass(*card);
     test_of_a_lamp();
     test_heap(*card, false), test_heap(*card, true);
     std::println("levels of detail on the card: all good");

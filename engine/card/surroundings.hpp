@@ -36,6 +36,7 @@ public:
         SDL_BindGPUGraphicsPipeline(pass.get(), program_.get());
         draw(pass.get());
     }
+    std::optional<Place> from() const { return box_ ? std::optional(box_->from) : std::nullopt; }
     void finish(SDL_GPUCommandBuffer* buffer);  // after the sides of a picture: makes the smaller pictures, for what is rough
     void handed_in() { now_ = coming_; }
     void bind(SDL_GPURenderPass* pass, std::uint32_t slot) const;

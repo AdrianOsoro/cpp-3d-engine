@@ -85,7 +85,7 @@ int main() {
             shape.triangles.push_back(i + k);
         }
     }
-    CHECK(is_closed(shape));
+    CHECK(is_closed(shape.corners, shape.triangles));
     const Surface surface{.red = red.red, .green = red.green, .blue = red.blue, .rough = red.rough};
     const std::array things{ShapeThing{.at = places[0], .surface = surface}};
     const std::array shapes{ShapeGroup{.shape = painter.keep_shape(shape), .things = things}};

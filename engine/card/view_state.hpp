@@ -22,6 +22,7 @@
 #include "engine/card/shapes.hpp"
 #include "engine/card/time_smoother.hpp"
 #include "engine/card/water.hpp"
+#include "engine/render/panes.hpp"
 
 namespace engine {
 
@@ -81,7 +82,8 @@ struct CardView {
     std::vector<std::vector<Command>> solid_commands, cut_out_commands;  // for each block
     std::vector<std::vector<Command>> thing_solid_commands, thing_cut_out_commands;  // the same for what moves, while edges are smoothed over time
     std::vector<Command> glass_commands;
-    std::vector<CardParts::Run> glass_runs;
+    PaneOrder panes;  // glass and water of all kinds
+    std::vector<Pane> panes_here;  // of one section
     std::vector<CardParts::PlaceOfSection> section_places;  // one for each item, and then one more for each thing that moves
     std::vector<CardParts::PlaceOfSection> thing_places;    // the latter
     std::vector<Placement> old_places;                  // for each of the latter, see thing.vert

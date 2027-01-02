@@ -1,6 +1,7 @@
 #include "engine/view/shape.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -65,6 +66,71 @@ void must_fit(const Shape& shape) {
             throw std::invalid_argument("a corner of a shape follows its bones more or less than wholly");
         }
     }
+}
+
+// Every edge has to be there once each way. Corners count as one if they lie in the same place, for a model has several where its pictures meet; what was worked out
+// differs there in the last bits, so a place is a small cube. Two that are one may still lie in two cubes, so other cubes are tried if it seems open.
+// Each edge adds a number made of its two ends and takes away that of its way back, so it ends at 0 if all are there. By chance that happens once in 2^64 shapes.
+bool is_closed(std::span<const Vec3> places, std::span<const std::uint32_t> triangles) {
+    const auto mix = [](std::uint64_t sum) {
+        sum = (sum ^ sum >> 30) * 0xbf58476d1ce4e5b9U;
+        sum = (sum ^ sum >> 27) * 0x94d049bb133111ebU;
+        return sum ^ sum >> 31;
+    };
+    float most = 0;
+    for (const Vec3 at : places) {
+        most = std::max({most, std::abs(at.x), std::abs(at.y), std::abs(at.z)});
+    }
+    if (most <= 0) {
+        return false;
+    }
+    std::vector<std::uint64_t> cubes(places.size());
+    return std::ranges::any_of(std::array{0.137F, 0.391F, 0.643F, 0.877F}, [&](float shift) {
+        std::ranges::transform(places, cubes.begin(), [&](Vec3 at) {
+            std::uint64_t sum = 1;
+            for (const float number : {at.x, at.y, at.z}) {
+                sum = mix(sum + static_cast<std::uint64_t>(static_cast<std::int64_t>(std::floor(number / most * 2048 + shift))));
+            }
+            return sum;
+        });
+        std::uint64_t left = 0;
+        bool any = false;
+        for (std::size_t i = 0; i + 2 < triangles.size(); i += 3) {
+            const std::array<std::uint64_t, 3> ends{cubes[triangles[i]], cubes[triangles[i + 1]], cubes[triangles[i + 2]]};
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::uint64_t a = ends[k], b = ends[(k + 1) % 3];
+                left += mix(mix(a) + b) - mix(mix(b) + a);
+                any = any || a != b;
+            }
+        }
+        return any && left == 0;
+    });
+}
+bool is_closed(std::span<const ShapeCorner> corners, std::span<const std::uint32_t> triangles) { return is_closed(places_of(corners), triangles); }
+
+std::vector<Vec3> places_of(std::span<const ShapeCorner> corners) {
+    std::vector<Vec3> out(corners.size());
+    std::ranges::transform(corners, out.begin(), &ShapeCorner::at);
+    return out;
+}
+
+// Each triangle and the middle of the box make a pyramid; those of sides that look back to the middle count as less than nothing.
+float filled(std::span<const Vec3> places, std::span<const std::uint32_t> triangles) {
+    if (places.empty()) {
+        return 0;
+    }
+    Vec3 low = places[0], high = low;
+    for (const Vec3 at : places) {
+        low = {std::min(low.x, at.x), std::min(low.y, at.y), std::min(low.z, at.z)};
+        high = {std::max(high.x, at.x), std::max(high.y, at.y), std::max(high.z, at.z)};
+    }
+    const Vec3 middle = (low + high) * 0.5F, size = high - low;
+    double sum = 0;
+    for (std::size_t i = 0; i + 2 < triangles.size(); i += 3) {
+        sum += static_cast<double>(dot(places[triangles[i]] - middle, cross(places[triangles[i + 1]] - middle, places[triangles[i + 2]] - middle))) / 6;
+    }
+    const double box = static_cast<double>(size.x) * static_cast<double>(size.y) * static_cast<double>(size.z);
+    return box > 0 ? static_cast<float>(sum / box) : 0;
 }
 
 Placement sized(const Placement& at, Vec3 size) {

@@ -206,7 +206,7 @@ The script converts it with `engine_convert`, which says what it leaves out, and
 a person. Colours with their pictures (PNG or JPEG), metal, roughness, bumps and light of its own are there, and so are bones and movements: the lab plays them one after another. In the lab a surface is as much metal
 as its picture says on average, and glows as much as its picture of light does on average: a small screen on a dark thing is a faint glow all over. The viewer, and a game that hands over `SurfaceMaterial::maps`, draw all this point by point, shade too.
 `tests/models/lamp.gltf`, `crate.gltf`, `chair.glb`, `chest.glb` and `person.glb` are five to try; Blender made the last three, by the scripts beside them. A `.shape` of an older version has to be converted anew, and the error says so and how; since packed pictures it is version 8. Beside what is drawn the file keeps the things of the original, with their names, what hangs from what, and which mesh each shows (`ShapeModel::nodes`, `piece_of()`).
-Glass comes along too (glTF's transmission, or a colour that is partly clear), and clear varnish as on a car. Panes of shapes are drawn from far to near, each as a whole (but after all glass of cells and boxes, see "Known limits"), throw no shadow, and mirror as brightly as anything else.
+Glass comes along too (glTF's transmission, or a colour that is partly clear), and clear varnish as on a car. Panes are drawn from far to near, each thing as a whole, and throw no shadow. A pane has two surfaces, so straight on it mirrors 7.7 % of the light, however clear it is.
 Hair, leaves and fences are pictures with holes (glTF's alpha mode MASK, `Surface::holes` in a game; the colour's own alpha counts too, and what it leaves nothing of is not taken along): both sides are seen, the shadow has the holes too, and what is thin stays as thick as it is at any
 distance. A fence of which a quarter is bars hides 25, 26 and 24 of 100 points from 12, 25 and 50 m; with the usual fixed limit it was 35, 38 and nothing. (The
 way: Wyman and McGuire, [Hashed alpha testing](https://cwyman.org/papers/i3d17_hashedAlpha.pdf), 2017.)
@@ -841,6 +841,18 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   directions are enough, and all lies in the sky's own small picture on the card. It takes 5 ms for each new place of the sun.
   `engine_daylight_test` compares it with the exact sums: 1 to 3 % off on average, 15 % at most, close to a high sun. The simple
   mixture before it was off by up to 34 % at noon, and with a low sun some things were nearly four times too bright.
+- **No light is lost between tiny mirrors, and none is won.** A surface is made of them, and what they hide from each other they throw on. How much that is, and
+  how much they mirror at each angle, `mirror_table()` in `view/surface.cpp` adds up exactly when the program starts; the card reads the same numbers from a row below the sky's own picture. What light
+  a surface sends from a lamp to the eye is the same if the two change places (Kulla and Conty, "Revisiting physically based shading at Imageworks", 2017).
+  `engine_surface_test` puts white, black and metal things of ten roughnesses in light that is the same from everywhere: what comes back is right to 0.002.
+- **Glass and water have one order, whatever they are made of.** `render/panes` sorts the panes of cells, models and shapes and all water from far to near. Of boxes along the
+  axes the eye can tell which may hide the other; what turns goes between them by its middle,
+  and what lies in another thing after that one's far side and before its near one: a bottle in a tram before the windscreen, seen from the driver's seat. `engine_card_panes_test` draws four kinds behind each other in all 24 orders
+  and works out the colour by hand: 1 of 255 steps off at most. 10,000 panes of cells, a lake and 200 things are in order after 1.9 ms, and with 2,000 things after 12 ms, on a computer that did much else (`engine_pane_order_test`). What is closed all round is one body of
+  glass with two surfaces, also if its material asks for both sides; only an open sheet, and a body whose glass the eye is in, show their backs: a dome with an outer and an inner wall has air round the eye, and counts once from there too. Of a simpler level it is that level's own triangles that are asked. What only fades, such as paper, is no glass and always shows them. Metal lets nothing through: clear metal hides what is behind it as far as it is metal.
+- **Lamps are mirrored as brightly as they are.** A single look that meets a small bright thing would leave a speck, so what it brings has an upper end: by day as bright as what is white in the sun, and when the sun has gone
+  down four times what the eye still tells from white. Varnish mirrors each lamp that reaches it, and the picture of the surroundings is lit by the 16 lamps nearest to it, varnish there too. `mirror_lamps(false)`, or a tick
+  under "Light" in the lab, takes the lamps out of varnish and surroundings; things that glow and stand in the picture are mirrored all the same. `engine_card_night_test` has the numbers.
 - **Smooth things mirror the clouds too, not water alone.** With the map of the clouds a small copy of it is made, in ever smaller sizes; the
   rougher a surface, the smaller the size it reads (`mirrored_from` in `shaders/surface.glsl`). Dull ones leave the clouds out: they are lit from
   half the sky at once, and that light knows no clouds. `engine_card_mirrored_clouds_test` holds a picture of a polished floor, upside down,
@@ -1219,11 +1231,16 @@ with the 67 % it chose.
 
 ## Known limits
 
+- Panes that cut through each other are tinted in the wrong order on one side of the cut, and so may a long pane that stands aslant beside another thing: models and shapes that stand beside
+  each other are sorted by their middle. What lies in another thing is right, as far as the box round that one says so: near the rounded end of a glass dome the eye may count as inside. Whether the eye in such a box is in the glass or in the air between walls is told by how much
+  of its box the shape fills, more than a quarter or less (`filled()` in `view/shape.hpp`), and of what bends by a ball round it: very thick walls seen from between them are tinted twice, and a single skin of an odd, thin form is not seen from within.
+  Of water 100,000 questions are asked for a
+  picture at most; with hundreds of pools in view some panes behind them may come in the wrong order, and each pool takes about 0.1 ms among 10,000 panes. Glass that looks
+  to one side and lies in more than four planes of one section is sorted as one. Smoke and sparks come after all panes.
+  Debug lines come after the last water, so those behind a pane that stands behind water are not tinted by it. With glass all round, the order has been tried in a lab scene and in worlds of chance, not in a large city.
 - True pictures (`still/`) show no smoke, no clouds, no water, no glow round lamps and no patterns on cells yet, and behind a body of glass lies a plain shadow where light would be
   bundled. What mirrors after a dull surface counts as a little rough, or single points of the sun would take hours to even out (`Rules::soft_spots`). About one ray in a million slips through
   between two triangles of a round room.
-- Glass is sorted from far to near by sections, not by single panes: within one section a pane may be tinted in the wrong order. And each kind is sorted by itself: first
-  the glass of the land, then that of models of boxes, then that of shapes, whichever is nearer.
 - SDL_GPU gives a program no clock on the card, so the times above include the way there and back. `tools/card_clock.cpp` measures without it.
 
 - The city's creatures have no aim and find no way, though `minds/` and `ways/` could give them both: they go straight on until something stops them. A closed door is a wall until someone clicks on it.
@@ -1248,8 +1265,8 @@ with the 67 % it chose.
 - People and loose boxes throw shadows only up to about 80 m from the eye. At very close range the edge of a shadow has
   small teeth of 8 mm, because things do not lie on the texels as blocks do.
 - Water and models of cells mirror only what the picture shows: not what lies outside it, behind something, or behind the eye. There they show the
-  sky, or an even ground. Things with a shape also mirror the shapes that a game says surround them, in one box at a time; lamps and whatever moves are
-  not in that. How thick things are is a guess, 0.7 m, and 0.2 m at their rims. With `--smooth SAMPLES` what the picture shows is not mirrored at all.
+  sky, or an even ground. Things with a shape also mirror the shapes that a game says surround them, in one box at a time; whatever moves is
+  not in that, and of the lamps only the 16 nearest light it. How thick things are is a guess, 0.7 m, and 0.2 m at their rims. With `--smooth SAMPLES` what the picture shows is not mirrored at all.
 - Waves are only slopes, painted on flat water: the shore has the steps of the cells, there is no foam, and what lies in the water is not
   bent. From a bank the far waves look like long streaks. An eye under water sees no water.
 - When a player digs a new lake, far away it stands as high as its coarse cells, until its region is loaded again.
