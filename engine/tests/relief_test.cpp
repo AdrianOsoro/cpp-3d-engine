@@ -1,12 +1,15 @@
 // The relief of a surface: which way it leans, that it goes on over its edges, and that the smaller ones forget no unevenness.
 #include "engine/view/relief.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 #include <print>
 #include <stdexcept>
 #include <vector>
 
+#include "engine/base/jobs.hpp"
 #include "engine/tests/check.hpp"
 
 using namespace engine;
@@ -52,9 +55,33 @@ void test_refused() {
     CHECK(throws<std::invalid_argument>([&] { static_cast<void>(with_smaller_ones(Relief{2, 2, {1, 2, 3}})); }));
 }
 
+// All smaller ones at once, by several threads, are those that one makes of each picture and relief.
+void test_all_at_once() {
+    Patterns patterns;
+    for (int n = 0; n < 5; ++n) {
+        const int edge = 16 << (n % 3);
+        std::vector<std::uint8_t> bytes(static_cast<std::size_t>(edge * edge * 4));
+        for (std::size_t i = 0; i < bytes.size(); ++i) {
+            bytes[i] = static_cast<std::uint8_t>(i * 37 + i / 13 * static_cast<std::size_t>(n + 5));
+        }
+        patterns.images.push_back({edge, edge, bytes});
+        patterns.reliefs.push_back({edge, edge, bytes});
+    }
+    for (const unsigned threads : {1U, 4U}) {
+        Jobs jobs(threads);
+        const PatternLevels all = with_smaller_ones(patterns, jobs);
+        CHECK(all.images.size() == patterns.images.size() && all.reliefs.size() == patterns.reliefs.size());
+        for (std::size_t i = 0; i < all.images.size(); ++i) {
+            CHECK(std::ranges::equal(all.images[i], with_smaller_ones(patterns.images[i]), {}, &Image::rgba, &Image::rgba));
+            CHECK(std::ranges::equal(all.reliefs[i], with_smaller_ones(patterns.reliefs[i]), {}, &Relief::points, &Relief::points));
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
+    test_all_at_once();
     test_slopes();
     test_refused();
     std::println("reliefs: all good");

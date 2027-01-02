@@ -483,6 +483,41 @@ void test_refused_memory(const fs::path& place) {
     CHECK(named > 3);
 }
 
+// A mesh that did not get its memory must leave nothing behind for the next one: the mesher keeps what it works with.
+void test_refused_mesh(const fs::path& place) {
+    const Folder folder(place / "regions", false);
+    replica::RegionFolder world(folder.path, kColours);
+    const Region region = small_region(0, 0, kRegionEdge);
+    const LookTable looks(world.looks_of(region.names));
+    const auto by_kinds = [&](const PackedSection& a, const PackedSection& b) { return a.kinds().size() < b.kinds().size(); };
+    const PackedSection& full = *std::ranges::max_element(region.sections, by_kinds);
+    const auto plain = std::ranges::find_if(region.sections, [&](const PackedSection& section) { return !section.same_everywhere() && section.kinds().size() < full.kinds().size(); });
+    CHECK(plain != region.sections.end());
+    const auto mesh_of = [&](Mesher& mesher, const PackedSection& section) {
+        static Cells cells;
+        section.unpack(cells);
+        return mesher.build(looks, cells, {});
+    };
+    const auto fresh = std::make_unique<Mesher>();
+    const Mesh right = mesh_of(*fresh, *plain);
+    CHECK(!right.empty());
+    long refused = 0;
+    for (bool refuses = true; refuses; ++refused) {
+        const auto mesher = std::make_unique<Mesher>();  // its lists are still empty, so that each of them asks for memory
+        heap::refuse_after = refused;
+        refuses = false;
+        try {
+            mesh_of(*mesher, full);
+        } catch (const std::bad_alloc&) {
+            refuses = true;
+        }
+        heap::refuse_after = -1;
+        CHECK(mesh_of(*mesher, *plain) == right);
+    }
+    std::println("a mesh asks {} times for memory", refused - 1);
+    CHECK(refused > 10);
+}
+
 // Someone has built in a region, goes away, and its file is damaged. What was built must still be there when the file is good
 // again, even after a new start in between, and until then nothing may be written over it.
 void test_changed_region(const fs::path& place) {
@@ -682,7 +717,7 @@ void test_full_painter(const fs::path& place) {
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     const std::vector<std::pair<std::string_view, void (*)(const fs::path&)>> parts{
-        {"fuzz", test_fuzz}, {"one_bad_region", test_one_bad_region}, {"taken_away", test_taken_away}, {"changed_region", test_changed_region}, {"colours", test_colours}, {"exchanged", test_exchanged}, {"refused_memory", test_refused_memory}, {"full_painter", test_full_painter}};
+        {"fuzz", test_fuzz}, {"one_bad_region", test_one_bad_region}, {"taken_away", test_taken_away}, {"changed_region", test_changed_region}, {"colours", test_colours}, {"exchanged", test_exchanged}, {"refused_memory", test_refused_memory}, {"refused_mesh", test_refused_mesh}, {"full_painter", test_full_painter}};
     const std::vector<std::string_view> wanted(argv + 1, argv + argc);
     if (!wanted.empty() && wanted[0] == "complete") {
         for (const auto& [name, part] : parts) {

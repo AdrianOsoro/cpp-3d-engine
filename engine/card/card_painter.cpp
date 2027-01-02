@@ -99,6 +99,7 @@ void CardPainter::draw_clouds(bool wanted, Clouds when) { parts_->draw_clouds(wa
 bool CardPainter::sky_ready() const { return parts_->sky_ready(); }
 void CardPainter::adapt_eye(const std::optional<EyeRules>& eye) { parts_->adapt_eye(*parts_->view_in_use, eye); }
 void CardPainter::use_patterns(const Patterns& patterns) { parts_->use_patterns(patterns); }
+void CardPainter::use_ready_patterns(const PatternLevels& patterns) { parts_->use_patterns(patterns); }
 void CardPainter::use_waters(std::span<const Water> waters) { parts_->use_waters(waters); }
 std::vector<std::uint8_t> CardPainter::rgb() { return parts_->rgb(*parts_->view_in_use); }
 

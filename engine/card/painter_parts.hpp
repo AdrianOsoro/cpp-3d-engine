@@ -182,6 +182,7 @@ struct CardParts {
     void throw_light(const LightProbes& light);
     void mirror_around(const std::optional<MirrorBox>& box);
     void use_patterns(const Patterns& now);
+    void use_patterns(const PatternLevels& now);
     void use_waters(std::span<const Water> now);
     static void forget_pictures(CardView& view);
     std::vector<std::uint8_t> rgb(const CardView& view) const;

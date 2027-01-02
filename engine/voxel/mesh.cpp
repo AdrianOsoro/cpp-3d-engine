@@ -76,6 +76,9 @@ Borders Borders::of_side(const PackedSection& section, Side side) {
 }
 
 Mesh Mesher::build(const LookTable& looks, CellsView cells, const std::array<const Borders*, 6>& neighbours, std::span<const RimCell> rim) {
+    for (std::vector<Vertex>& part : parts_) {
+        part.clear();  // here and not at the end, where nobody comes if memory runs out on the way
+    }
     take_cells(cells, neighbours, rim);
     sort_cells(looks);
     for (const Side side : kSides) {
@@ -92,9 +95,8 @@ Mesh Mesher::build(const LookTable& looks, CellsView cells, const std::array<con
         mesh.starts[i + 1] = static_cast<std::uint32_t>(total);
     }
     mesh.vertices.reserve(total);
-    for (std::vector<Vertex>& part : parts_) {
+    for (const std::vector<Vertex>& part : parts_) {
         mesh.vertices.insert(mesh.vertices.end(), part.begin(), part.end());
-        part.clear();
     }
     mesh.shading = shading_near(mesh.vertices);
     return mesh;
