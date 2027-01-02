@@ -5,9 +5,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <print>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "engine/base/side.hpp"
@@ -171,6 +173,17 @@ void test_wrong_models() {
     bad = read_model(kTram, "tram");
     bad.palette.pop_back();
     CHECK(throws<std::invalid_argument>([&] { shapes_of(bad); }));
+    bad = read_model(kTram, "tram");
+    std::swap(bad.boxes[1].low.y, bad.boxes[1].high.y);
+    CHECK(throws<std::invalid_argument>([&] { shapes_of(bad); }));
+    bad = read_model(kTram, "tram");
+    bad.boxes[1].low.x = std::numeric_limits<float>::quiet_NaN();
+    CHECK(throws<std::invalid_argument>([&] { shapes_of(bad); }));
+    for (const int on : {2, 3, 99}) {  // itself, a later one, and none
+        bad = read_model(kTram, "tram");
+        bad.parts[2].on = on;
+        CHECK(throws<std::invalid_argument>([&] { shapes_of(bad); }));
+    }
 }
 
 }  // namespace
