@@ -11,7 +11,7 @@ namespace engine::rigid {
 
 namespace {
 
-constexpr float kSpare = 0.005f;          // metres wider than the walker, which keeps Walker::kApart from everything itself
+constexpr float kSpare = 0.005f;          // metres for a walker of size 1: wider than the walker, which keeps Walker::kApart from everything itself
 constexpr float kDeepest = 0.05f;         // metres in something: it still stands on it or beside it, and not inside
 constexpr float kFarthestStraight = 16;   // metres: further than that nobody sees that a way has a corner too many
 constexpr float kLevel = 0.98f;           // the upward part of a surface's direction: with more than this a ball surely lies on it, and on no edge
@@ -32,7 +32,7 @@ std::size_t WayMap::KeyHash::operator()(const Key& key) const {
 
 // Puts the lowest ball of the body down on what is below. `low`: the middle of that ball. Nothing: too deep, or too steep to stand on.
 std::optional<Place> WayMap::settle(const World& world, Place low, float deepest) const {
-    const float radius = rules_.walker.radius + kSpare;
+    const float radius = rules_.walker.radius + kSpare * rules_.walker.size();
     const std::optional<Met> ground = world.first_on(low, {0, -deepest, 0}, radius, rules_.asking);
     if (!ground) {
         return std::nullopt;
@@ -52,7 +52,7 @@ std::optional<Place> WayMap::settle(const World& world, Place low, float deepest
 // A short way on, no longer than half a metre, so that steep ground does not rise by more than a step.
 std::optional<Place> WayMap::part(const World& world, Place from, Vec3 way, float deepest) const {
     const WalkerRules& walker = rules_.walker;
-    const float radius = walker.radius + kSpare;
+    const float radius = walker.radius + kSpare * walker.size();
     const float low = walker.step + radius, high = std::max(walker.height - radius, low);
     const int balls = static_cast<int>(std::ceil((high - low) / radius)) + 1;
     for (int i = 0; i < balls; ++i) {
@@ -88,14 +88,14 @@ bool WayMap::has_room(const World& world, Place feet) const {
     std::vector<Meeting> near;
     const Solid body{.shape = Shape::capsule, .half = {walker.radius, std::max(walker.height / 2 - walker.radius, 0.0f), 0}};
     world.meet(body, {feet + Vec3{0, walker.height / 2, 0}, {}}, 0, near, rules_.asking);
-    return std::ranges::none_of(near, [&](const Meeting& meeting) { return meeting.gap < -kDeepest; });
+    return std::ranges::none_of(near, [&](const Meeting& meeting) { return meeting.gap < -kDeepest * walker.size(); });
 }
 
 // Nobody keeps to a line exactly, so it has to hold a little to the left and to the right of it as well.
 bool WayMap::straight(const World& world, Place from, Place to) const {
     const Vec3 way{static_cast<float>(to.x - from.x), 0, static_cast<float>(to.z - from.z)};
     const float far = flat(way);
-    const Vec3 aside = far > 0 ? Vec3{way.z, 0, -way.x} * (kNear / far) : Vec3{};
+    const Vec3 aside = far > 0 ? Vec3{way.z, 0, -way.x} * (kNear * rules_.walker.size() / far) : Vec3{};
     for (const float side : {0.0f, 1.0f, -1.0f}) {
         const std::optional<Place> feet = walk(world, from + aside * side, to + aside * side);
         if (!feet || std::abs(feet->y - to.y) > static_cast<double>(rules_.walker.step)) {
@@ -167,7 +167,7 @@ float WayMap::guess(std::uint32_t at) const {
 
 bool WayMap::begin(const World& world, Place from, Place to) {
     arrived_ = false;
-    const std::optional<Place> stands = settle(world, from + Vec3{0, rules_.walker.step + rules_.walker.radius + kSpare, 0}, 2 * rules_.walker.step);
+    const std::optional<Place> stands = settle(world, from + Vec3{0, rules_.walker.step + rules_.walker.radius + kSpare * rules_.walker.size(), 0}, 2 * rules_.walker.step);
     const std::optional<std::uint32_t> start = stands && has_room(world, *stands) ? enter(world, *stands) : std::nullopt;
     if (!start) {
         return false;

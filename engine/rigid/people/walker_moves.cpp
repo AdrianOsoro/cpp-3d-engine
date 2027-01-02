@@ -22,14 +22,15 @@ Vec3 on_flat(Vec3 v) { return {v.x, 0, v.z}; }
 }  // namespace
 
 void Walker::look(const World& world, float reach) {
+    const float apart = kApart * rules_.size();
     near_.clear();
-    world.meet(solid_, where_, reach + kApart, near_);
+    world.meet(solid_, where_, reach + apart, near_, {}, {.by = rules_.size()});
     walls_.clear();
     for (const Meeting& m : near_) {
-        walls_.push_back({m.away, m.gap - kApart});
+        walls_.push_back({m.away, m.gap - apart});
         // Ground that is too steep is also an upright wall, or one would slide up it.
         if (const float flat = length(on_flat(m.away)); m.away.y > 0.01f && too_steep(m.away)) {
-            walls_.push_back({on_flat(m.away) * (1 / flat), std::max(0.0f, m.gap - kApart) / flat});
+            walls_.push_back({on_flat(m.away) * (1 / flat), std::max(0.0f, m.gap - apart) / flat});
         }
     }
 }
@@ -105,7 +106,7 @@ void Walker::move(const World& world, Vec3 way, How how) {
 }
 
 bool Walker::find_ground(const World& world, float deep) {
-    look(world, kTouches);
+    look(world, kTouches * rules_.size());
     const Meeting* best = nullptr;
     for (const Meeting& m : near_) {
         best = m.away.y > (best == nullptr ? 0.01f : best->away.y) ? &m : best;
@@ -119,13 +120,14 @@ bool Walker::find_ground(const World& world, float deep) {
     bends_ = cross(world.spin(best->body), best->velocity - world.velocity(best->body));
     side_ = too_steep(away) ? Vec3{0, 1, 0} : away;
     // Between two steep sides one stands as well, if there is no way down; and on the edge of a step, which its round foot meets at a slant.
-    return !too_steep(away) || slide({0, -0.1f, 0}, How::slides).y > -0.02f || floor_below(world, deep);
+    return !too_steep(away) || slide({0, -0.1f * rules_.size(), 0}, How::slides).y > -0.02f * rules_.size() || floor_below(world, deep);
 }
 
 // Is what lies straight below its middle, no deeper than `deep`, something to stand on? Asked with a small ball.
 bool Walker::floor_below(const World& world, float deep) {
+    const float probe = kProbe * rules_.size();
     near_.clear();
-    world.meet({.shape = Shape::ball, .half = {kProbe, 0, 0}}, {feet() + Vec3{0, kProbe, 0}, {}}, deep, near_);
+    world.meet({.shape = Shape::ball, .half = {probe, 0, 0}}, {feet() + Vec3{0, probe, 0}, {}}, deep, near_, {}, {.by = rules_.size()});
     float least = deep;
     bool stands = false;
     for (const Meeting& m : near_) {
@@ -148,7 +150,8 @@ bool Walker::climb(const World& world, Vec3 way) {
         // Higher than before, but no more than a step: its round foot may have slid up an edge beyond that. And the floor that it came from is no floor to climb onto.
         const auto stands_higher = [&] {
             const float higher = static_cast<float>(where_.at.y - before.at.y);
-            return higher > kRises && higher <= rules_.step + kApart && find_ground(world, higher - kRises);
+            const float rises = kRises * rules_.size();
+            return higher > rises && higher <= rules_.step + kApart * rules_.size() && find_ground(world, higher - rises);
         };
         const Transform there = where_;
         if (stands_higher()) {

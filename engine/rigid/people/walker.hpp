@@ -28,6 +28,7 @@ struct WalkerRules {
     float strength = 500;                // newtons, with which it pushes
     float climb = 1.6f, swim = 1.2f;     // metres a second at most, on a ladder and in the water
     float floats = 0.88f;                // the share of its height that is under water when it does nothing: the eyes look out
+    float size() const { return radius / 0.3f; }  // against the walker that the lengths in walker.cpp and way_map.cpp are for
 };
 
 struct WalkerWish {
@@ -64,6 +65,7 @@ public:
     float height() const { return height_; }  // lower while it crouches, and for as long as there is no room to stand up
     Vec3 ground_side() const { return side_; }  // where the ground looks on which it stands
 
+    // For who is as wide as WalkerRules has it at first, times WalkerRules::size().
     static constexpr float kApart = 0.01f;    // metres that it keeps from everything. Without it a wall that it slides along would stop it now and then
     static constexpr float kTouches = 0.01f;  // metres on top of that, at which it still stands
 

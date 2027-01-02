@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <numeric>
 #include <utility>
 
+#include "engine/rigid/shapes/on_way.hpp"
 #include "engine/rigid/shapes/weight.hpp"
 #include "engine/rigid/world/world_parts.hpp"
 
@@ -13,9 +15,13 @@ namespace engine::rigid {
 
 namespace {
 
+// For bodies that are a metre thick, see Rules::finest.
 constexpr float kSink = 0.0025f;       // metres that bodies may lie in each other: so that a point that carries does not come and go
+constexpr float kSags = 8;             // times as far as something falls in a part of a step, see unsure_
 constexpr float kDeep = 4;             // times that, and it is told (report.hpp)
-constexpr float kBounceFrom = 1.0f;    // slower than that nothing bounces, or it would never lie still
+constexpr float kPushOut = 3.0f;       // metres a second, at most, with which bodies leave each other
+constexpr float kBounceFrom = 1.0f;    // metres a second: slower than that nothing bounces, or it would never lie still
+constexpr float kHertz = 30, kDamping = 10;  // of the spring that pushes them out of each other, as in Box2D 3
 constexpr float kLighter = 1.0f / 8;   // by more than that the turning of a body does not change how hard it is to push at a point
 constexpr std::uint32_t kEnough = 64;  // bodies and contacts that are worth asking a thread for
 
@@ -41,6 +47,7 @@ void World::dress(Body& b, const Setup& s) {
     b.solid = s.solid;
     b.layers = s.layers;
     b.friction = s.friction, b.bounce = s.bounce, b.rolling = s.solid.shape == Shape::box ? 0 : s.rolling * s.solid.half.x;
+    b.size = std::clamp(2 * thinnest(s.solid), rules_.finest, rules_.coarsest);
     b.reach = s.solid.shape == Shape::ball ? s.solid.half.x : s.solid.shape == Shape::capsule ? s.solid.half.x + s.solid.half.y : length(s.solid.half);
     if (s.ground) {
         b.ground = s.ground;
@@ -119,8 +126,15 @@ void World::find_arms(Contact& c) const {
     }
 }
 
-float World::begin(Contact& c, float part) {
+float World::begin(Contact& c, float part, float falls) {
     find_arms(c);
+    // What is four times as thick takes twice as long for everything that gravity does, and is twice as fast then.
+    const float faster = std::sqrt(c.fine.by);
+    c.sinks = std::max(kSink * c.fine.by, kRoundedOff * std::max(bodies_[c.limb_a].reach, bodies_[c.limb_b].reach));
+    // For small ones a harder spring, but only where the steps are short enough for a tower to stand on it: with more than an eighth of a swing in a part it hops.
+    c.spring = soft(std::min({kHertz / faster, 0.25f / part, std::max(kHertz, 0.125f / part)}), kDamping, part);
+    c.most_out = rules_.exact ? std::numeric_limits<float>::infinity() : kPushOut * faster;
+    c.bounces_from = std::max(kBounceFrom * faster, 2 * falls);
     // It begins with the force of the step before, and how long a part is may have changed: by another step, or since something with joints has come to it.
     const float longer = c.part > 0 && c.part != part ? part / c.part : 1;
     c.part = part;
@@ -165,7 +179,7 @@ void World::solve(Contact& c, const Going& going) {
     const Vec3 away = c.away;
     const float part = going.part;
     const bool is_soft = going.is_soft;
-    const Soft& spring = going.contacts;
+    const Soft& spring = c.spring;
     const auto apply = [&](Vec3 ra, Vec3 rb, Vec3 push) {
         a.change(push * -1, cross(ra, push) * -1);
         b.change(push, cross(rb, push));
@@ -183,7 +197,7 @@ void World::solve(Contact& c, const Going& going) {
         if (gap > 0) {
             wanted = gap / part;  // it may still come nearer by just that much: so a fast body stops at the wall, not behind it
         } else if (is_soft) {
-            wanted = std::max(spring.rate * std::min(0.0f, gap + kSink), -going.most_out);
+            wanted = std::max(spring.rate * std::min(0.0f, gap + c.sinks), -c.most_out);
             share = spring.share, slack = spring.slack;
         }
         const float speed = dot(b.velocity + cross(b.spin, rb) - a.velocity - cross(a.spin, ra), away);
@@ -313,7 +327,7 @@ void World::find_islands() {
 void World::bounce(Contact& c) {
     for (int i = 0; c.bounce > 0 && i < c.count; ++i) {
         Contact::Point& p = c.point[static_cast<std::size_t>(i)];
-        if (p.coming > -kBounceFrom || p.most_push == 0) {
+        if (p.coming > -c.bounces_from || p.most_push == 0) {
             continue;
         }
         Body &a = bodies_[c.a], &b = bodies_[c.b];
@@ -345,13 +359,14 @@ void World::solve_batch(Batch& batch, float seconds) {
             action(joints_[joint_order_[k]]);
         }
     };
+    const float falls = length(rules_.gravity) * part;  // metres a second
     const Going softly = going(part, true), firmly = going(part, false);
     each([&](Contact& c) {
-        const float gap = begin(c, part), leaves = -softly.contacts.rate * (gap + kSink);
-        if (gap < -kDeep * kSink) {
+        const float gap = begin(c, part, falls), leaves = -c.spring.rate * (gap + c.sinks);
+        if (gap < -kDeep * c.sinks) {
             batch.hit.push_back({Limit::deep, static_cast<double>(-gap), body_of(c.limb_b)});
         }
-        if (leaves > softly.most_out) {
+        if (leaves > c.most_out) {
             batch.hit.push_back({Limit::push_out, static_cast<double>(leaves), body_of(c.limb_b)});
         }
     });
@@ -397,6 +412,8 @@ void World::begin_step(Body& b) {
 }
 
 void World::step(float seconds, Jobs* jobs) {
+    const float part = seconds / static_cast<float>(rules_.parts);
+    unsure_ = kSags * length(rules_.gravity) * part * part;
     wake_stirred();
     wake_joined();
     std::swap(hits_, new_hits_);

@@ -1,7 +1,6 @@
 // Joints: what each of them asks of its two bodies. How they take their turn with the contacts is in World::solve_batch().
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <numbers>
 #include <stdexcept>
 
@@ -59,9 +58,8 @@ Vec3 World::Across::answer(Vec3 wanted) const {
     return one * ((k22 * w1 - k12 * w2) * under) + two * ((k11 * w2 - k12 * w1) * under);
 }
 
-World::Going World::going(float part, bool is_soft) const {
-    constexpr float kPushOut = 3.0f;  // metres a second, at most, with which bodies leave each other
-    return {part, is_soft, soft(std::min(kHertz, 0.25f / part), kDamping, part), soft(std::min(30.0f, 0.25f / part), 10, part), rules_.exact ? std::numeric_limits<float>::infinity() : kPushOut};  // for contacts the numbers are those of Box2D 3
+World::Going World::going(float part, bool is_soft) {
+    return {part, is_soft, soft(std::min(kHertz, 0.25f / part), kDamping, part)};
 }
 
 JointId World::connect(const JointSetup& setup) {

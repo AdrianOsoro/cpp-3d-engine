@@ -53,6 +53,9 @@ struct Rules {
     // For tests and measurements, not for games: nothing falls asleep, and the limits of report.hpp are lifted, whatever that costs. step() throws LimitHit
     // where one cannot be. The steps and their parts are as you ask for them, and the solver stays one of first order: finer steps come nearer to the truth.
     bool exact = false;
+    // How deep bodies may sink in, from what speed on they bounce and much else goes by the smaller one of the two that touch: each length times how thick that is,
+    // in half metres from its middle to its nearest side, and each speed times the root of it. These are the ends of that: of a plate of 2 mm, and of what is 4 m thick.
+    float finest = 0.002f, coarsest = 4;
 };
 
 struct Asking {  // whom a question to the world is about
@@ -175,7 +178,7 @@ public:
     std::optional<Met> first_on(Place from, Vec3 way, float radius = 0, const Asking& asking = {}) const;
 
     // Adds all that `solid` would touch there, or comes nearer to than `reach`, in the order of the bodies.
-    void meet(const Solid& solid, const Transform& where, float reach, std::vector<Meeting>& out, const Asking& asking = {}) const;
+    void meet(const Solid& solid, const Transform& where, float reach, std::vector<Meeting>& out, const Asking& asking = {}, Fine fine = {}) const;
 
     // Adds every body that can move and came nearer to `middle` than `reach` anywhere on its way in the last step, or a little farther, in the
     // order of the bodies.
@@ -213,6 +216,9 @@ public:
         };
         std::array<Point, 4> point;
         float friction = 0, bounce = 0, rolling = 0;  // rolling: metres, times the push = the turning it takes away
+        Fine fine;
+        Soft spring;
+        float sinks = 0, most_out = 0, bounces_from = 0;  // metres that the two may lie in each other; metres a second with which they leave each other at most; and from which on they bounce
         float part = 0;                               // seconds in which each push acts: push / part is a force. Before the solver: in the last step
     };
     std::span<const Contact> contacts() const { return contacts_; }  // for debug lines and for sounds
@@ -239,6 +245,7 @@ private:
         Solid solid;
         std::shared_ptr<const Ground> ground;
         float friction = 0, bounce = 0, rolling = 0, reach = 0;  // reach: from the middle to the farthest corner
+        float size = 1;              // how thick it is in half metres from its middle to its nearest side, within Rules::finest and coarsest
         std::uint32_t layers = 1;
         float still = 0;             // seconds
         Transform rests{};           // where it was when that began
@@ -317,8 +324,7 @@ private:
     struct Going {
         float part = 0;              // seconds
         bool is_soft = false;        // whether what is wrong is put right as well, or only the speeds
-        Soft joints, contacts;
-        float most_out = 0;          // metres a second with which bodies leave each other, at most
+        Soft joints;
     };
 
     struct Hitting {
@@ -343,7 +349,7 @@ private:
     Vec3 from_lead(BodyId id) const { return bodies_[id.slot].lead == id.slot ? Vec3{} : bodies_[id.slot].where.at - lead(id).where.at; }
     bool active(std::uint32_t slot) const { return bodies_[bodies_[slot].lead].per_kilo > 0 && !bodies_[bodies_[slot].lead].asleep; }
     std::uint32_t take_slot();
-    static void dress(Body& b, const Setup& s);
+    void dress(Body& b, const Setup& s);
     void note(BodyId id, Vec3 push, Vec3 turning);
     void follow(const Body& whole);
     void shift(std::uint32_t slot, Vec3 by);
@@ -382,7 +388,10 @@ private:
     int parts_of(bool joined) const { return joined ? rules_.parts * 2 : rules_.parts; }
     void bounce(Contact& c);
     void wake_joined();
-    Going going(float part, bool is_soft) const;
+    static Going going(float part, bool is_soft);
+    // What hangs on a joint counts as a metre thick: the numbers of the joints are for that, and contacts of another scale on the same bones tore them apart.
+    float size_of(const Body& b) const { return bodies_[b.lead].family == UINT32_MAX ? b.size : 1; }
+    Fine fine_of(const Body& a, const Body& b) const;
     Pose pose_of(Joint& j) const;
     void get_ready(Joint& j);
     static void measure_hinge(Joint& j);
@@ -403,7 +412,7 @@ private:
     void list_apart();
     static Vec3 arm(const Body& b, Vec3 point);
     void find_arms(Contact& c) const;
-    float begin(Contact& c, float part);  // returns the gap where it is least
+    float begin(Contact& c, float part, float falls);  // returns the gap where it is least
     void push_again(Contact& c);
     void solve(Contact& c, const Going& going);
     void turn_on(Body& b, float part);
@@ -462,6 +471,7 @@ private:
     std::vector<Joint> joints_;
     std::vector<std::uint32_t> free_joints_, joint_order_;
     std::vector<std::uint64_t> apart_;             // pairs that do not touch, since a joint holds them; in order
+    float unsure_ = 0;  // metres by which what carries gives in steps of this length: who tells a face from an edge more finely than that sees them change for ever
     std::size_t alive_ = 0;
     Report report_;
     std::vector<Hitting> told_;                    // since the last step, and in this one by those who work alone

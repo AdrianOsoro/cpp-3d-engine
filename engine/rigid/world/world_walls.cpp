@@ -15,10 +15,10 @@ namespace {
 // close already that it is in that, half of what is left until the wall itself, so that it never gets there. 1: it does not meet it.
 // What a force of carry() has `pressed` on comes back step after step and would halve its way until no number is small enough to keep it outside. So it
 // never goes more than half of what is left, and not towards a wall that is as near as half of `core`.
-float free_part(const Solid& solid, const Ground* ground, Quat turn, Vec3 start, Vec3 way, float core, bool pressed, Vec3& out) {
+float free_part(const Solid& solid, const Ground* ground, Quat turn, Vec3 start, Vec3 way, float core, Fine fine, bool pressed, Vec3& out) {
     const auto until = [&](float thicker, Vec3 by) {
         if (ground != nullptr) {
-            const float enter = ground->stops(turned(back(turn), start), turned(back(turn), by), thicker, &out);
+            const float enter = ground->stops(turned(back(turn), start), turned(back(turn), by), thicker, &out, fine);
             out = enter < 1 ? turned(turn, out) : out;
             return enter == 0 ? 1.0f : enter;
         }
@@ -61,6 +61,7 @@ void World::stop_at_walls() {
         const std::uint32_t whose = first_is_wall ? one : two, who = first_is_wall ? two : one;
         const Body &wall = bodies_[whose], &b = bodies_[who];
         const float thin = thinnest(b.solid);
+        const Fine fine = fine_of(wall, b);
         const Vec3 nearing = b.moved - wall.moved;
         // Only one bone of a person would be put back, by as much as 16 cm at 10 m/s, and that tears its joints open. At a wall that has to be. Two that
         // move are left to their contacts, which push them apart, and the joints have the last word.
@@ -71,7 +72,7 @@ void World::stop_at_walls() {
         }
         const Vec3 start = b.where.at - wall.where.at - nearing;
         Vec3 out;
-        const float enter = free_part(wall.solid, wall.ground.get(), wall.where.turn, start, nearing, thin / 4, pressed, out);
+        const float enter = free_part(wall.solid, wall.ground.get(), wall.where.turn, start, nearing, thin / 4, fine, pressed, out);
         if (enter == 1) {
             if (pressed) {
                 keep_off(who, wall, thin / 8);
@@ -91,7 +92,7 @@ void World::stop_at_walls() {
             continue;
         }
         const Vec3 rest = nearing * (1 - enter), along = rest - out * std::min(dot(rest, out), 0.0f);
-        shift(who, along * free_part(wall.solid, wall.ground.get(), wall.where.turn, start + nearing * enter, along, thin / 4, pressed, out));
+        shift(who, along * free_part(wall.solid, wall.ground.get(), wall.where.turn, start + nearing * enter, along, thin / 4, fine, pressed, out));
         if (pressed) {
             keep_off(who, wall, thin / 8);
         }

@@ -13,6 +13,8 @@
 
 namespace engine::rigid {
 
+constexpr float kRoundedOff = 16 * 0x1p-23f;  // of how far off something is: a float is not to be trusted with less
+
 inline Soft soft(float hertz, float damping, float part) {
     const float omega = 2 * std::numbers::pi_v<float> * hertz, a1 = 2 * damping + part * omega, a2 = part * omega * a1, a3 = 1 / (1 + a2);
     return {omega / a1, a2 * a3, a3};

@@ -964,6 +964,12 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **The same on every computer.** What moves bodies adds, multiplies, divides and takes roots, which every processor rounds alike, and nothing else: sines, arc tangents and
   the exponential of each maths library differ in their last digit, so `base/trig.hpp` has its own, and `engine_layers` lets nobody in `rigid/` take another. One world with something
   of everything ends with the same number in every build (`engine_rigid_same_test`); tried with GCC and Clang, `-O1` and `-O3`, for this processor and for any PC.
+- **A matchbox falls as a house does.** How deep two bodies may lie in each other, from what speed on they bounce, where a face ends and an edge begins: all that was
+  written in metres, for crates. Dominoes of 5 cm fell 15 % too slowly by it. Now each pair has one scale, the thickness of the smaller one of the two that can move:
+  lengths go with it, speeds with its root. So a heap a 64th as large, or 64 times, ends the same to the last bit if its steps are an 8th or 8 times as long
+  (`engine_rigid_sizes_test`). `Rules::finest` and `coarsest` are the ends of that, 2 mm and 4 m thick. What no scale can do is make up for long steps: small things fall and rock
+  faster, so ten dice of 1 cm press each other together by nearly three of their edges at 60 steps a second, and by a 20th of one at 600. What
+  hangs on joints keeps the scale of a metre, for which the numbers of the joints were chosen: with contacts of its own scale seven times as many piles of people tore somebody apart. The same test found that a grain which flies at a floor could leave it with a hundred million times its energy.
 - **The physics is held against the world outside.** `engine_measured_motion_test` and `engine_measured_grip_test` write a table: what was measured or follows exactly, its
   source, and what comes out with 60, 240 and 960 steps a second. At 240 a block slides and a ball rolls down a slope to 0.3 %, a top goes round to 0.1 %, a brick that rocks
   strikes the floor to 0.1 %, and stones of a metre fall as fast as the exact solution says to 1 %. What is not yet right is marked as known, with the reason, in the

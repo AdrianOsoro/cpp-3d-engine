@@ -6,11 +6,11 @@ add_failing_test(engine_measured_grip_van_tyre COMMAND engine_measured_grip_test
   SAYS "van tyre at 23 % slip[^\n]* at 240: +0\\.82[^\n]*WRONG[^\n]*\n[^\n]* at 240: +0\\.76[^\n]*WRONG"
   REASON "there is one tyre only, of a car: it grips best at 12 % slip and lets go of 15 % when it slides; that of a van grips best at 56 % and lets go of 5 %")
 add_failing_test(engine_measured_grip_small_dominoes COMMAND engine_measured_grip_test small_dominoes
-  SAYS "5 cm, 0.20[^\n]* at 240: +1\\.21[^\n]*WRONG"
-  REASON "lengths and speeds from which something counts as touching, bouncing or a face are the same for stones of 5 cm and of 1 m, where the speed is right")
+  SAYS "5 cm, 0.50[^\n]* at 240: +1\\.299[^\n]*WRONG"
+  REASON "steps of 1/240 s are for stones of 5 cm what 1/54 s is for those of 1 m: one of the six gaps comes out 2.1 % too fast instead of 2 %, and at 960 steps a second all are right to 0.5 %")
 add_failing_test(engine_measured_grip_dominoes_heard COMMAND engine_measured_grip_test dominoes_heard
-  SAYS "5 cm, 0.53[^\n]* at 240: +1\\.22[^\n]*WRONG"
-  REASON "as small_dominoes; and where the gap is 0.53 the exact solution is 16 % below what was measured as well, since nobody wrote down how thick and how smooth those stones were")
+  SAYS "5 cm, 0.53[^\n]* at 240: +1\\.27[^\n]*WRONG"
+  REASON "where the gap is 0.53 the exact solution is 16 % below what was measured as well, since nobody wrote down how thick and how smooth those stones were; the other five are right")
 add_failing_test(engine_measured_grip_cantilever COMMAND engine_measured_grip_test cantilever
   SAYS "G = 1,[^\n]* at 240: +0\\.7[^\n]*WRONG"
   REASON "each part of a step hands on what a strip holds against bending only from one point to the next, so one of 40 points is far too limp; with four times as many parts it hangs down by 0.18 and not by 0.72, where 0.125 is right")

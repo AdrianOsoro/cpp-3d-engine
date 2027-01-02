@@ -26,11 +26,11 @@ public:
 
     // Where a body touches it, one Touch for each direction in which it is pushed: in a valley there are two. `at` is the body's middle. All
     // as the ground sees it; `on_a` counts from the ground's origin. They are added to `out`.
-    void touch(const Solid& body, Quat turn, Vec3 at, float reach, std::vector<Touch>& out) const;
+    void touch(const Solid& body, Quat turn, Vec3 at, float reach, std::vector<Touch>& out, Fine fine = {}) const;
 
     // Something thin goes from `from` by `way`. The part of the way after which it is `core` metres before a face: 0 if it is nearer from the
     // start, 1 if it never is. What comes from behind passes.
-    float stops(Vec3 from, Vec3 way, float core, Vec3* out = nullptr) const;  // `out`: gets the way that the triangle faces, if one stops it
+    float stops(Vec3 from, Vec3 way, float core, Vec3* out = nullptr, Fine fine = {}) const;  // `out`: gets the way that the triangle faces, if one stops it
     // A ball whose middle flies that way: the part of it after which it touches a face, an edge or a corner. `out` points from there to its middle.
     float stops_ball(Vec3 from, Vec3 way, float radius, Vec3* out = nullptr) const;
 
@@ -52,9 +52,9 @@ private:
     bool sticks_out(std::uint32_t corner, Vec3 away, float level) const;
     bool sticks_out(std::uint32_t one, std::uint32_t two, Vec3 away, float level) const;  // the same for the edge between two
     bool may_push(const Triangle& t, int one, int two, Vec3 away) const;  // from its corner `one`, or if there is a `two` from the edge between them
-    Touch touch_capsule(std::uint32_t triangle, Vec3 line, float skin, Vec3 at, float reach) const;
-    Touch touch_ball(std::uint32_t triangle, float radius, Vec3 at, float reach) const;
-    Touch touch_box(std::uint32_t triangle, const std::array<Vec3, 3>& axis, Vec3 half, Vec3 at, float reach) const;
+    Touch touch_capsule(std::uint32_t triangle, Vec3 line, float skin, Vec3 at, float reach, Fine fine) const;
+    Touch touch_ball(std::uint32_t triangle, float radius, Vec3 at, float reach, Fine fine) const;
+    Touch touch_box(std::uint32_t triangle, const std::array<Vec3, 3>& axis, Vec3 half, Vec3 at, float reach, Fine fine) const;
 
     std::vector<Vec3> corners_;
     std::vector<Triangle> triangles_;

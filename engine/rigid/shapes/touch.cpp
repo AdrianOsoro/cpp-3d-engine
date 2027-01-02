@@ -91,7 +91,7 @@ void face_points(const Box& flat, std::size_t i, Vec3 out, const Box& other, boo
     std::copy_n(found.begin(), count, result.point.begin());
 }
 
-Touch box_box(const Solid& sa, Quat turn_a, const Solid& sb, Quat turn_b, Vec3 offset, float reach) {
+Touch box_box(const Solid& sa, Quat turn_a, const Solid& sb, Quat turn_b, Vec3 offset, float reach, Fine fine) {
     const Box a = box_of(sa, turn_a, {}), b = box_of(sb, turn_b, offset);
     std::array<std::array<float, 3>, 3> r, wide;  // how the axes of a and b lie to each other
     for (std::size_t i = 0; i < 3; ++i) {
@@ -108,13 +108,13 @@ Touch box_box(const Solid& sa, Quat turn_a, const Solid& sb, Quat turn_b, Vec3 o
     Vec3 face_out, edge_out;
     bool apart = false;
     const auto allowed = [&](Vec3 away) { return !through_covered(a.axis, a.covered, away) && !through_covered(b.axis, b.covered, Vec3{} - away); };
+    const float stay = fine.of(0.001f);  // of two that are as good, the first, or it would change from step to step
     const auto try_face = [&](std::size_t number, Vec3 axis, float gap) {
         const Vec3 away = dot(axis, offset) < 0 ? Vec3{} - axis : axis;
         const bool may = allowed(away);
         // Beside a covered face and not yet over it: the neighbour that covers it is responsible.
         apart = apart || gap > reach || (gap > 0 && !may);
-        constexpr float kStay = 0.001f;  // of two that are as good, the first, or it would change from step to step
-        if (may && gap > best_face + kStay) {
+        if (may && gap > best_face + stay) {
             best_face = gap, face = number, face_out = away;
         }
     };
@@ -147,8 +147,8 @@ Touch box_box(const Solid& sa, Quat turn_a, const Solid& sb, Quat turn_b, Vec3 o
     if (apart || (best_face == kNone && best_edge == kNone)) {
         return result;
     }
-    constexpr float kFaceIsBetter = 0.004f;  // a face gives up to four points and rests quietly, an edge gives one
-    if (best_edge > best_face + kFaceIsBetter) {
+    const float face_is_better = fine.of(0.004f);  // it gives up to four points and rests quietly, an edge gives one
+    if (best_edge > best_face + face_is_better) {
         // The two edges that meet, and the points on them that are nearest to each other.
         Vec3 on_a, on_b = offset;
         for (std::size_t k = 0; k < 3; ++k) {
@@ -178,26 +178,26 @@ Touch box_box(const Solid& sa, Quat turn_a, const Solid& sb, Quat turn_b, Vec3 o
     return result;
 }
 
-Touch ball_ball(const Solid& a, const Solid& b, Vec3 offset, float reach) {
+Touch ball_ball(const Solid& a, const Solid& b, Vec3 offset, float reach, Fine fine) {
     Touch result;
     const float far = std::sqrt(dot(offset, offset)), gap = far - a.half.x - b.half.x;
     if (gap > reach) {
         return result;
     }
-    result.away = far > 1e-6f ? offset * (1 / far) : Vec3{0, 1, 0};
+    result.away = far > 1e-6f * fine.by ? offset * (1 / far) : Vec3{0, 1, 0};
     result.count = 1;
     const Vec3 at = result.away * (a.half.x + gap / 2);
     result.point[0] = {at, at - offset, gap, 0};
     return result;
 }
 
-Touch box_ball(const Solid& box, Quat turn, const Solid& ball, Vec3 offset, float reach) {
+Touch box_ball(const Solid& box, Quat turn, const Solid& ball, Vec3 offset, float reach, Fine fine) {
     Touch result;
     const Vec3 in = turned(back(turn), offset);  // the ball's middle as the box sees it
     const Vec3 near{std::clamp(in.x, -box.half.x, box.half.x), std::clamp(in.y, -box.half.y, box.half.y), std::clamp(in.z, -box.half.z, box.half.z)};
     Vec3 out = in - near;
     float far = std::sqrt(dot(out, out));
-    if (far > 1e-6f) {
+    if (far > 1e-6f * fine.by) {
         out = out * (1 / far);
     } else {  // its middle is inside: out through the nearest face that is free
         float least = std::numeric_limits<float>::infinity();
@@ -248,10 +248,10 @@ Vec3 outside(const Solid& solid) {
     return h;
 }
 
-Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offset, float reach) {
+Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offset, float reach, Fine fine) {
     // Each pair is worked out one way round only: a box comes first, then a ball.
     if (a.shape > b.shape) {
-        Touch t = touch(b, turn_b, a, turn_a, Vec3{} - offset, reach);
+        Touch t = touch(b, turn_b, a, turn_a, Vec3{} - offset, reach, fine);
         t.away = Vec3{} - t.away;
         for (TouchPoint& p : t.point) {
             std::swap(p.on_a, p.on_b);
@@ -259,12 +259,12 @@ Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offse
         return t;
     }
     if (b.shape == Shape::capsule) {
-        return touch_capsule(a, turn_a, b, turn_b, offset, reach);
+        return touch_capsule(a, turn_a, b, turn_b, offset, reach, fine);
     }
     if (a.shape == Shape::ball) {
-        return ball_ball(a, b, offset, reach);
+        return ball_ball(a, b, offset, reach, fine);
     }
-    return b.shape == Shape::box ? box_box(a, turn_a, b, turn_b, offset, reach) : box_ball(a, turn_a, b, offset, reach);
+    return b.shape == Shape::box ? box_box(a, turn_a, b, turn_b, offset, reach, fine) : box_ball(a, turn_a, b, offset, reach, fine);
 }
 
 }  // namespace engine::rigid

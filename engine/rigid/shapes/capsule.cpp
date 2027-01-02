@@ -12,12 +12,12 @@ namespace engine::rigid {
 
 namespace {
 
-constexpr float kNothing = 1e-6f;     // metres: no direction can be told from less
+constexpr float kNothing = 1e-6f;     // metres: no direction can be told from less. These lengths are for bodies of a metre, see Fine
 constexpr float kCrosses = 1e-3f;     // metres: two lines so near cross each other, and lead apart across both
 constexpr float kNearer = 5e-4f;      // metres
 constexpr float kLiesFlat = 0.9999f;  // cosine: so nearly along a face, both ends of the line carry
 
-Touch ball_capsule(const Solid& ball, Vec3 line, float skin, Vec3 offset, float reach) {
+Touch ball_capsule(const Solid& ball, Vec3 line, float skin, Vec3 offset, float reach, Fine fine) {
     Touch result;
     const float long_squared = dot(line, line), on = long_squared > 0 ? std::clamp(-dot(offset, line) / long_squared, -1.0f, 1.0f) : 0;
     const Vec3 to = offset + line * on;
@@ -25,22 +25,22 @@ Touch ball_capsule(const Solid& ball, Vec3 line, float skin, Vec3 offset, float 
     if (gap > reach) {
         return result;
     }
-    result.away = far > kNothing ? to * (1 / far) : Vec3{0, 1, 0};
+    result.away = far > kNothing * fine.by ? to * (1 / far) : Vec3{0, 1, 0};
     result.count = 1;
     const Vec3 at = result.away * (ball.half.x + gap / 2);
     result.point[0] = {at, at - offset, gap, 0};
     return result;
 }
 
-Touch capsule_capsule(Vec3 first, float first_skin, Vec3 second, float second_skin, Vec3 offset, float reach) {
+Touch capsule_capsule(Vec3 first, float first_skin, Vec3 second, float second_skin, Vec3 offset, float reach, Fine fine) {
     Touch result;
     const Nearest n = nearest_of_lines(first, second, offset);
     const float far = std::sqrt(dot(n.between, n.between));
     if (far - first_skin - second_skin > reach) {
         return result;
     }
-    result.away = far > kNothing ? n.between * (1 / far) : Vec3{0, 1, 0};
-    if (const Vec3 crossing = cross(first, second); far < kCrosses && dot(crossing, crossing) > kNothing) {
+    result.away = far > kNothing * fine.by ? n.between * (1 / far) : Vec3{0, 1, 0};
+    if (const Vec3 crossing = cross(first, second); far < fine.of(kCrosses) && dot(crossing, crossing) > kNothing * (fine.by * fine.by) * (fine.by * fine.by)) {
         result.away = unit(crossing) * (dot(crossing, offset) < 0 ? -1.0f : 1.0f);
     }
     const auto put = [&](float on_first, float on_second, std::uint32_t name) {
@@ -66,7 +66,7 @@ Touch capsule_capsule(Vec3 first, float first_skin, Vec3 second, float second_sk
     return result;
 }
 
-Touch box_capsule(const Solid& box, Quat turn, Vec3 world_line, float skin, Vec3 offset, float reach) {
+Touch box_capsule(const Solid& box, Quat turn, Vec3 world_line, float skin, Vec3 offset, float reach, Fine fine) {
     Touch result;
     const Quat in = back(turn);
     const Vec3 middle = turned(in, offset), line = turned(in, world_line);  // as the box sees them
@@ -84,7 +84,7 @@ Touch box_capsule(const Solid& box, Quat turn, Vec3 world_line, float skin, Vec3
     const float on = low == -1 ? -1.0f : high == 1 ? 1.0f : (low + high) / 2;
     Vec3 away = out_of_box(on);
     const float far = std::sqrt(dot(away, away));
-    if (far > kNothing) {
+    if (far > kNothing * fine.by) {
         away = away * (1 / far);
         if (far - skin > reach) {
             return result;
@@ -102,8 +102,8 @@ Touch box_capsule(const Solid& box, Quat turn, Vec3 world_line, float skin, Vec3
             try_way(axis, 0);
         }
         for (const Vec3 axis : {Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}}) {
-            if (const Vec3 across = cross(axis, line); dot(across, across) > kNothing) {
-                try_way(unit(across), 0.004f);  // as with two boxes, a face is better by so much
+            if (const Vec3 across = cross(axis, line); dot(across, across) > kNothing * fine.by * fine.by) {
+                try_way(unit(across), fine.of(0.004f));  // as with two boxes, a face is better by so much
             }
         }
         if (most == -std::numeric_limits<float>::infinity()) {
@@ -133,7 +133,7 @@ Touch box_capsule(const Solid& box, Quat turn, Vec3 world_line, float skin, Vec3
             if (k == i) {
                 continue;
             }
-            if (std::abs(by) < kNothing) {
+            if (std::abs(by) < kNothing * fine.by) {
                 to = std::abs(at) > half ? -2 : to;
                 continue;
             }
@@ -147,7 +147,7 @@ Touch box_capsule(const Solid& box, Quat turn, Vec3 world_line, float skin, Vec3
     }
     // Just beside a face the nearest point is on its edge, and not over it.
     const float nearest = dot(middle + line * on, away) - wide - skin;
-    if (std::all_of(result.point.begin(), result.point.begin() + result.count, [&](const TouchPoint& p) { return nearest < p.gap - kNearer; })) {
+    if (std::all_of(result.point.begin(), result.point.begin() + result.count, [&](const TouchPoint& p) { return nearest < p.gap - fine.of(kNearer); })) {
         put(on, 0);
     }
     return result;
@@ -166,15 +166,15 @@ Nearest nearest_of_lines(Vec3 first, Vec3 second, Vec3 offset) {  // Ericson, "R
     return n;
 }
 
-Touch touch_capsule(const Solid& a, Quat turn_a, const Solid& capsule, Quat turn, Vec3 offset, float reach) {
+Touch touch_capsule(const Solid& a, Quat turn_a, const Solid& capsule, Quat turn, Vec3 offset, float reach, Fine fine) {
     const Vec3 line = turned(turn, {0, capsule.half.y, 0});
     const float skin = capsule.half.x;
     switch (a.shape) {
-        case Shape::ball: return ball_capsule(a, line, skin, offset, reach);
-        case Shape::capsule: return capsule_capsule(turned(turn_a, {0, a.half.y, 0}), a.half.x, line, skin, offset, reach);
+        case Shape::ball: return ball_capsule(a, line, skin, offset, reach, fine);
+        case Shape::capsule: return capsule_capsule(turned(turn_a, {0, a.half.y, 0}), a.half.x, line, skin, offset, reach, fine);
         case Shape::box: break;
     }
-    return box_capsule(a, turn_a, line, skin, offset, reach);
+    return box_capsule(a, turn_a, line, skin, offset, reach, fine);
 }
 
 }  // namespace engine::rigid

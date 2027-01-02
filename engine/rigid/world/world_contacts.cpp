@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <numbers>
 #include <span>
 #include <tuple>
@@ -17,6 +18,7 @@ namespace engine::rigid {
 
 namespace {
 
+// For bodies that are a metre thick, see Rules::finest.
 constexpr float kLook = 0.02f;         // a gap up to which points are kept ready
 constexpr float kSamePlace = 0.02f;    // metres: a point so near to where one was a step ago is that one
 constexpr float kSamePush = 0.95f;     // cosine: of several directions, the one that this was a step ago
@@ -44,7 +46,7 @@ void World::remember(Contact& c, const Contact& was) {
     }
     for (std::size_t i = 0; i < now; ++i) {
         std::size_t nearest = before;
-        float far = kSamePlace;
+        float far = c.fine.of(kSamePlace);
         for (std::size_t m = 0; m < before && !found[i]; ++m) {
             if (const float d = length(was.point[m].on_a - c.point[i].on_a); !given[m] && d < far) {
                 nearest = m, far = d;
@@ -93,7 +95,7 @@ float World::hurries(const Body& b, float seconds) const { return carries(bodies
 World::Bound World::bound_of(std::uint32_t slot, float seconds) const {
     Bound all = just_round(slot);
     if (const Body& b = bodies_[slot]; all.active) {
-        const double ahead = kLook + (length(b.velocity) + length(rules_.gravity) * seconds + length(b.spin) * b.reach + hurries(b, seconds)) * seconds;
+        const double ahead = std::max({kLook * size_of(b), kRoundedOff * b.reach, unsure_}) + (length(b.velocity) + length(rules_.gravity) * seconds + length(b.spin) * b.reach + hurries(b, seconds)) * seconds;
         all.x0 -= ahead, all.y0 -= ahead, all.z0 -= ahead, all.x1 += ahead, all.y1 += ahead, all.z1 += ahead;
     }
     return all;
@@ -148,10 +150,17 @@ void World::find_pairs(float seconds) {
     std::ranges::sort(pairs_);  // in one order, whatever the sorting along x did: the solver's result depends on it
 }
 
+// By the smaller one of those that can move: a coin that lies on the floor of a house is still a coin.
+Fine World::fine_of(const Body& a, const Body& b) const {
+    const auto size = [&](const Body& body) { return bodies_[body.lead].per_kilo > 0 ? size_of(body) : std::numeric_limits<float>::infinity(); };
+    const float least = std::min(size(a), size(b));
+    return {std::isinf(least) ? 1 : least, std::max(kRoundedOff * std::max(a.reach, b.reach), unsure_)};
+}
+
 // The gap up to which two bodies could close in within this step.
 float World::look_ahead(const Body& a, const Body& b, float seconds) const {
     const float nearing = length(b.velocity - a.velocity) + length(rules_.gravity) * seconds + length(a.spin) * a.reach + length(b.spin) * b.reach + hurries(a, seconds) + hurries(b, seconds);
-    return kLook + nearing * seconds;
+    return fine_of(a, b).of(kLook) + nearing * seconds;
 }
 
 // A contact pushes as if both were endless flat walls there. That is right for two that will meet, but one that is fast is stopped by the nearest
@@ -166,7 +175,7 @@ bool World::flies_past(const Body& a, const Body& b, const Touch& t, float secon
     if (dot(way, way) <= thin * thin || std::ranges::any_of(t.point.begin(), t.point.begin() + t.count, [&](const TouchPoint& p) { return p.gap < thin; })) {
         return false;
     }
-    const float unsure = kLook + (length(rules_.gravity) * seconds + length(a.spin) * a.reach + length(b.spin) * b.reach + (whirled(a) + whirled(b)) * seconds) * seconds + length(pull) * (0.125f + finer / 2);
+    const float unsure = fine_of(a, b).of(kLook) + (length(rules_.gravity) * seconds + length(a.spin) * a.reach + length(b.spin) * b.reach + (whirled(a) + whirled(b)) * seconds) * seconds + length(pull) * (0.125f + finer / 2);
     constexpr float kMostExact = 1e6f;
     Places looked{.most = rules_.exact ? kMostExact : Places{}.most};
     const bool meets = touches_on_way(a.solid, a.where, b.solid, {b.where.at + way, b.where.turn}, way, unsure, &looked);
@@ -193,7 +202,7 @@ void World::touch_grounds(float seconds, Jobs* jobs) {
         const Body &a = bodies_[pair >> 32], &b = bodies_[static_cast<std::uint32_t>(pair)];
         const Body &land = a.ground ? a : b, &body = a.ground ? b : a;
         const Quat in = back(land.where.turn);
-        land.ground->touch(body.solid, in * body.where.turn, engine::turned(in, body.where.at - land.where.at), look_ahead(a, b, seconds), found);
+        land.ground->touch(body.solid, in * body.where.turn, engine::turned(in, body.where.at - land.where.at), look_ahead(a, b, seconds), found, fine_of(a, b));
         for (Touch& t : found) {
             t.away = engine::turned(land.where.turn, t.away);
             for (int i = 0; i < t.count; ++i) {
@@ -233,11 +242,16 @@ void World::find_contacts(float seconds, Jobs* jobs) {
         const Vec3 more_a = from_lead({c.limb_a, 0}), more_b = from_lead({c.limb_b, 0});
         // touch() gives the point halfway between the two. While they are still far apart that is far from both, and a push there is one on a long lever:
         // of fast spin that makes ever more, from nothing, a ball of 5 cm by another one 2 m away. So those are pushed where their own surface is.
+        // And of something small even if it does not spin: the first push turns it, on a lever longer than itself, and the next one finds the point elsewhere.
+        // Not what hangs on a joint: in three of sixty piles of people that tore somebody apart, and why is not known.
         const bool whirls = std::max(length(bodies_[c.a].spin), length(bodies_[c.b].spin)) * seconds > std::numbers::pi_v<float> / 4 * static_cast<float>(rules_.parts);
+        const bool joined = bodies_[c.a].family != UINT32_MAX || bodies_[c.b].family != UINT32_MAX;
+        const auto wide = [&](std::uint32_t lead, std::uint32_t limb) { return bodies_[lead].per_kilo > 0 ? bodies_[limb].reach : std::numeric_limits<float>::infinity(); };
+        const float smaller = std::min(wide(c.a, c.limb_a), wide(c.b, c.limb_b));
         for (int i = 0; i < t.count; ++i) {
             const TouchPoint& from = t.point[static_cast<std::size_t>(i)];
             Contact::Point& p = c.point[static_cast<std::size_t>(i)];
-            const Vec3 half = whirls && from.gap > kLook ? t.away * (from.gap / 2) : Vec3{};
+            const Vec3 half = (whirls || (!joined && from.gap > smaller)) && from.gap > c.fine.of(kLook) ? t.away * (from.gap / 2) : Vec3{};
             p.on_a = from.on_a + more_a - half, p.on_b = from.on_b + more_b + half, p.gap = from.gap, p.name = from.name;
         }
     };
@@ -254,6 +268,7 @@ void World::find_contacts(float seconds, Jobs* jobs) {
             Contact& c = contacts_.emplace_back();
             c.limb_a = static_cast<std::uint32_t>(pair >> 32), c.limb_b = static_cast<std::uint32_t>(pair);
             c.a = bodies_[c.limb_a].lead, c.b = bodies_[c.limb_b].lead;
+            c.fine = fine_of(bodies_[c.limb_a], bodies_[c.limb_b]);
             last_.push_back(last);
             return c;
         };
@@ -274,7 +289,7 @@ void World::find_contacts(float seconds, Jobs* jobs) {
             return;
         }
         if (!a.ground && !b.ground) {
-            const Touch t = touch(a.solid, a.where.turn, b.solid, b.where.turn, b.where.at - a.where.at, look_ahead(a, b, seconds));
+            const Touch t = touch(a.solid, a.where.turn, b.solid, b.where.turn, b.where.at - a.where.at, look_ahead(a, b, seconds), c.fine);
             write_down(c, t);
             if (t.count > 0 && flies_past(a, b, t, seconds, c.places)) {
                 c.count = 0;

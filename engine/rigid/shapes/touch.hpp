@@ -1,6 +1,7 @@
 // Where two shapes touch. Only geometry: no speeds, no forces.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
@@ -34,11 +35,18 @@ struct Touch {
     bool full = false;  // it has more corners than outline.hpp holds, and some were left out
 };
 
+// How exactly is exactly enough. The lengths that say so are written down for bodies of a metre. Between a grain and a table they are smaller, between two houses
+// larger, `by` times; but never less than `least` metres, or the rounding of a float so far from the middles would decide.
+struct Fine {
+    float by = 1, least = 0;
+    constexpr float of(float metres) const { return std::max(metres * by, least); }
+};
+
 // Half as wide as the shape is along its own axes.
 Vec3 outside(const Solid& solid);
 float volume(const Solid& solid);
 
 // Points whose gap is below `reach`. `b` lies at `offset` from a.
-Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offset, float reach);
+Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offset, float reach, Fine fine = {});
 
 }  // namespace engine::rigid

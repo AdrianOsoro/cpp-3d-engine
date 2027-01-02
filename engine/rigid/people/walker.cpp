@@ -30,12 +30,12 @@ Solid upright(float radius, float height) { return {.shape = Shape::capsule, .ha
 }  // namespace
 
 Walker::Walker(Place feet, WalkerRules rules)
-    : rules_(rules), solid_(upright(rules.radius, rules.height)), height_(rules.height), level_(trig::cos(rules.steepest)), where_{feet + Vec3{0, rules.height / 2 + kApart, 0}, {}} {}
+    : rules_(rules), solid_(upright(rules.radius, rules.height)), height_(rules.height), level_(trig::cos(rules.steepest)), where_{feet + Vec3{0, rules.height / 2 + kApart * rules.size(), 0}, {}} {}
 
-Place Walker::feet() const { return where_.at + Vec3{0, -(height_ / 2 + kApart), 0}; }
+Place Walker::feet() const { return where_.at + Vec3{0, -(height_ / 2 + kApart * rules_.size()), 0}; }
 
 void Walker::push_others(World& world, Vec3 wished, float seconds) {
-    look(world, kTouches);
+    look(world, kTouches * rules_.size());
     BodyId under;
     for (const Meeting& m : near_) {
         const float mass = world.mass(m.body);
@@ -73,8 +73,8 @@ void Walker::crouch(const World& world, bool wanted) {
     const Transform where{where_.at + Vec3{0, (height - height_) / 2, 0}, {}};
     if (height > height_) {
         near_.clear();
-        world.meet(solid, where, 0, near_);
-        if (std::ranges::any_of(near_, [](const Meeting& m) { return m.gap < -kApart / 2; })) {
+        world.meet(solid, where, 0, near_, {}, {.by = rules_.size()});
+        if (std::ranges::any_of(near_, [&](const Meeting& m) { return m.gap < -kApart * rules_.size() / 2; })) {
             return;
         }
     }

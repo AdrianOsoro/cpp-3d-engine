@@ -76,7 +76,7 @@ std::optional<Met> World::first_on(Place from, Vec3 way, float radius, const Ask
     return met;
 }
 
-void World::meet(const Solid& solid, const Transform& where, float reach, std::vector<Meeting>& out, const Asking& asking) const {
+void World::meet(const Solid& solid, const Transform& where, float reach, std::vector<Meeting>& out, const Asking& asking, Fine fine) const {
     std::vector<Touch> found;
     const float around = length(outside(solid)) + reach;
     const Vec3 all_round{around, around, around};
@@ -89,9 +89,9 @@ void World::meet(const Solid& solid, const Transform& where, float reach, std::v
         found.clear();
         if (b.ground) {
             const Quat in = back(b.where.turn);
-            b.ground->touch(solid, in * where.turn, engine::turned(in, offset), reach, found);
+            b.ground->touch(solid, in * where.turn, engine::turned(in, offset), reach, found, fine);
         } else {
-            found.push_back(rigid::touch(b.solid, b.where.turn, solid, where.turn, offset, reach));
+            found.push_back(rigid::touch(b.solid, b.where.turn, solid, where.turn, offset, reach, fine));
         }
         for (const Touch& t : found) {
             const auto to_world = [&](Vec3 v) { return b.ground ? engine::turned(b.where.turn, v) : v; };

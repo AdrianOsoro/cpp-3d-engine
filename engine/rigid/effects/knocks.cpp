@@ -31,6 +31,7 @@ const std::vector<Knock>& Knocks::find(const World& world, float from) {
                 const Vec3 now = world.velocity(b) + cross(world.spin(b), point.on_b) - world.velocity(a) - cross(world.spin(a), point.on_a);
                 knock.speed = -point.coming, knock.at = world.where(a).at + point.on_a;
                 comes_on = -dot(now, contact.away) > from;
+                knock.back = std::max(0.0f, dot(now, contact.away));
             }
         }
         if (knock.push <= 0) {

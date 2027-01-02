@@ -10,6 +10,7 @@
 namespace engine::rigid {
 
 namespace {
+// For bodies that are a metre thick, see Rules::finest.
 constexpr float kStill = 0.05f;        // metres a second at the farthest corner
 constexpr float kTrembles = 0.01f;     // metres: a jointed body that stays within that is still as well, however fast
 constexpr float kStillFor = 0.5f;      // seconds
@@ -59,7 +60,7 @@ void World::wake_stirred() {
         }
         const auto faster = [&](const Load& l) { return (l.force - rules_.gravity * l.along) * (b.per_kilo / (1 + l.along * b.per_kilo)); };
         const auto whirls = [&](const Load& l) { return b.loose * l.turning * (1 / (1 + l.along * b.per_kilo)); };
-        if (length(faster(b.asked) - faster(b.bore)) + length(whirls(b.asked) - whirls(b.bore)) * b.reach > kStill / kStillFor) {
+        if (length(faster(b.asked) - faster(b.bore)) + length(whirls(b.asked) - whirls(b.bore)) * b.reach > kStill * std::sqrt(size_of(b)) / kStillFor) {
             wake_group(slot);
         }
     }
@@ -121,7 +122,7 @@ void World::fall_asleep(float seconds) {
     for (const std::uint32_t i : moving_) {
         Body& b = bodies_[i];
         // Slow, or going nowhere: where a joint wants one thing and an edge another, a hand may tremble for ever.
-        const bool slow = length(b.velocity) + length(b.spin) * b.reach < kStill;
+        const bool slow = length(b.velocity) + length(b.spin) * b.reach < kStill * std::sqrt(size_of(b));
         const bool jointed = b.family != UINT32_MAX;
         const float turned = !jointed ? 0 : 2 * trig::acos(std::min(std::abs((back(b.rests.turn) * b.where.turn).w), 1.0f));
         if (slow || (jointed && length(b.where.at - b.rests.at) + turned * b.reach < kTrembles)) {
