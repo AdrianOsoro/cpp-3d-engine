@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <vector>
 
 #include "engine/base/handles.hpp"
 #include "engine/base/jobs.hpp"
@@ -48,6 +49,9 @@ public:
     // As it is, if the card reads such blocks, and otherwise with four bytes for each point. A relief always so: its light is worked out from four numbers, which are two layers here.
     TextureHandle keep(const PackedTexture& packed);
     void take_packed(bool wanted) { packed_ = wanted; }  // false: from now on as if the card could not. To compare the two
+    // The same, with the smaller ones of each layer made already, see with_smaller_ones().
+    TextureHandle keep(std::span<const std::vector<Image>> layers);
+    TextureHandle keep(std::span<const std::vector<Relief>> layers);
     void forget(TextureHandle textures);
     // Others in their place from the next picture on, of any size. False, and nothing happens, if there are none of this kind: colours stay colours, and so on.
     bool change(TextureHandle textures, std::span<const Image> to);

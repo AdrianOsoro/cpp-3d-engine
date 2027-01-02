@@ -2,12 +2,15 @@
 // This header brings nothing of engine/voxel along, so that a game without cells can draw too. See screen.hpp.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <variant>
+#include <vector>
 
 #include "engine/platform/draw_item.hpp"
 #include "engine/view/camera.hpp"
@@ -83,6 +86,20 @@ public:
     // again; the fourth number says how much that counts: 255 for grains, little for bricks, which would look like stains. Their reliefs make the faces look uneven: their right is x, or z on what looks east or west,
     // and their down is y, or z on floors. A painter that cannot draw them shows the plain colour.
     virtual void use_patterns(const Patterns&) {}
+    // The same for whoever has made their smaller ones beside the frames, so that no frame waits for that.
+    // Throws std::invalid_argument if one has not even its largest.
+    virtual void use_ready_patterns(const PatternLevels& all) {
+        const auto largest = [](const auto& levels) {
+            if (levels.empty()) {
+                throw std::invalid_argument("a pattern without a picture");
+            }
+            return levels.front();
+        };
+        Patterns patterns;
+        std::ranges::transform(all.images, std::back_inserter(patterns.images), largest);
+        std::ranges::transform(all.reliefs, std::back_inserter(patterns.reliefs), largest);
+        use_patterns(patterns);  // one that has no use for the smaller ones
+    }
     virtual MeshHandle keep(const Mesh& mesh) = 0;
     // From now on the handle shows nothing, whatever is kept later. To use it still is a mistake, which the log tells.
     virtual void forget(MeshHandle mesh) = 0;

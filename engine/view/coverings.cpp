@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "engine/view/noise.hpp"
+#include "engine/view/to_byte.hpp"
 
 namespace engine {
 
@@ -47,7 +48,7 @@ Covering covering(PointAt point_at) {
             heights.push_back(point.high);
             rough.push_back(point.rough);
             for (const float c : point.colour) {
-                out.rgba.push_back(static_cast<std::uint8_t>(std::lround(std::clamp(c, 0.0F, 1.0F) * 255)));
+                out.rgba.push_back(nearest_byte(std::clamp(c, 0.0F, 1.0F) * 255));
             }
             out.rgba.push_back(255);
         }

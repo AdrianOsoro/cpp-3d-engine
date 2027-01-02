@@ -96,23 +96,37 @@ KeptTextures sent(SDL_GPUDevice* device, const Layers& layers, PictureKind kind,
     return out;
 }
 
+// `all`: of each layer all its levels, as with_smaller_ones() gives them.
 template <typename Kind>
-KeptTextures sent(SDL_GPUDevice* device, std::span<const Kind> layers) {
-    if (layers.empty()) {
+KeptTextures sent(SDL_GPUDevice* device, std::span<const std::vector<Kind>> all) {
+    if (all.empty() || all[0].empty()) {
         throw std::invalid_argument("textures without a picture");
     }
-    std::vector<std::vector<Kind>> all;
+    const Kind& largest = all[0][0];
     Layers to;
-    for (const Kind& layer : layers) {
-        if (layer.width != layers[0].width || layer.height != layers[0].height) {
+    for (const std::vector<Kind>& levels : all) {
+        if (levels.size() != all[0].size() || levels[0].width != largest.width || levels[0].height != largest.height) {
             throw std::invalid_argument("the pictures of one array have different sizes");
         }
         std::vector<Size>& sizes = to.emplace_back();
-        for (const Kind& one : all.emplace_back(with_smaller_ones(layer))) {  // what these lists hold stays where it is when they move
-            sizes.push_back({one.width, one.height, bytes_of(one)});
+        for (const Kind& level : levels) {
+            must_fit(level);
+            sizes.push_back({level.width, level.height, bytes_of(level)});
         }
     }
-    return sent(device, to, kind_of(layers[0]), plain_format(kind_of(layers[0])));
+    return sent(device, to, kind_of(largest), plain_format(kind_of(largest)));
+}
+
+template <typename Kind>
+KeptTextures sent(SDL_GPUDevice* device, std::span<const Kind> layers) {
+    std::vector<std::vector<Kind>> all;
+    for (const Kind& layer : layers) {
+        if (layer.width != layers[0].width || layer.height != layers[0].height) {
+            throw std::invalid_argument("the pictures of one array have different sizes");  // before any work is done
+        }
+        all.push_back(with_smaller_ones(layer));
+    }
+    return sent(device, std::span<const std::vector<Kind>>(all));
 }
 
 }  // namespace
@@ -163,6 +177,8 @@ TextureHandle Textures::add(Kept&& made) {
 }
 TextureHandle Textures::keep(std::span<const Image> layers) { return add(sent(device_, layers)); }
 TextureHandle Textures::keep(std::span<const Relief> layers) { return add(sent(device_, layers)); }
+TextureHandle Textures::keep(std::span<const std::vector<Image>> layers) { return add(sent(device_, layers)); }
+TextureHandle Textures::keep(std::span<const std::vector<Relief>> layers) { return add(sent(device_, layers)); }
 TextureHandle Textures::keep(const NumberImage& numbers) { return add(sent(device_, std::span(&numbers, 1))); }
 TextureHandle Textures::keep(const PackedTexture& packed) { return add(sent_packed(packed)); }
 

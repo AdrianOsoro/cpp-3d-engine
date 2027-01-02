@@ -134,6 +134,7 @@ public:
     // card refuses, everything stays as it was.
     void use_waters(std::span<const Water> waters) override;
     void use_patterns(const Patterns& patterns) override;
+    void use_ready_patterns(const PatternLevels& patterns) override;
     // Water that is no cells, and how long the waves have run. Both stay until told otherwise.
     void lay_waters(std::span<const WaterSurface> surfaces, double seconds);
     void show_edges(const std::optional<BoxEdges>& edges);

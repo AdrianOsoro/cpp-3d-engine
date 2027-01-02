@@ -283,10 +283,18 @@ void CityGame::note_loading() {
         saw_land_ = true;
         std::println("first picture after {:.0f} ms", since_start_.milliseconds());
     }
-    if (!all_there_ && sees_land_ && session_->all_there() && host_.numbers().sky_ready) {
+    if (all_there_) {
+        return;
+    }
+    // Since when each has been there without a break.
+    const auto note = [&](std::optional<double>& since, bool there) { since = there ? since.value_or(since_start_.milliseconds()) : std::optional<double>(); };
+    note(land_since_, sees_land_ && session_->loader().state().all_there());
+    note(light_since_, land_since_ && session_->all_there());
+    note(sky_since_, host_.numbers().sky_ready);
+    if (land_since_ && light_since_ && sky_since_) {
         all_there_ = true;
         test_run_.begin_measuring();
-        std::println("everything in full detail after {:.0f} ms", since_start_.milliseconds());
+        std::println("everything in full detail after {:.0f} ms: the land after {:.0f}, its light after {:.0f}, the sky after {:.0f}", since_start_.milliseconds(), *land_since_, *light_since_, *sky_since_);
     }
 }
 
