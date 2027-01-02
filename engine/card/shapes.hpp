@@ -66,6 +66,7 @@ public:
         Skins::Kept skin;  // only of a shape that bends with bones
         std::uint32_t count = 0;  // of indices
         Caster around{};
+        bool closed = false;  // all round, see is_closed()
         // Only of a shape that changes:
         std::vector<Corners> older;  // where its corners lay. A view holds those of its last picture; the others are free for the next change
         CardTransfer way;

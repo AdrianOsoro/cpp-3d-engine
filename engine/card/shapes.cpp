@@ -339,7 +339,7 @@ void ShapesInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* p
             draw_one(pane, all_.programs().clear, Reads::plain);
             continue;
         }
-        if (maps->both_sides) {  // right for all that is not folded: what looks away lies behind what does not
+        if (maps->both_sides && !shown_[pane.shown].shape->closed) {  // right for all that is not folded: what looks away lies behind what does not. A body counts once
             draw_one(pane, all_.programs().mapped->clear_back, Reads::maps);
         }
         draw_one(pane, all_.programs().mapped->clear, Reads::maps);

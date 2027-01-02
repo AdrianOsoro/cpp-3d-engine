@@ -897,6 +897,22 @@ void test_mirrors(Card& card) {
     CHECK(most <= 2 && least > 5);
 }
 
+// Glass that is closed all round is a body, whether its back is drawn or not: a look goes into it once and out once. Of an open sheet both sides are the same pane.
+void test_closed(Card& card) {
+    Game game(card);
+    for (const bool closed : {true, false}) {
+        Maps maps;
+        maps.rough = 0.1F;
+        const Surface glass{.red = 0.3F, .green = 0.6F, .blue = 0.4F, .clear = 0.8F};
+        const Shape shape = closed ? rounded_box({1, 1, 0.01F}, 0.001F, 8) : sheet();
+        const Picture one = game.picture(shape, with(maps, glass));
+        maps.both_sides = true;
+        const int off = apart(one, game.picture(shape, with(maps, glass)), 0.5F, 0.5F);
+        std::println("glass {} drawn from both sides instead of one: off by {}", closed ? "closed all round" : "in a sheet", off);
+        CHECK(off <= kSame);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -925,5 +941,6 @@ int main() {
     test_other_ways(*card);
     test_in_mirrors(*card);
     test_white_ball(*card);
+    test_closed(*card);
     test_mirrors(*card);
 }

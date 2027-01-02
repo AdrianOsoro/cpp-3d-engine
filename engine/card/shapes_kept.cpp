@@ -45,6 +45,7 @@ ShapeHandle Shapes::keep(const Shape& shape) {
         kept.count = static_cast<std::uint32_t>(shape.triangles.size());
         kept.many = shape.corners.size();
         kept.around = ball_round(shape.corners);
+        kept.closed = is_closed(shape);
     }
     return kept_.add(std::move(kept));
 }

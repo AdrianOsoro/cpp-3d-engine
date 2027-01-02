@@ -1,6 +1,8 @@
 #include "engine/view/shape.hpp"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -65,6 +67,35 @@ void must_fit(const Shape& shape) {
             throw std::invalid_argument("a corner of a shape follows its bones more or less than wholly");
         }
     }
+}
+
+// Every edge has to be there once each way. Corners count as one if they lie in the same place, for a model has several where its pictures meet. Each edge adds a
+// number made of its two ends and takes away that of its way back, so it ends at 0 if all are there. By chance that happens once in 2^64 shapes.
+bool is_closed(const Shape& shape) {
+    const auto mix = [](std::uint64_t sum) {
+        sum = (sum ^ sum >> 30) * 0xbf58476d1ce4e5b9U;
+        sum = (sum ^ sum >> 27) * 0x94d049bb133111ebU;
+        return sum ^ sum >> 31;
+    };
+    const auto place = [&](std::uint32_t corner) {
+        const Vec3 at = shape.corners[corner].at;
+        std::uint64_t sum = 1;
+        for (const float number : {at.x, at.y, at.z}) {
+            sum = mix(sum + std::bit_cast<std::uint32_t>(number + 0.0F));  // -0 becomes 0
+        }
+        return sum;
+    };
+    std::uint64_t left = 0;
+    bool any = false;
+    for (std::size_t i = 0; i + 2 < shape.triangles.size(); i += 3) {
+        const std::array<std::uint64_t, 3> ends{place(shape.triangles[i]), place(shape.triangles[i + 1]), place(shape.triangles[i + 2])};
+        for (std::size_t k = 0; k < 3; ++k) {
+            const std::uint64_t a = ends[k], b = ends[(k + 1) % 3];
+            left += mix(mix(a) + b) - mix(mix(b) + a);
+            any = any || a != b;
+        }
+    }
+    return any && left == 0;
 }
 
 Placement sized(const Placement& at, Vec3 size) {
