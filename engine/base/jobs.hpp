@@ -125,18 +125,32 @@ private:
     struct Link {  // one job waits for one counter
         std::uint32_t job = kNone, next = kNone;
     };
-    void send(std::span<JobCounter* const> first, CallJob call, const void* work, std::size_t bytes, JobCounter* counts);
+    void send(std::span<JobCounter* const> first, CallJob call, const void* work, std::size_t bytes, JobCounter* counts, std::size_t times = 1);
+    bool put(std::span<JobCounter* const> first, CallJob call, const void* work, std::size_t bytes, JobCounter* counts);  // false if it has to wait
     bool do_one(std::unique_lock<std::mutex>& lock, std::uint32_t place);  // one of the row, without the lock meanwhile; false if there is none
     void make_ready(std::uint32_t job);
+    void tell_of_jobs(std::size_t many);  // with the mutex held: that so many more are ready
+    bool something_to_do(std::uint64_t seen) const;
+    bool watch_for_work(std::uint64_t seen);
+    void wake_helpers(std::size_t many);
+    void wait_for_helpers();
     void one_done(JobCounter& counter, std::uint64_t number, std::exception_ptr error);
 
-    std::mutex mutex_;
-    std::condition_variable start_, finished_;
-    Batch batch_;
-    std::uint64_t round_ = 0;  // goes up with each batch, so a worker knows that there is a new one
-    bool open_ = false;        // whether a worker may still join this round
-    std::size_t busy_ = 0;     // workers that have joined it and not finished
-    bool stop_ = false;
+    // Each of these on a cache line of its own, since other threads write it than read what lies beside it.
+    // The door to the batch that runs: how many workers are in it, whether one may still come in, and above that the number of the batch, so that
+    // a worker knows that there is a new one. Nobody needs the mutex to come or go: with many small batches all would stand in line for it.
+    static constexpr std::uint64_t kInside = 0xffff, kOpen = 0x10000, kRound = 0x20000;
+    alignas(64) std::atomic<std::uint64_t> door_ = 0;
+    alignas(64) std::atomic<std::size_t> next_ = 0;
+    alignas(64) std::atomic<std::uint32_t> watching_ = 0;  // workers that have nothing to do but are awake
+    alignas(64) std::atomic<std::uint32_t> ready_ = 0;     // written under the mutex: how many jobs are in the row
+    std::atomic<bool> stop_ = false;
+    Batch batch_;  // written only while nobody is inside and the door is shut
+
+    alignas(64) std::mutex mutex_;
+    std::condition_variable start_;   // for workers that sleep
+    std::condition_variable waited_;  // for whoever sleeps in wait()
+    std::size_t asleep_ = 0, waiting_ = 0;  // how many there are of each
     FirstError failed_;
 
     // Places that are used again and again: once there are enough, no memory is asked for.
@@ -145,8 +159,6 @@ private:
     std::uint32_t free_job_ = kNone, free_link_ = kNone, first_ready_ = kNone, last_ready_ = kNone;
     std::uint64_t sent_ = 0;
     std::atomic<std::int64_t> busy_time_ = 0;  // nanoseconds
-
-    alignas(64) std::atomic<std::size_t> next_ = 0;  // on a cache line of its own: every thread writes it
     std::vector<std::thread> workers_;
 };
 

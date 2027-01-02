@@ -49,6 +49,31 @@ std::uint32_t take_place(std::vector<Place>& places, std::uint32_t& first_free) 
     return std::exchange(first_free, places[first_free].next);
 }
 
+// How long a thread looks for more work before it sleeps. Batches come in quick succession, as in a step of rigid bodies, and waking a thread takes the
+// system 5 to 50 us, more than many of them last. Longer would take time from whoever works beside the frames.
+constexpr std::chrono::microseconds kWatches{10};
+
+inline void rest_a_moment() {
+#if defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#endif
+}
+
+// Looks again and again whether `done` is true, for no longer than that.
+template <typename Done>
+bool watch(const Done& done) {
+    const auto until = std::chrono::steady_clock::now() + kWatches;
+    do {
+        for (int i = 0; i < 16; ++i) {
+            if (done()) {
+                return true;
+            }
+            rest_a_moment();
+        }
+    } while (std::chrono::steady_clock::now() < until);
+    return done();
+}
+
 }  // namespace
 
 Jobs::Jobs(unsigned threads) {
@@ -97,23 +122,44 @@ void Jobs::split(std::size_t count, Call call, void* what) {
         split_in_a_job({call, what, count, job_context});
         return;
     }
-    {
-        const std::scoped_lock lock(mutex_);
-        batch_ = {call, what, count, job_context};
-        failed_ = {};
-        next_ = 0;
-        open_ = true;
-        ++round_;
-    }
-    start_.notify_all();
+    batch_ = {call, what, count, job_context};
+    failed_ = {};
+    next_.store(0, std::memory_order_relaxed);
+    door_.store((door_.load(std::memory_order_relaxed) | kInside | kOpen) + 1 + kOpen);  // the next number, open, nobody inside
+    wake_helpers(std::min<std::size_t>(count, threads()) - 1);
     take_part(batch_, next_, failed_);
     const Timed timed("wait for jobs");
     // All is done or being done. Whoever has not woken up yet need not come any more: on a busy computer that takes milliseconds.
-    std::unique_lock lock(mutex_);
-    open_ = false;
-    finished_.wait(lock, [this] { return busy_ == 0; });
+    door_.fetch_and(~kOpen);
+    wait_for_helpers();
     if (failed_.error) {
         std::rethrow_exception(std::exchange(failed_.error, nullptr));
+    }
+}
+
+// As many as there is work for, and not those who are awake and see it by themselves.
+void Jobs::wake_helpers(std::size_t many) {
+    std::size_t sleepers = 0;
+    {
+        const std::scoped_lock lock(mutex_);  // whoever is about to sleep has either seen the open door or sleeps by now
+        sleepers = asleep_;
+    }
+    many -= std::min<std::size_t>(many, watching_.load());
+    if (many >= sleepers) {
+        start_.notify_all();
+        return;
+    }
+    for (; many > 0; --many) {
+        start_.notify_one();
+    }
+}
+
+void Jobs::wait_for_helpers() {
+    const auto gone = [this] { return (door_.load(std::memory_order_acquire) & kInside) == 0; };
+    if (!watch(gone)) {
+        for (std::uint64_t now = door_.load(); (now & kInside) != 0; now = door_.load()) {
+            door_.wait(now);
+        }
     }
 }
 
@@ -122,9 +168,9 @@ void Jobs::split_in_a_job(const Batch& batch) {
     std::atomic<std::size_t> next = 0;
     FirstError failed;
     JobCounter helpers;
-    for (std::size_t i = std::min<std::size_t>(batch.count, threads()); i > 1; --i) {
-        run([this, &batch, &next, &failed] { take_part(batch, next, failed); }, &helpers);
-    }
+    const auto help = [this, &batch, &next, &failed] { take_part(batch, next, failed); };
+    using Help = decltype(help);
+    send({}, [](void* what) { (*static_cast<Help*>(what))(); }, &help, sizeof(Help), &helpers, std::min<std::size_t>(batch.count, threads()) - 1);
     take_part(batch, next, failed);
     wait(helpers);
     if (failed.error) {
@@ -147,56 +193,99 @@ void Jobs::take_part(const Batch& batch, std::atomic<std::size_t>& next, FirstEr
     }
 }
 
+bool Jobs::something_to_do(std::uint64_t seen) const {
+    const std::uint64_t door = door_.load(std::memory_order_relaxed);
+    return ((door & kOpen) != 0 && door / kRound != seen) || ready_.load(std::memory_order_relaxed) != 0 || stop_.load(std::memory_order_relaxed);
+}
+
+bool Jobs::watch_for_work(std::uint64_t seen) {
+    ++watching_;
+    const bool found = watch([&] { return something_to_do(seen); });
+    --watching_;
+    return found;
+}
+
 void Jobs::work_loop() {
     std::uint64_t seen = 0;
-    std::unique_lock lock(mutex_);
+    bool worked = false;  // only after work it is likely that more comes soon
     while (true) {
-        start_.wait(lock, [&] { return stop_ || (open_ && round_ != seen) || first_ready_ != kNone; });
-        if (open_ && round_ != seen) {  // before single jobs: a whole frame waits for it
-            seen = round_;
-            const Batch batch = batch_;
-            ++busy_;
-            lock.unlock();
-            take_part(batch, next_, failed_);
-            lock.lock();
-            if (--busy_ == 0) {
-                finished_.notify_one();
+        std::uint64_t door = door_.load();
+        while ((door & kOpen) != 0 && door / kRound != seen) {  // before single jobs: a whole frame waits for it
+            if (door_.compare_exchange_weak(door, door + 1)) {
+                seen = door / kRound;
+                take_part(batch_, next_, failed_);
+                if (((door_.fetch_sub(1) - 1) & (kInside | kOpen)) == 0) {
+                    door_.notify_one();
+                }
+                worked = true;
+                door = door_.load();
             }
-        } else if (!do_one(lock, first_ready_) && stop_) {
+        }
+        if (std::exchange(worked, false) && ready_.load(std::memory_order_relaxed) == 0 && watch_for_work(seen)) {
+            continue;
+        }
+        std::unique_lock lock(mutex_);
+        if (do_one(lock, first_ready_)) {
+            worked = true;
+            continue;
+        }
+        if (stop_) {
             return;
         }
+        ++asleep_;
+        start_.wait(lock, [&] { return something_to_do(seen); });
+        --asleep_;
     }
 }
 
-void Jobs::send(std::span<JobCounter* const> first, CallJob call, const void* work, std::size_t bytes, JobCounter* counts) {
-    {
-        const std::scoped_lock lock(mutex_);
-        const std::uint32_t place = take_place(jobs_, free_job_);
-        Job& job = jobs_[place];
-        std::memcpy(job.work, work, bytes);
-        job.call = call;
-        job.counts = counts;
-        job.context = job_context;
-        job.number = ++sent_;
-        job.missing = 0;
-        job.error = nullptr;
-        for (JobCounter* const counter : first) {
-            if (!counter->done()) {
-                const std::uint32_t link = take_place(links_, free_link_);
-                links_[link] = {place, std::exchange(counter->waiting_, link)};
-                ++job.missing;
-            } else if (counter->error_ && (!job.error || counter->error_of_ < job.error_of)) {
-                job.error = counter->error_;
-                job.error_of = counter->error_of_;
-            }
-        }
-        counts->left_.store(counts->left_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
-        if (job.missing > 0) {
-            return;
-        }
-        make_ready(place);
+void Jobs::send(std::span<JobCounter* const> first, CallJob call, const void* work, std::size_t bytes, JobCounter* counts, std::size_t times) {
+    const std::scoped_lock lock(mutex_);
+    std::size_t ready = 0;
+    for (; times > 0; --times) {
+        ready += put(first, call, work, bytes, counts) ? 1 : 0;
     }
-    start_.notify_one();
+    tell_of_jobs(ready);
+}
+
+bool Jobs::put(std::span<JobCounter* const> first, CallJob call, const void* work, std::size_t bytes, JobCounter* counts) {
+    const std::uint32_t place = take_place(jobs_, free_job_);
+    Job& job = jobs_[place];
+    std::memcpy(job.work, work, bytes);
+    job.call = call;
+    job.counts = counts;
+    job.context = job_context;
+    job.number = ++sent_;
+    job.missing = 0;
+    job.error = nullptr;
+    for (JobCounter* const counter : first) {
+        if (!counter->done()) {
+            const std::uint32_t link = take_place(links_, free_link_);
+            links_[link] = {place, std::exchange(counter->waiting_, link)};
+            ++job.missing;
+        } else if (counter->error_ && (!job.error || counter->error_of_ < job.error_of)) {
+            job.error = counter->error_;
+            job.error_of = counter->error_of_;
+        }
+    }
+    counts->left_.store(counts->left_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+    if (job.missing > 0) {
+        return false;
+    }
+    make_ready(place);
+    return true;
+}
+
+void Jobs::tell_of_jobs(std::size_t many) {
+    if (many == 0) {
+        return;
+    }
+    const std::uint32_t all = ready_.load(std::memory_order_relaxed), awake = watching_.load();  // each of these takes one, and not one of each that is sent
+    for (std::size_t i = std::min({many, asleep_, std::size_t{all - std::min(all, awake)}}); i > 0; --i) {
+        start_.notify_one();
+    }
+    if (waiting_ > 0) {  // they work too, and perhaps nobody else is free
+        many > 1 ? waited_.notify_all() : waited_.notify_one();
+    }
 }
 
 // To the end of the row.
@@ -205,6 +294,7 @@ void Jobs::make_ready(std::uint32_t job) {
     jobs_[job].next = kNone;
     (last_ready_ == kNone ? first_ready_ : jobs_[last_ready_].next) = job;
     last_ready_ = job;
+    ready_.store(ready_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
 }
 
 bool Jobs::do_one(std::unique_lock<std::mutex>& lock, std::uint32_t place) {
@@ -215,6 +305,7 @@ bool Jobs::do_one(std::unique_lock<std::mutex>& lock, std::uint32_t place) {
     (job.before == kNone ? first_ready_ : jobs_[job.before].next) = job.next;
     (job.next == kNone ? last_ready_ : jobs_[job.next].before) = job.before;
     jobs_[place].next = std::exchange(free_job_, place);
+    ready_.store(ready_.load(std::memory_order_relaxed) - 1, std::memory_order_relaxed);
     lock.unlock();
     if (!job.error) {
         const Timed timed("job");
@@ -239,6 +330,7 @@ void Jobs::one_done(JobCounter& counter, std::uint64_t number, std::exception_pt
     }
     error = nullptr;  // let go of now: afterwards it belongs to those who wait, and they may be done with it before this thread goes on
     const std::uint32_t left = counter.left_.load(std::memory_order_relaxed) - 1;
+    std::size_t ready = 0;
     if (left == 0) {
         for (std::uint32_t link = std::exchange(counter.waiting_, kNone); link != kNone;) {
             Job& job = jobs_[links_[link].job];
@@ -248,6 +340,7 @@ void Jobs::one_done(JobCounter& counter, std::uint64_t number, std::exception_pt
             }
             if (--job.missing == 0) {
                 make_ready(links_[link].job);
+                ++ready;
             }
             const std::uint32_t next = links_[link].next;
             links_[link].next = std::exchange(free_link_, link);
@@ -256,7 +349,10 @@ void Jobs::one_done(JobCounter& counter, std::uint64_t number, std::exception_pt
     }
     counter.left_.store(left, std::memory_order_release);
     if (left == 0) {
-        start_.notify_all();  // for those that may begin now, and for whoever waits for this counter
+        tell_of_jobs(ready);
+        if (waiting_ > 0) {
+            waited_.notify_all();
+        }
     }
 }
 
@@ -266,7 +362,15 @@ void Jobs::wait(JobCounter& counter) {
         std::unique_lock lock(mutex_);
         while (!counter.done()) {
             if (!do_one(lock, last_ready_)) {  // the newest is likely to be what this waits for; in the other order waiting jobs would pile up on one stack
-                start_.wait(lock, [&] { return counter.done() || first_ready_ != kNone; });
+                lock.unlock();
+                const bool found = watch([&] { return counter.done() || ready_.load(std::memory_order_relaxed) != 0; });
+                lock.lock();
+                if (found) {
+                    continue;
+                }
+                ++waiting_;
+                waited_.wait(lock, [&] { return counter.done() || first_ready_ != kNone; });
+                --waiting_;
             }
         }
     }
