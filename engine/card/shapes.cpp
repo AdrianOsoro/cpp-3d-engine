@@ -89,7 +89,7 @@ void ShapesInView::list() {
     shown_.clear();
     casters_.clear();
     panes_.clear();
-    triangles_ = calls_ = ahead_ = stiff_ = 0;
+    triangles_ = calls_ = binds_ = ahead_ = stiff_ = 0;
     staying_ = 0;
     const std::uint64_t with_levels = allowed_pixels_ > 0 ? 1 : 0;
     for (const ShapeRun& group : groups_) {
@@ -107,7 +107,9 @@ void ShapesInView::list() {
         if (bent && list_bending(*shape, group, shown)) {
             continue;
         }
-        shown.then = shown.moves ? corners_then(*shape, group.shape) : shape->corners->get();
+        const ShapeRoom::Lot& then = shown.moves ? corners_then(*shape, group.shape) : *shape->corners;
+        shown.corners_at = shape->corners->first();
+        shown.then = then.buffer(), shown.corners_were = true, shown.corners_were_at = then.first();
         stiff_ += group.bones.empty() ? 0 : group.things.size();
         shown_.push_back(shown);
         if (shown.stays && shown.throws_shadow()) {
@@ -131,10 +133,10 @@ void ShapesInView::list() {
 }
 
 // Every view asks for what its own last picture showed, however many others have been drawn since, and however often the shape has changed.
-SDL_GPUBuffer* ShapesInView::corners_then(const Kept& shape, ShapeHandle handle) {
+const ShapeRoom::Lot& ShapesInView::corners_then(const Kept& shape, ShapeHandle handle) {
     seen_.push_back({handle, shape.corners});
     const auto same = std::ranges::lower_bound(seen_before_, handle, {}, &Seen::shape);
-    return (same != seen_before_.end() && same->shape == handle ? same->corners : shape.corners)->get();
+    return same != seen_before_.end() && same->shape == handle ? *same->corners : *shape.corners;
 }
 
 void ShapesInView::handed_in() {
@@ -154,14 +156,14 @@ bool ShapesInView::list_bending(const Kept& shape, const ShapeRun& group, Shown 
     const std::size_t each = group.bones.size() / group.things.size();
     const auto many = static_cast<std::uint32_t>(shape.many), number = static_cast<std::uint32_t>(group.shape);
     shown.bends = true, shown.things = 1;
-    const auto first = skins_.add(shape.skin, shape.corners->get(), many, group.bones, group.things.size(), shown.moves ? group.who : std::span<const std::uint64_t>{}, group.parts, number);
+    const auto first = skins_.add(shape.skin, shape.corners->buffer(), many, group.bones, group.things.size(), shown.moves ? group.who : std::span<const std::uint64_t>{}, group.parts, number);
     if (!first) {
         return false;
     }
     shown.corners_at = *first;
     for (std::size_t i = 0; i < group.things.size(); ++i) {
         if (shown.moves) {
-            const auto was = skins_.was(shape.skin, shape.corners->get(), many, group.who[i], group.kind_of(i), number);
+            const auto was = skins_.was(shape.skin, shape.corners->buffer(), many, group.who[i], group.kind_of(i), number);
             shown.corners_were = was.has_value(), shown.corners_again = was && was->again, shown.corners_were_at = was ? was->first : 0;
         }
         shown_.push_back(shown);
@@ -230,32 +232,41 @@ void ShapesInView::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, bool
     SDL_UploadToGPUBuffer(pass.get(), &from, &region, true);
 }
 
-ShapesInView::Drawn ShapesInView::draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things, std::uint32_t level) const {
+ShapesInView::Drawn ShapesInView::draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, Bound& bound, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things, std::uint32_t level) const {
     const Kept& shape = *shown.shape;
     const ShapeLevel drawn = level == 0 ? ShapeLevel{.first = 0, .count = shape.count} : shape.levels[level - 1];
     if (drawn.count == 0) {
         return {};
     }
     // Of what bends both pictures' corners lie in large buffers, at other places. gl_VertexIndex counts from where they begin now.
-    SDL_GPUBuffer *const now = shown.bends ? skins_.now() : shape.corners->get(), *const then = shown.bends ? (shown.corners_were && !shown.corners_again ? skins_.before() : now) : shown.then;
-    const Group group{four(shift, 0), {shown.first + from, shown.layer, shown.corners_were ? shown.corners_were_at - shown.corners_at : 0, shape.extra ? shown.corners_at : ~0U}};
+    SDL_GPUBuffer *const now = shown.bends ? skins_.now() : shape.corners->buffer(), *const then = shown.bends ? (shown.corners_were && !shown.corners_again ? skins_.before() : now) : shown.then;
+    const Group group{four(shift, shape.extra ? 1 : 0), {shown.first + from, shown.layer, shown.corners_were ? shown.corners_were_at - shown.corners_at : 0, shown.corners_at - shape.extra.first()}};
     SDL_PushGPUVertexUniformData(buffer, 1, &group, sizeof(group));
-    SDL_BindGPUVertexStorageBuffers(pass, 0, &now, 1);
+    Drawn sum{.triangles = std::size_t{drawn.count} / 3 * things, .calls = 1};
+    const auto read = [&](SDL_GPUBuffer*& there, SDL_GPUBuffer* wanted, std::uint32_t at) {
+        if (std::exchange(there, wanted) != wanted) {
+            SDL_BindGPUVertexStorageBuffers(pass, at, &wanted, 1);
+            ++sum.binds;
+        }
+    };
+    read(bound.corners, now, 0);
     if (reads == Reads::maps) {
-        SDL_GPUBuffer* const extra = shape.extra ? shape.extra.get() : all_.no_extra();
-        SDL_BindGPUVertexStorageBuffers(pass, 4, &extra, 1);
+        read(bound.extra, shape.extra ? shape.extra.buffer() : all_.no_extra(), 4);
     }
     if (old_.buffer() != nullptr) {
-        SDL_BindGPUVertexStorageBuffers(pass, reads == Reads::maps ? 6 : 4, &then, 1);
+        read(bound.then, then, reads == Reads::maps ? 6 : 4);
     }
-    const SDL_GPUBufferBinding indices{shape.indices.get(), 0};
-    SDL_BindGPUIndexBuffer(pass, &indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-    SDL_DrawGPUIndexedPrimitives(pass, drawn.count, things, drawn.first, static_cast<Sint32>(shown.corners_at), 0);
-    return {.triangles = std::size_t{drawn.count} / 3 * things, .calls = 1};
+    const SDL_GPUBufferBinding indices{shape.indices.buffer(), 0};
+    if (std::exchange(bound.indices, indices.buffer) != indices.buffer) {
+        SDL_BindGPUIndexBuffer(pass, &indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+        ++sum.binds;
+    }
+    SDL_DrawGPUIndexedPrimitives(pass, drawn.count, things, shape.indices.first() + drawn.first, static_cast<Sint32>(shown.corners_at), 0);
+    return sum;
 }
 
 template <typename LevelOf>
-ShapesInView::Drawn ShapesInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, const Wanted& wanted, const LevelOf& level_of) const {
+ShapesInView::Drawn ShapesInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, Bound& bound, const Shown& shown, Vec3 shift, const Wanted& wanted, const LevelOf& level_of) const {
     Drawn sum;
     const std::span<const Caster> balls = std::span(casters_).subspan(shown.first, shown.things);
     for (std::uint32_t from = 0, to = 0; from < shown.things; from = to) {
@@ -266,7 +277,7 @@ ShapesInView::Drawn ShapesInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURend
         const std::uint32_t level = level_of(from);
         for (to = from + 1; to < shown.things && level_of(to) == level && wanted(balls[to]); ++to) {
         }
-        sum += draw_run(buffer, pass, reads, shown, shift, from, to - from, level);
+        sum += draw_run(buffer, pass, reads, bound, shown, shift, from, to - from, level);
     }
     return sum;
 }
@@ -277,19 +288,28 @@ bool ShapesInView::seen(const Caster& ball) const {
     return camera_.sees(ball.middle - Vec3{far, far, far}, ball.middle + Vec3{far, far, far});
 }
 
-void ShapesInView::bind_things(SDL_GPURenderPass* pass, Reads reads) const {
+ShapesInView::Bound ShapesInView::bind_things(SDL_GPURenderPass* pass, Reads reads) const {
     const std::array<SDL_GPUBuffer*, 3> read{things_.get(), worn_->surfaces(), reads == Reads::maps ? worn_->maps() : old_.buffer()};
     SDL_BindGPUVertexStorageBuffers(pass, 1, read.data(), read.back() == nullptr ? 2 : 3);
     if (SDL_GPUBuffer* const old = old_.buffer(); reads == Reads::maps && old != nullptr) {
         SDL_BindGPUVertexStorageBuffers(pass, 5, &old, 1);
     }
+    return {};
 }
 
-void ShapesInView::bind(SDL_GPURenderPass* pass, const Shown& shown, std::uint32_t maps_at) const {
+void ShapesInView::bind(SDL_GPURenderPass* pass, Bound& bound, const Shown& shown, std::uint32_t maps_at) const {
     if (shown.maps != nullptr) {
-        all_.textures().bind(pass, *shown.maps, maps_at);
+        if (std::exchange(bound.maps, shown.maps) != shown.maps) {
+            all_.textures().bind(pass, *shown.maps, maps_at);
+            bound.pictures.reset();
+        }
         return;
     }
+    const std::pair pictures{shown.textures, shown.reliefs};
+    if (bound.pictures == pictures) {
+        return;
+    }
+    bound.pictures = pictures, bound.maps = nullptr;
     all_.textures().bind(pass, 8, shown.textures);
     all_.textures().bind_relief(pass, 9, shown.reliefs);
 }
@@ -297,6 +317,7 @@ void ShapesInView::bind(SDL_GPURenderPass* pass, const Shown& shown, std::uint32
 template <typename Takes>
 ShapesInView::Drawn ShapesInView::draw_with(const char* name, const CardPipeline& pipeline, Reads reads, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Takes& takes) const {
     Drawn sum;
+    Bound bound;
     std::optional<NamedWork> work;  // if there is any
     for (const Shown& shown : shown_) {
         if (shown.only_shadow || shown.clear || !takes(shown)) {
@@ -305,10 +326,10 @@ ShapesInView::Drawn ShapesInView::draw_with(const char* name, const CardPipeline
         if (!work) {
             work.emplace(buffer, name);
             SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
-            bind_things(pass, reads);
+            bound = bind_things(pass, reads);
         }
-        bind(pass, shown);
-        sum += draw(buffer, pass, reads, shown, {}, [this](const Caster& ball) { return seen(ball); }, levels_of_eye(shown.first));
+        bind(pass, bound, shown);
+        sum += draw(buffer, pass, reads, bound, shown, {}, [this](const Caster& ball) { return seen(ball); }, levels_of_eye(shown.first));
     }
     return sum;
 }
@@ -327,7 +348,7 @@ void ShapesInView::draw_ahead(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* p
         const auto& side = programs.mapped->sides[i];
         drawn += draw_with("holes of shapes with maps", side.cut, Reads::maps, buffer, pass, [&](const Shown& shown) { return shown.holed && shown.maps != nullptr && &programs.mapped->of(*shown.maps) == &side; });
     }
-    ahead_ += drawn.triangles;
+    ahead_ += drawn.triangles, binds_ += drawn.binds;
 }
 
 void ShapesInView::draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving) {
@@ -342,7 +363,7 @@ void ShapesInView::draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pas
         drawn += draw_with(moving ? "shapes with maps that move" : "shapes with maps", moving ? side.moving : side.still, Reads::maps, buffer, pass,
                                 [&](const Shown& shown) { return shown.maps != nullptr && shown.moves == moving && &programs.mapped->of(*shown.maps) == &side; });
     }
-    triangles_ += drawn.triangles, calls_ += drawn.calls;
+    triangles_ += drawn.triangles, calls_ += drawn.calls, binds_ += drawn.binds;
 }
 
 void ShapesInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) { draw_all(buffer, pass, false); }
@@ -358,15 +379,16 @@ bool ShapesInView::is_body(const PlacedPane& pane) const {
 
 void ShapesInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::size_t first, std::size_t count) {
     const NamedWork work(buffer, "shapes of glass");
-    const CardPipeline* bound = nullptr;
+    const CardPipeline* used = nullptr;
+    Bound bound;
     const auto draw_one = [&](const PlacedPane& pane, const CardPipeline& with, Reads reads) {
-        if (std::exchange(bound, &with) != &with) {
+        if (std::exchange(used, &with) != &with) {
             SDL_BindGPUGraphicsPipeline(pass, with.get());
-            bind_things(pass, reads);
+            bound = bind_things(pass, reads);
         }
-        bind(pass, shown_[pane.shown]);
-        const Drawn drawn = draw_run(buffer, pass, reads, shown_[pane.shown], {}, pane.thing, 1, levels_[shown_[pane.shown].first + pane.thing]);
-        triangles_ += drawn.triangles, calls_ += drawn.calls;
+        bind(pass, bound, shown_[pane.shown]);
+        const Drawn drawn = draw_run(buffer, pass, reads, bound, shown_[pane.shown], {}, pane.thing, 1, levels_[shown_[pane.shown].first + pane.thing]);
+        triangles_ += drawn.triangles, calls_ += drawn.calls, binds_ += drawn.binds;
     };
     for (const PlacedPane& pane : std::span(panes_).subspan(first, count)) {
         const MapPictures* const maps = shown_[pane.shown].maps;
@@ -390,21 +412,22 @@ std::size_t ShapesInView::draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURend
     const auto how = [](const Shown& shown) { return shown.maps != nullptr && (shown.holed || shown.clear) ? How::mapped : shown.holed ? How::holed : How::whole; };
     std::size_t triangles = 0;
     const auto draw_those = [&](How those, const CardPipeline& with, Reads reads) {
-        bool bound = false;
+        bool begun = false;
+        Bound bound;
         for (const Shown& shown : shown_) {
             if (how(shown) != those || !throws(shown)) {
                 continue;
             }
-            if (!std::exchange(bound, true)) {
+            if (!std::exchange(begun, true)) {
                 SDL_BindGPUGraphicsPipeline(pass, with.get());
-                bind_things(pass, reads);
+                bound = bind_things(pass, reads);
             }
             if (those == How::mapped) {
                 all_.textures().bind_colour(pass, 0, *shown.maps);
             } else if (those == How::holed) {
                 all_.textures().bind(pass, 0, shown.textures);
             }
-            triangles += draw(buffer, pass, reads, shown, shift, reaches, levels_within(*shown.shape, shown.first, allowed)).triangles;
+            triangles += draw(buffer, pass, reads, bound, shown, shift, reaches, levels_within(*shown.shape, shown.first, allowed)).triangles;
         }
     };
     draw_those(How::whole, programs.shapes, Reads::plain);
@@ -417,10 +440,10 @@ void ShapesInView::draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* 
     if (shown_.empty()) {
         return;
     }
-    bind_things(pass, Reads::plain);
+    Bound bound = bind_things(pass, Reads::plain);
     for (const Shown& shown : shown_) {
         if (!shown.only_shadow && !shown.clear) {
-            draw(buffer, pass, Reads::plain, shown, {}, [this](const Caster& ball) { return seen(ball); }, levels_of_eye(shown.first));
+            draw(buffer, pass, Reads::plain, bound, shown, {}, [this](const Caster& ball) { return seen(ball); }, levels_of_eye(shown.first));
         }
     }
 }
@@ -432,11 +455,11 @@ void ShapesInView::draw_surrounding(SDL_GPUCommandBuffer* buffer, SDL_GPURenderP
     constexpr float kTexel = 2.0F / 256;  // a metre away: a side of Surroundings has so many
     const Allowed allowed{.texels = kTexel, .six_ways = true, .from = shift * -1.0F};
     const auto draw_those = [&](Reads reads) {
-        bind_things(pass, reads);
+        Bound bound = bind_things(pass, reads);
         for (const Shown& shown : shown_) {
             if (shown.surrounds && !shown.only_shadow && !shown.clear && (shown.maps != nullptr) == (reads == Reads::maps)) {
-                bind(pass, shown, kPicturesOfLit - 1);  // the surroundings themselves are not among them
-                draw(buffer, pass, reads, shown, shift, [](const Caster&) { return true; }, levels_within(*shown.shape, shown.first, allowed));
+                bind(pass, bound, shown, kPicturesOfLit - 1);  // the surroundings themselves are not among them
+                draw(buffer, pass, reads, bound, shown, shift, [](const Caster&) { return true; }, levels_within(*shown.shape, shown.first, allowed));
             }
         }
     };

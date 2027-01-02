@@ -146,15 +146,20 @@ CardBuffer filled(SDL_GPUDevice* device, const char* name, SDL_GPUBufferUsageFla
     }
     const auto size = static_cast<std::uint32_t>(bytes.size());
     CardBuffer buffer = make_buffer(device, name, usage, size);
+    fill(device, name, buffer.get(), 0, bytes);
+    return buffer;
+}
+
+void fill(SDL_GPUDevice* device, const char* name, SDL_GPUBuffer* there, std::uint32_t at, std::span<const std::byte> bytes) {
+    const auto size = static_cast<std::uint32_t>(bytes.size());
     const CardTransfer way = make_transfer(device, name, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size);
     std::memcpy(check(SDL_MapGPUTransferBuffer(device, way.get(), false), "the way to the graphics card"), bytes.data(), bytes.size());
     SDL_UnmapGPUTransferBuffer(device, way.get());
     Commands list(device);
     const SDL_GPUTransferBufferLocation from{way.get(), 0};
-    const SDL_GPUBufferRegion to{buffer.get(), 0, size};
+    const SDL_GPUBufferRegion to{there, at, size};
     SDL_UploadToGPUBuffer(CopyPass(list.get(), name).get(), &from, &to, false);
     list.hand_in("the graphics card took no data");
-    return buffer;
 }
 
 }  // namespace engine

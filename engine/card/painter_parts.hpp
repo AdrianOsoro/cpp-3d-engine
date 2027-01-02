@@ -93,6 +93,7 @@ void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipe
 
 // mesh_store.cpp: a new buffer with this content, for what seldom changes
 CardBuffer filled(SDL_GPUDevice* device, const char* name, SDL_GPUBufferUsageFlags usage, std::span<const std::byte> bytes);
+void fill(SDL_GPUDevice* device, const char* name, SDL_GPUBuffer* to, std::uint32_t at, std::span<const std::byte> bytes);  // a part of one that is there, `at` so many bytes
 
 // What the passes need besides the state of a view. Each is said beside its pass.
 struct EyeProgram;         // card_eye.hpp

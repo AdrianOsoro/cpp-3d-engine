@@ -28,8 +28,8 @@ layout(std430, set = 0, binding = 4) readonly buffer Extras { uint extras[]; }; 
 #endif
 layout(set = 1, binding = 0) uniform Frames { Frame frame; };
 layout(set = 1, binding = 1) uniform Groups {
-    vec4 shift;  // to the eye from where else things are looked at: the middle of a shadow map, or the place of the surroundings
-    uvec4 first;  // the group's first thing, which picture it wears, by how much its corners lay elsewhere in the buffer of the picture before, and where they begin now, or ~0 if they have no extras
+    vec4 shift;  // to the eye from where else things are looked at: the middle of a shadow map, or the place of the surroundings. w: 1 if its corners have extras
+    uvec4 first;  // the group's first thing, which picture it wears, by how much its corners lay elsewhere in the buffer of the picture before, and where they begin now, less where their extras do
 };
 
 vec3 place_in(ShapeThing thing, vec3 at) { return vec3(dot(thing.rows[0], vec4(at, 1.0)), dot(thing.rows[1], vec4(at, 1.0)), dot(thing.rows[2], vec4(at, 1.0))); }

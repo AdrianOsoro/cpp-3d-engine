@@ -17,6 +17,7 @@
 #include "engine/card/old_places.hpp"
 #include "engine/card/painter_parts.hpp"
 #include "engine/card/shadow_programs.hpp"
+#include "engine/card/shape_room.hpp"
 #include "engine/card/skins.hpp"
 #include "engine/card/textures.hpp"
 #include "engine/card/worn_surfaces.hpp"
@@ -50,7 +51,8 @@ public:
     // Its pipelines are made at once, so that no frame has to wait for them. `over_time`: see make_scene_pipeline().
     static Programs programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time, bool mapped);
     static MappedPrograms mapped_programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time);
-    Shapes(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), programs_(programs(device, samples, false, false)), textures_(device), skin_program_(device), worn_(device), no_extra_(filled(device, "no extras", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, std::as_bytes(std::span(&kNoExtra, 1)))) {}
+    Shapes(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), programs_(programs(device, samples, false, false)), textures_(device), skin_program_(device), worn_(device), corner_room_(device, "corners of shapes", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, sizeof(CardCorner), 1U << 16, 1U << 21), index_room_(device, "triangles of shapes", SDL_GPU_BUFFERUSAGE_INDEX, sizeof(std::uint32_t), 1U << 18, 1U << 23),
+          extra_room_(device, "extras of shapes", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, sizeof(ShapeExtra), 1U << 14, 1U << 21), no_extra_(extra_room_.keep(std::as_bytes(std::span(&kNoExtra, 1)))) {}
     void change(Programs& programs) { std::swap(programs_, programs); }
     void take(MappedPrograms&& programs) { programs_.mapped = std::move(programs); }
 
@@ -61,11 +63,11 @@ public:
     const Textures& textures() const { return textures_; }
     WornSurfaces& worn() { return worn_; }  // what the materials of a CardRenderer are made of
 
-    using Corners = std::shared_ptr<const CardBuffer>;
+    using Corners = std::shared_ptr<const ShapeRoom::Lot>;
     struct Kept {
         Corners corners;     // as they lie now
-        CardBuffer indices;
-        CardBuffer extra;  // ShapeExtra of each corner, of those that have any
+        ShapeRoom::Lot indices;
+        ShapeRoom::Lot extra;  // ShapeExtra of each corner, of those that have any
         Skins::Kept skin;  // only of a shape that bends with bones
         std::uint32_t count = 0;  // of indices
         Caster around{};
@@ -94,7 +96,7 @@ public:
     void look_whether_closed(ShapeHandle shape);  // after change(), for what is drawn as glass
     void handed_in();
     const Programs& programs() const { return programs_; }
-    SDL_GPUBuffer* no_extra() const { return no_extra_.get(); }  // that of one corner, for shapes that have none
+    SDL_GPUBuffer* no_extra() const { return no_extra_.buffer(); }  // that of one corner, for shapes that have none
     const SkinProgram& skin_program() const { return skin_program_; }
     bool tell_once() { return !std::exchange(told_, true); }  // of a shape without a skin
 
@@ -105,7 +107,8 @@ private:
     SkinProgram skin_program_;
     WornSurfaces worn_;
     static constexpr ShapeExtra kNoExtra{};
-    CardBuffer no_extra_;
+    ShapeRoom corner_room_, index_room_, extra_room_;
+    ShapeRoom::Lot no_extra_;
     Handles<ShapeHandle, Kept> kept_;
     std::vector<ShapeHandle> sent_;  // changes that go along with this picture
     bool told_ = false;
@@ -202,6 +205,7 @@ public:
 
     std::size_t triangles() const { return triangles_; }  // of the last picture
     std::size_t calls() const { return calls_; }
+    std::size_t binds() const { return binds_; }  // of buffers with corners and triangles, for those calls and for draw_ahead()
     std::size_t stiff() const { return stiff_; }  // things that should bend and do not
     std::size_t ahead() const { return ahead_; }  // triangles that draw_ahead() drew
 
@@ -221,9 +225,9 @@ private:
         std::span<const PlacedShape> placed;
         bool throws_shadow() const { return !no_shadow && (!clear || (maps != nullptr && maps->fades)); }
         bool bends = false;                 // then its corners are those of skins_:
-        std::uint32_t corners_at = 0;       // where they begin
+        std::uint32_t corners_at = 0;       // where they begin; those of what does not bend, in the buffer of its shape
         std::uint32_t corners_were_at = 0;  // and where in the picture before
-        bool corners_were = false;          // if they were there
+        bool corners_were = false;          // if they were there. What does not bend was always there, as far as is known
         bool corners_again = false;         // they were those of another shape, see Skins::was()
         SDL_GPUBuffer* then = nullptr;      // of one that does not bend: its corners in the picture before
     };
@@ -231,7 +235,7 @@ private:
         ShapeHandle shape;
         Shapes::Corners corners;
     };
-    SDL_GPUBuffer* corners_then(const Kept& shape, ShapeHandle handle);  // and remembers those of now for the next picture
+    const ShapeRoom::Lot& corners_then(const Kept& shape, ShapeHandle handle);  // and remembers those of now for the next picture
     void list();  // what is shown, from groups_
     bool bends(const Kept& shape, const ShapeRun& group);
     bool list_bending(const Kept& shape, const ShapeRun& group, Shown shown);
@@ -245,12 +249,17 @@ private:
         std::uint32_t operator()(std::uint32_t thing) const;
     };
     struct Drawn {
-        std::size_t triangles = 0, calls = 0;
-        void operator+=(const Drawn& more) { triangles += more.triangles, calls += more.calls; }
+        std::size_t triangles = 0, calls = 0, binds = 0;
+        void operator+=(const Drawn& more) { triangles += more.triangles, calls += more.calls, binds += more.binds; }
     };
-    Drawn draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things, std::uint32_t level) const;
+    struct Bound {  // what the calls of a program use so far. To bind the same again costs time and changes nothing
+        SDL_GPUBuffer *corners = nullptr, *extra = nullptr, *then = nullptr, *indices = nullptr;
+        const MapPictures* maps = nullptr;
+        std::optional<std::pair<TextureHandle, TextureHandle>> pictures{};
+    };
+    Drawn draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, Bound& bound, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things, std::uint32_t level) const;
     template <typename LevelOf>
-    Drawn draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, const Shown& shown, Vec3 shift, const Wanted& wanted, const LevelOf& level_of) const;
+    Drawn draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, Bound& bound, const Shown& shown, Vec3 shift, const Wanted& wanted, const LevelOf& level_of) const;
     // In shapes_levels.cpp:
     void begin_levels();
     void choose_levels(const Kept& shape, const ShapeRun& group, bool known, bool bent);
@@ -262,8 +271,8 @@ private:
     bool is_body(const PlacedPane& pane) const;
 
     SDL_GPUDevice* device_;
-    void bind(SDL_GPURenderPass* pass, const Shown& shown, std::uint32_t maps_at = kPicturesOfLit) const;
-    void bind_things(SDL_GPURenderPass* pass, Reads reads) const;  // what all calls of a program read
+    void bind(SDL_GPURenderPass* pass, Bound& bound, const Shown& shown, std::uint32_t maps_at = kPicturesOfLit) const;
+    Bound bind_things(SDL_GPURenderPass* pass, Reads reads) const;  // what all calls of a program read
     void draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving);
     template <typename Takes>
     Drawn draw_with(const char* name, const CardPipeline& pipeline, Reads reads, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Takes& takes) const;  // without what only throws a shadow, or is clear
@@ -303,7 +312,7 @@ private:
     Skins skins_;
     std::vector<Seen> seen_, seen_before_;  // shapes that say who they are and do not bend; the second by shape
     std::size_t room_ = 0;  // things
-    std::size_t triangles_ = 0, calls_ = 0, ahead_ = 0, stiff_ = 0;
+    std::size_t triangles_ = 0, calls_ = 0, binds_ = 0, ahead_ = 0, stiff_ = 0;
 };
 
 }  // namespace engine

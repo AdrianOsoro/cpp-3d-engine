@@ -48,7 +48,9 @@ ShapeHandle Shapes::keep(const Shape& shape, const ShapeLevels& levels) {
     Kept kept;
     if (!shape.triangles.empty()) {
         const std::vector<CardCorner> corners = for_card(shape.corners);
-        kept.corners = std::make_shared<const CardBuffer>(filled(device_, "corners of a shape", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ | (shape.skin.empty() ? 0U : SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ), std::as_bytes(std::span(corners))));
+        const auto bytes = std::as_bytes(std::span(corners));
+        // What bends is read by another program, from the beginning of its buffer.
+        kept.corners = std::make_shared<const ShapeRoom::Lot>(shape.skin.empty() ? corner_room_.keep(bytes) : ShapeRoom::Lot(filled(device_, "corners of a shape that bends", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ, bytes), static_cast<std::uint32_t>(corners.size())));
         if (!shape.skin.empty()) {
             kept.skin = Skins::keep(device_, shape);
         }
@@ -60,9 +62,9 @@ ShapeHandle Shapes::keep(const Shape& shape, const ShapeLevels& levels) {
             std::ranges::for_each(kept.levels, [&](ShapeLevel& one) { one.first += static_cast<std::uint32_t>(shape.triangles.size()); });
             kept.middle = levels.middle, kept.half = levels.half;
         }
-        kept.indices = filled(device_, "triangles of a shape", SDL_GPU_BUFFERUSAGE_INDEX, std::as_bytes(std::span(levels.empty() ? shape.triangles : triangles)));
+        kept.indices = index_room_.keep(std::as_bytes(std::span(levels.empty() ? shape.triangles : triangles)));
         if (!shape.extra.empty()) {
-            kept.extra = filled(device_, "extras of a shape", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, std::as_bytes(std::span(shape.extra)));
+            kept.extra = extra_room_.keep(std::as_bytes(std::span(shape.extra)));
         }
         kept.count = static_cast<std::uint32_t>(shape.triangles.size());
         kept.many = shape.corners.size();
@@ -91,6 +93,7 @@ void Shapes::forget(ShapeHandle shape) {
     const Kept* const kept = kept_.find(shape);
     bytes_ -= kept != nullptr ? kept->bytes : 0;
     ENGINE_SHOULD(kept_.remove(shape));
+    corner_room_.tidy(), index_room_.tidy(), extra_room_.tidy();
 }
 
 void Shapes::change(ShapeHandle shape, std::span<const ShapeCorner> corners) {
@@ -130,16 +133,20 @@ void Shapes::send_changes(SDL_GPUCommandBuffer* buffer, ShapeHandle shape) {
         if (!kept->way) {
             kept->way = make_transfer(device_, "corners on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size);
         }
-        kept->older.push_back(std::make_shared<const CardBuffer>(make_buffer(device_, "corners of a shape that changes", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, size)));
+        kept->older.push_back(std::make_shared<const ShapeRoom::Lot>(make_buffer(device_, "corners of a shape that changes", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, size), static_cast<std::uint32_t>(kept->many)));
         kept->bytes += size, bytes_ += size;  // one more place where its corners may lie
         free = std::prev(kept->older.end());
     }
     std::memcpy(check(SDL_MapGPUTransferBuffer(device_, kept->way.get(), true), "the way to the graphics card"), bytes.data(), bytes.size());
     SDL_UnmapGPUTransferBuffer(device_, kept->way.get());
     std::swap(kept->corners, *free);
+    if ((*free)->shared()) {  // from now on it has buffers of its own, for what goes there takes other memory while the card still draws with the old
+        kept->older.erase(free);
+        kept->bytes -= size, bytes_ -= size;
+    }
     const CopyPass pass(buffer, "send the corners of a shape");
     const SDL_GPUTransferBufferLocation from{kept->way.get(), 0};
-    const SDL_GPUBufferRegion to{kept->corners->get(), 0, size};
+    const SDL_GPUBufferRegion to{kept->corners->buffer(), 0, size};
     SDL_UploadToGPUBuffer(pass.get(), &from, &to, true);
     sent_.push_back(shape);
 }

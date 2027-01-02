@@ -2,7 +2,7 @@
 // fit together. After shape.glsl, with MAPPED.
 const uint kOnColour = 0u, kOnNormals = 1u, kOnRoughMetal = 2u, kOnShade = 3u, kOnGlow = 4u;
 
-uint extra_at() { return first.w == ~0u ? 0u : 3u * (uint(gl_VertexIndex) - first.w); }
+uint extra_at() { return shift.w == 0.0 ? 0u : 3u * (uint(gl_VertexIndex) - first.w); }
 vec2 second_place() { return uintBitsToFloat(uvec2(extras[extra_at()], extras[extra_at() + 1u])); }
 vec4 own_colour() { return unpackUnorm4x8(extras[extra_at() + 2u]); }
 

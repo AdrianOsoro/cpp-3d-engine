@@ -74,6 +74,7 @@ SDL_GPUTexture* CardParts::draw_world(CardView& view, SDL_GPUCommandBuffer* buff
     view.numbers.triangles += view.models.triangles() + view.shapes.triangles();
     view.numbers.depth_triangles = view.shapes.ahead();
     view.numbers.calls += view.models.calls() + view.shapes.calls();
+    view.numbers.shape_binds = view.shapes.binds();
     return lit;
 }
 
