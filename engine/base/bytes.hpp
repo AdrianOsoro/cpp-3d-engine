@@ -1,9 +1,12 @@
 // Numbers to bytes and back, always little-endian, so that a file means the same on every machine.
 #pragma once
 
+#include <array>
+#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <stdexcept>
 #include <string_view>
@@ -18,9 +21,11 @@ class ByteWriter {
 public:
     template <std::unsigned_integral T>
     void number(T value) {
-        for (std::size_t i = 0; i < sizeof(T); ++i) {
-            bytes_.push_back(static_cast<std::uint8_t>(static_cast<std::uint64_t>(value) >> (8 * i) & 0xff));
+        if constexpr (std::endian::native == std::endian::big) {
+            value = std::byteswap(value);
         }
+        const auto raw = std::bit_cast<std::array<std::uint8_t, sizeof(T)>>(value);
+        bytes_.insert(bytes_.end(), raw.begin(), raw.end());  // at once: a big car has forty million numbers
     }
     void signed_number(std::int32_t value) { number(static_cast<std::uint32_t>(value)); }
     void bytes(ByteView part) { bytes_.insert(bytes_.end(), part.begin(), part.end()); }
@@ -77,13 +82,21 @@ private:
 inline std::uint64_t checksum(ByteView bytes) {
     constexpr std::uint64_t kStart = 0xcbf29ce484222325, kMultiplier = 0x9e3779b97f4a7c15;  // odd, so multiplying loses nothing
     std::uint64_t sum = kStart ^ bytes.size();
-    for (std::size_t at = 0; at < bytes.size(); at += 8) {
-        std::uint64_t group = 0;
-        for (std::size_t i = at; i < bytes.size() && i < at + 8; ++i) {
-            group |= static_cast<std::uint64_t>(bytes[i]) << (8 * (i - at));
+    const auto take = [&sum](const std::uint8_t* from, std::size_t many) {
+        std::uint64_t group = 0;  // the first byte is the lowest, on every computer
+        std::memcpy(&group, from, many);
+        if constexpr (std::endian::native == std::endian::big) {
+            group = std::byteswap(group);
         }
         sum = (sum ^ group) * kMultiplier;
         sum ^= sum >> 32;
+    };
+    const std::size_t whole = bytes.size() / 8 * 8;
+    for (std::size_t at = 0; at < whole; at += 8) {  // eight at once: one by one took twice as long
+        take(bytes.data() + at, 8);
+    }
+    if (whole < bytes.size()) {
+        take(bytes.data() + whole, bytes.size() - whole);
     }
     return sum;
 }
