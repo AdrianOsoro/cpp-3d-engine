@@ -53,9 +53,10 @@ public:
     void list(const CardParts& parts, const Camera& camera, std::span<const DrawItem> items);
     std::span<const CardParts::Command> commands() const { return commands_; }  // they go to the card with those of the land
     // Before the picture is begun. `first_command`: where commands() begins on the card. The vertex programs know the frame already.
-    void draw_beds(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const CardView& view, std::uint32_t first_command);
+    void draw_beds(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const CardView& view, Place eye, std::uint32_t first_command);
     std::size_t of_cells() const { return of_cells_; }  // so many of commands(), the first ones; they come from far to near
     std::span<const WaterSurface> surfaces() const { return seen_; }
+    std::size_t bed_triangles() const { return bed_triangles_; }  // of shapes, in the picture of the beds
     bool any_in_view() const { return of_cells_ > 0 || !seen_.empty(); }
     // Within the picture, after everything that hides something: first begin(), then some of that kind. Returns how many calls it took.
     void begin(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardParts& parts, const CardView& view, Place eye, PaneKind kind) const;
@@ -68,6 +69,8 @@ private:
     void tell(SDL_GPUCommandBuffer* buffer, const Waters& all, Place eye, float ends_at) const;
     void run(SDL_GPURenderPass* pass, const CardParts& parts, const CardView& view, std::span<const Run> runs) const;
 
+    bool may_hold(const Caster& ball, Place eye) const;  // whether some of what is in it may be seen through water
+
     bool bed_seen_ = false;  // in this picture something lies behind the water
     CardTexture beds_;
 
@@ -75,6 +78,7 @@ private:
     double seconds_ = 0;
     float beds_end_ = 0;  // metres to the nearest water that has no bed, see list()
     std::uint32_t first_command_ = 0;
+    std::size_t bed_triangles_ = 0;
     // Kept so that no memory is asked for in each picture.
     std::vector<Command> commands_;
     std::size_t of_cells_ = 0;

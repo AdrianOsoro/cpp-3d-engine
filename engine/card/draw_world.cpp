@@ -34,7 +34,7 @@ SDL_GPUTexture* CardParts::draw_world(CardView& view, SDL_GPUCommandBuffer* buff
     SDL_PushGPUVertexUniformData(buffer, 0, &frames.leaning, sizeof(frames.leaning));
     SDL_PushGPUFragmentUniformData(buffer, 0, &frames.frame, sizeof(frames.frame));
     view.shadows.tell_where(buffer, camera.eye);
-    view.waters.draw_beds(buffer, *this, view, static_cast<std::uint32_t>(view.numbers.commands - view.waters.commands().size()));
+    view.waters.draw_beds(buffer, *this, view, camera.eye, static_cast<std::uint32_t>(view.numbers.commands - view.waters.commands().size()));
 
     // The soft shade falls on what hides everything behind it. So water and glass come after it, into the light that it has left.
     const bool shades = view.occlusion && view.smoother && !view.smoother->rests();
@@ -75,6 +75,8 @@ SDL_GPUTexture* CardParts::draw_world(CardView& view, SDL_GPUCommandBuffer* buff
     view.numbers.depth_triangles = view.shapes.ahead();
     view.numbers.calls += view.models.calls() + view.shapes.calls();
     view.numbers.shape_binds = view.shapes.binds();
+    view.numbers.levels_chosen = view.shapes.levels_chosen();
+    view.numbers.bed_triangles = view.waters.bed_triangles();
     return lit;
 }
 

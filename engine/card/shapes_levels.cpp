@@ -140,7 +140,7 @@ std::uint32_t ShapesInView::choose_levels(const Kept& shape, const ShapeRun& gro
         if (one.hidden) {
             continue;
         }
-        ++sum;
+        ++sum, ++levels_chosen_;
         const Chosen key{.who = known ? group.who[i] : 0, .kind = group.kind_of(i), .level = 0};
         const auto was = known ? std::ranges::lower_bound(chosen_before_, key) : chosen_before_.end();
         const std::uint32_t before = was != chosen_before_.end() && was->who == key.who && was->kind == key.kind ? was->level : 0;

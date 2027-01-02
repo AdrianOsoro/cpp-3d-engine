@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "engine/card/card_renderer.hpp"
+#include "engine/render/levels_of_detail.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
 
@@ -98,6 +99,57 @@ void test_change_beside_others(Card& card) {
     CHECK(a == b);
 }
 
+struct Field {  // many of one mesh that has levels, those with an uneven number behind the eye
+    explicit Field(CardRenderer& to) : renderer(to) {
+        const Shape round = ball(24);
+        mesh = to.keep(round, levels_of_detail(round));
+        material = to.keep(SurfaceMaterial{.surface = {.red = 0.4F, .green = 0.6F, .blue = 0.3F}});
+    }
+    std::vector<std::uint8_t> picture(int many, int step, double seconds, bool water = false, double aside = 0) const {
+        Snapshot snapshot;
+        snapshot.seconds = seconds;
+        for (int k = 0; k < many; ++k) {
+            const int n = k * step % many;
+            const double away = n % 2 == 0 ? -5.0 - n * 0.4 : 30.0 + n;
+            snapshot.add({.at = {aside + (n % 14 - 6) * 1.0, 0, away}, .size = {0.4F, 0.4F, 0.4F}, .mesh = mesh, .material = material});
+        }
+        if (water) {
+            snapshot.add(WaterSurface{.corner = {-4, 0.5, -30}, .along = {0, 0, 26}, .across = {8, 0, 0}});
+        }
+        renderer.draw(snapshot, std::array{View{.id = kView, .camera = Camera::looking({0, 4, 2}, {0, 0, -12}, 70, 320, 200), .width = 320, .height = 200}});
+        return renderer.rgb(kView);
+    }
+    CardRenderer& renderer;
+    MeshId mesh;
+    MaterialId material;
+};
+
+void test_one_call_for_each_level(Card& card) {
+    CardRenderer one(card), other(card);
+    const Field in_order(one), mixed(other);
+    constexpr int kMany = 120;
+    CHECK(in_order.picture(kMany, 1, 0) == mixed.picture(kMany, 7, 0));
+    const CardNumbers numbers = one.numbers(kView);
+    std::println("{} things, half of them behind the eye: {} calls, {} asked for their level", kMany, numbers.calls, numbers.levels_chosen);
+    CHECK(numbers.calls >= 1 && numbers.calls <= 8 && other.numbers(kView).calls == numbers.calls);
+    CHECK(numbers.levels_chosen > 0 && numbers.levels_chosen <= kMany / 2);
+}
+
+// Only what may be seen through the water is drawn once more for it.
+void test_beds(Card& card) {
+    CardRenderer renderer(card);
+    renderer.use_waters(std::array{Water{.sees = 20}});
+    const Field field(renderer);
+    const auto dry = field.picture(60, 1, 0);
+    CHECK(renderer.numbers(kView).bed_triangles == 0);
+    const auto wet = field.picture(60, 1, 1.0 / 64, true);
+    const std::size_t behind = renderer.numbers(kView).bed_triangles, all = renderer.numbers(kView).depth_triangles;
+    std::println("behind water: {} of {} triangles", behind, all);
+    CHECK(wet != dry && behind > 0 && behind < all);
+    static_cast<void>(field.picture(60, 1, 2.0 / 64, true, 20));
+    CHECK(renderer.numbers(kView).depth_triangles > 0 && renderer.numbers(kView).bed_triangles == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -112,4 +164,6 @@ int main() {
     test_few_binds(*card);
     test_places_again(*card);
     test_change_beside_others(*card);
+    test_one_call_for_each_level(*card);
+    test_beds(*card);
 }

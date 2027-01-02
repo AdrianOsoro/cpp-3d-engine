@@ -294,8 +294,23 @@ void WatersInView::run(SDL_GPURenderPass* pass, const CardParts& parts, const Ca
     }
 }
 
-void WatersInView::draw_beds(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const CardView& view, std::uint32_t first_command) {
-    first_command_ = first_command;
+// The looks that go through a surface fill a pyramid with its tip in the eye. What lies outside of one of its four sides is never behind the water. A little wider, for
+// where the edge of a surface cuts through a point of the picture. Water of cells has too many pieces for that: behind it all may lie.
+bool WatersInView::may_hold(const Caster& ball, Place eye) const {
+    const float far = ball.radius + 0.01F * length(ball.middle);
+    return of_cells_ > 0 || std::ranges::any_of(seen_, [&](const WaterSurface& one) {
+        const Vec3 a = one.corner - eye, b = a + one.along, c = b + one.across, d = a + one.across, middle = (a + c) * 0.5F;
+        const auto within = [&](Vec3 from, Vec3 to) {
+            const Vec3 side = cross(from, to);
+            const float towards = dot(side, middle) < 0 ? -1.0F : 1.0F;
+            return towards * dot(side, ball.middle) >= -far * length(side);
+        };
+        return within(a, b) && within(b, c) && within(c, d) && within(d, a);
+    });
+}
+
+void WatersInView::draw_beds(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const CardView& view, Place eye, std::uint32_t first_command) {
+    first_command_ = first_command, bed_triangles_ = 0;
     const bool shapes = view.shapes.any_in_view(), models = view.models.any_in_view(), water = any_in_view();
     bed_seen_ = water && (!bed_runs_.empty() || shapes || models);
     if (!bed_seen_) {
@@ -316,7 +331,7 @@ void WatersInView::draw_beds(SDL_GPUCommandBuffer* buffer, const CardParts& part
     run(pass.get(), parts, view, bed_runs_);
     if (shapes) {
         SDL_BindGPUGraphicsPipeline(pass.get(), parts.waters->bed_of_shapes_.get());
-        view.shapes.draw_depths(buffer, pass.get());
+        bed_triangles_ = view.shapes.draw_depths(buffer, pass.get(), [&](const Caster& ball) { return may_hold(ball, eye); });
     }
     if (models) {
         SDL_BindGPUGraphicsPipeline(pass.get(), parts.waters->bed_of_models_.get());

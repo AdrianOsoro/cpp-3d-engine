@@ -193,7 +193,8 @@ public:
     std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift, Which which, const Wanted& reaches, const Allowed& allowed) const;
     std::uint64_t staying() const { return staying_; }  // one number for all of this picture that stays; 0 if nothing does
     // Into a picture of depths as the eye sees them, whose own pipeline is bound. Without what only throws a shadow, or is clear; and as if nothing had holes.
-    void draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const;
+    // Only those that are `wanted`. Returns how many triangles that were.
+    std::size_t draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Wanted& wanted) const;
     // Those that surround others, into a picture of the surroundings, whose own pipeline is bound. `shift`: from there to the eye. `mapped`: the pipeline for those with maps.
     void draw_surrounding(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift, SDL_GPUGraphicsPipeline* mapped) const;
     bool any_in_view() const;
@@ -205,6 +206,7 @@ public:
 
     std::size_t triangles() const { return triangles_; }  // of the last picture
     std::size_t calls() const { return calls_; }
+    std::size_t levels_chosen() const { return levels_chosen_; }
     std::size_t binds() const { return binds_; }  // of buffers with corners and triangles, for those calls and for draw_ahead()
     std::size_t stiff() const { return stiff_; }  // things that should bend and do not
     std::size_t ahead() const { return ahead_; }  // triangles that draw_ahead() drew
@@ -316,7 +318,7 @@ private:
     Skins skins_;
     std::vector<Seen> seen_, seen_before_;  // shapes that say who they are and do not bend; the second by shape
     std::size_t room_ = 0;  // things
-    std::size_t triangles_ = 0, calls_ = 0, binds_ = 0, ahead_ = 0, stiff_ = 0;
+    std::size_t triangles_ = 0, calls_ = 0, binds_ = 0, levels_chosen_ = 0, ahead_ = 0, stiff_ = 0;
 };
 
 }  // namespace engine

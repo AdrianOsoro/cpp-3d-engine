@@ -89,7 +89,7 @@ void ShapesInView::list() {
     shown_.clear();
     casters_.clear();
     panes_.clear();
-    triangles_ = calls_ = binds_ = ahead_ = stiff_ = 0;
+    triangles_ = calls_ = binds_ = levels_chosen_ = ahead_ = stiff_ = 0;
     staying_ = 0;
     const std::uint64_t with_levels = allowed_pixels_ > 0 ? 1 : 0;
     for (const ShapeRun& group : groups_) {
@@ -440,16 +440,20 @@ std::size_t ShapesInView::draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURend
     return triangles;
 }
 
-void ShapesInView::draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const {
-    if (shown_.empty()) {
-        return;
-    }
-    Bound bound = bind_things(pass, Reads::plain);
+std::size_t ShapesInView::draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Wanted& wanted) const {
+    std::size_t triangles = 0;
+    std::optional<Bound> bound;  // if there is any
     for (const Shown& shown : shown_) {
-        if (!shown.only_shadow && !shown.clear) {
-            draw_seen(buffer, pass, Reads::plain, bound, shown);
+        const std::span<const Caster> balls = std::span(casters_).subspan(shown.first, shown.in_view);
+        if (shown.clear || std::ranges::none_of(balls, wanted)) {
+            continue;
         }
+        if (!bound) {
+            bound = bind_things(pass, Reads::plain);
+        }
+        triangles += draw(buffer, pass, Reads::plain, *bound, shown, {}, shown.in_view, wanted, levels_of_eye(shown.first)).triangles;
     }
+    return triangles;
 }
 
 void ShapesInView::draw_surrounding(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift, SDL_GPUGraphicsPipeline* mapped) const {
