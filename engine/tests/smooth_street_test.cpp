@@ -1,0 +1,191 @@
+// The street without cells: that what is built from a map is closed, has no crumbs and no folds, is as high as the map says, and comes out the same twice.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <map>
+#include <print>
+#include <tuple>
+#include <vector>
+
+#include "engine/tests/check.hpp"
+#include "engine/tools/smooth_street/land.hpp"
+#include "engine/tools/smooth_street/letters.hpp"
+#include "engine/tools/smooth_street/town.hpp"
+#include "engine/tools/smooth_street/trim.hpp"
+
+using namespace street;
+using engine::Shape;
+
+namespace {
+
+Thing way(Line line, Words words) {
+    Thing out;
+    out.line = std::move(line), out.words = std::move(words);
+    return out;
+}
+
+// Two streets that cross, as in the true place, with a tram in one of them, and two houses on a slope.
+MapCut small_map() {
+    MapCut out;
+    out.things.push_back(way({in_grid(-400, -12), in_grid(400, -12)}, {{"highway", "secondary"}, {"name", "Flinders Street"}, {"lanes", "4"}}));
+    out.things.push_back(way({in_grid(7, -400), in_grid(7, 400)}, {{"highway", "secondary"}, {"name", "Swanston Street"}, {"lanes", "2"}}));
+    out.things.push_back(way({in_grid(-400, -12), in_grid(400, -12)}, {{"railway", "tram"}}));
+    const auto house = [&](std::int64_t id, double u, double v, double foot, double top) {
+        out.slices.push_back({.structure = id, .low = foot, .high = foot + 6, .foot = foot, .kind = "Structure", .roof = "Flat", .outline = {in_grid(u, v), in_grid(u, v + 20), in_grid(u + 30, v + 20), in_grid(u + 30, v)}, .holes = {}});
+        out.slices.push_back({.structure = id, .low = foot + 6, .high = top, .foot = foot, .kind = "Structure", .roof = "Flat", .outline = {in_grid(u, v), in_grid(u, v + 12), in_grid(u + 30, v + 12), in_grid(u + 30, v)}, .holes = {}});
+    };
+    house(1, 40, -80, 9, 31), house(2, -120, -80, 5, 22), house(3, 60, 40, 11, 24);
+    return out;
+}
+
+bool sound(const Shape& shape, const char* name) {
+    bool good = shape.triangles.size() % 3 == 0;
+    for (const auto& c : shape.corners) {
+        const float normal = length(c.normal);
+        good = good && std::isfinite(c.at.x) && std::isfinite(c.at.y) && std::isfinite(c.at.z) && std::abs(normal - 1) < 1e-3F;
+    }
+    std::size_t crumbs = 0, turned_over = 0;
+    for (std::size_t i = 0; i + 2 < shape.triangles.size(); i += 3) {
+        const auto &a = shape.corners.at(shape.triangles[i]), &b = shape.corners.at(shape.triangles[i + 1]), &c = shape.corners.at(shape.triangles[i + 2]);
+        const engine::Vec3 across = cross(b.at - a.at, c.at - a.at);
+        crumbs += length(across) < 1e-7F ? 1 : 0;
+        turned_over += length(across) > 1e-5F && dot(across, a.normal + b.normal + c.normal) <= 0 ? 1 : 0;
+    }
+    if (!good || crumbs + turned_over > 0) {
+        std::println("{}: {} crumbs, {} turned over", name, crumbs, turned_over);
+    }
+    return good && crumbs + turned_over == 0;
+}
+bool sound(const Solid& solid, const char* name) {
+    return std::ranges::all_of(solid.shapes, [&](const Shape& shape) { return sound(shape, name); });
+}
+
+// Each edge has a neighbour that runs the other way, so nothing can be seen through it.
+bool closed(const Solid& solid) {
+    std::map<std::array<std::array<long, 3>, 2>, int> edges;
+    const auto key = [](engine::Vec3 p) { return std::array{std::lround(p.x * 1000), std::lround(p.y * 1000), std::lround(p.z * 1000)}; };
+    for (const Shape& shape : solid.shapes) {
+        for (std::size_t i = 0; i < shape.triangles.size(); i += 3) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                const auto a = key(shape.corners[shape.triangles[i + k]].at), b = key(shape.corners[shape.triangles[i + (k + 1) % 3]].at);
+                ++edges[{a, b}], --edges[{b, a}];
+            }
+        }
+    }
+    return std::ranges::all_of(edges, [](const auto& edge) { return edge.second == 0; });
+}
+
+void test_outlines() {
+    const Line corner{{0, 0}, {0, 10}, {10, 10}, {10, 6}, {4, 6}, {4, 0}};
+    CHECK(area_of(corner) > 0);
+    Line other(corner.rbegin(), corner.rend());
+    CHECK(area_of(other) < 0 && area_of(tidy(other)) > 0);
+    CHECK(tidy({{0, 0}, {0, 5}, {0, 10}, {0, 10.001}, {10, 10}, {10, 0}}).size() == 4);
+    CHECK(tidy({{0, 0}, {5, 5}}).empty());
+    CHECK(is_in(corner, {2, 2}) && !is_in(corner, {8, 2}));
+    CHECK(std::abs(signed_distance(corner, {2, 5}) + 2) < 1e-9 && std::abs(signed_distance(corner, {7, 3}) - 3) < 1e-9);
+    // The triangles cover the outline but for its hole, and nothing twice.
+    const Line hole{{1, 7}, {3, 7}, {3, 9}, {1, 9}};
+    Line points = corner;
+    points.insert(points.end(), hole.begin(), hole.end());
+    double area = 0;
+    for (const auto& t : triangles_of(corner, std::array{hole})) {
+        const std::array three{points[t[0]], points[t[1]], points[t[2]]};
+        CHECK(area_of(three) > 0);
+        area += area_of(three);
+    }
+    CHECK(std::abs(area - (area_of(corner) - 4)) < 1e-9);
+}
+
+void test_solids() {
+    const Line corner = tidy({{0, 0}, {0, 10}, {10, 10}, {10, 6}, {4, 6}, {4, 0}});
+    Solid block;
+    walls(block, Stuff::render, corner, 2, 9), lid(block, Stuff::render, corner, {}, 9), lid(block, Stuff::render, corner, {}, 2, false);
+    CHECK(closed(block) && sound(block, "block"));
+    Solid cube;
+    box(cube, Stuff::steel, Front{}, {0, 0, 0}, {1, 2, 3});
+    CHECK(closed(cube) && cube.triangles() == 12);
+    Solid things;
+    const Front f{};
+    const Hole arch{1, 3, 1, 4, 1};
+    pierced(things, Stuff::render, Stuff::render, f, 6, 5, std::array{arch, Hole{4, 5, 1, 3}}, 0.3F);
+    sash(things, f, arch, {.frame = Stuff::steel, .glass = Stuff::window}), sill(things, Stuff::render, f, arch), arch_band(things, Stuff::render, f, arch, 0.3F, 0.1F, 9);
+    balustrade(things, Stuff::render, f, 0, 4, 0, 1, 0), column(things, Stuff::render, Stuff::render, f, 0.3F, 4), clock(things, f, 1, 10.5, Stuff::steel);
+    dentils(things, Stuff::render, f, 0, 4, 0, 0.2F, 0.2F, 0.4F);
+    write(things, Stuff::gilt, f, "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789&.-'/!*", 1);
+    CHECK(sound(things, "trim"));
+    // The wall about its holes covers what the holes leave.
+    Solid wall;
+    pierced(wall, Stuff::render, Stuff::steel, f, 6, 5, std::array{Hole{1, 3, 1, 4}, Hole{4, 5, 1, 3}}, 0.3F);
+    double area = 0;
+    const Shape& flat = wall.of(Stuff::render);
+    for (std::size_t i = 0; i < flat.triangles.size(); i += 3) {
+        area += static_cast<double>(length(cross(flat.corners[flat.triangles[i + 1]].at - flat.corners[flat.triangles[i]].at, flat.corners[flat.triangles[i + 2]].at - flat.corners[flat.triangles[i]].at))) / 2;
+    }
+    CHECK(std::abs(area - (30 - 6 - 2)) < 1e-3);
+}
+
+void test_land() {
+    const Land land(small_map());
+    CHECK(std::abs(land.height(in_grid(55, -70)) - 9) < 0.8 && std::abs(land.height(in_grid(-105, -70)) - 5) < 0.8);
+    CHECK(land.to_road(in_grid(100, -12)) < -6 && land.to_road(in_grid(100, 20)) > 10);
+    // Seen from above, the ground lies over each place once: no gap and no fold. Under houses it is left out.
+    std::map<std::tuple<long, long>, double> area;
+    for (const Solid& piece : land.meshes()) {
+        CHECK(sound(piece, "ground"));
+        for (const Shape& shape : piece.shapes) {
+            for (std::size_t i = 0; i < shape.triangles.size(); i += 3) {
+                const auto &a = shape.corners[shape.triangles[i]], &b = shape.corners[shape.triangles[i + 1]], &c = shape.corners[shape.triangles[i + 2]];
+                if (a.normal.y > 0.5F) {
+                    const Point middle{static_cast<double>(a.at.x + b.at.x + c.at.x) / 3, static_cast<double>(a.at.z + b.at.z + c.at.z) / 3};
+                    area[{std::lround(std::floor((dot(middle, kAlongFlinders) + 290) / 5)), std::lround(std::floor((dot(middle, kAlongSwanston) + 230) / 5))}] += static_cast<double>(cross(b.at - a.at, c.at - a.at).y) / 2;
+                }
+            }
+        }
+    }
+    int wrong = 0;
+    for (const auto& [square, covered] : area) {
+        const auto [i, j] = square;
+        const double u = -290 + 5.0 * static_cast<double>(i), v = -230 + 5.0 * static_cast<double>(j);
+        const bool by_house = (u > 30 && u < 95 && v > -90 && v < -50) || (u > -130 && u < -80 && v > -90 && v < -50) || (u > 50 && u < 100 && v > 30 && v < 70);
+        wrong += !by_house && std::abs(covered - 25) > 0.05 ? 1 : 0;
+        wrong += covered > 25.05 ? 1 : 0;
+    }
+    std::println("{} squares of ground, {} not covered just once", area.size(), wrong);
+    CHECK(area.size() > 10000 && wrong == 0);
+}
+
+void test_town() {
+    const MapCut cut = small_map();
+    const Town town = build_town(cut), again = build_town(cut);
+    CHECK(town.built.size() == again.built.size() && town.stamps.size() == again.stamps.size());
+    for (std::size_t i = 0; i < town.built.size(); ++i) {
+        const Built& built = town.built[i];
+        CHECK(sound(built.solid, built.name.c_str()));
+        for (std::size_t k = 0; k < kStuffs; ++k) {
+            const Shape &a = built.solid.shapes[k], &b = again.built[i].solid.shapes[k];
+            CHECK(a.triangles == b.triangles && a.corners.size() == b.corners.size() && std::ranges::equal(a.corners, b.corners, [](const auto& p, const auto& q) { return p.at.x == q.at.x && p.at.y == q.at.y && p.at.z == q.at.z; }));
+        }
+        if (built.name == "house 1") {  // as high as the map says
+            float top = 0;
+            for (const Shape& shape : built.solid.shapes) {
+                for (const auto& c : shape.corners) {
+                    top = std::max(top, c.at.y);
+                }
+            }
+            CHECK(std::abs(top - 31) < 1e-4F);
+        }
+    }
+    for (const Stamp& stamp : town.stamps) {
+        CHECK(sound(stamp.solid, stamp.name.c_str()));
+    }
+}
+
+}  // namespace
+
+int main() {
+    test_outlines();
+    test_solids();
+    test_land();
+    test_town();
+}
