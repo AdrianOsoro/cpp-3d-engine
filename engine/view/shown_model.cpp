@@ -22,7 +22,7 @@ ShownModel::ShownModel(Painter& painter, const ShapeModel& model) : painter_(pai
                               .shape = painter.keep_shape(part.shape),
                               .picture = m.picture != kNoPicture ? pictures_[m.picture] : TextureHandle{},
                               .relief = m.relief != kNoPicture ? reliefs_[m.relief] : TextureHandle{},
-                              .surface = {.red = m.colour[0], .green = m.colour[1], .blue = m.colour[2], .rough = m.rough, .shines = m.glows, .metal = m.metal, .clear = m.clear, .varnish = m.varnish, .varnish_rough = m.varnish_rough, .holes = m.holes},
+                              .surface = surface_of(m),
                               .things = {}});
             for (const ShapeCorner& corner : part.shape.corners) {
                 low_ = {std::min(low_.x, corner.at.x), std::min(low_.y, corner.at.y), std::min(low_.z, corner.at.z)};

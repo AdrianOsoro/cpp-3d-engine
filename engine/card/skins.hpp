@@ -36,13 +36,20 @@ public:
     void begin(bool before);
     // Things of one shape. `bones`: those of the first, then those of the next; what moves each from how it was modelled. `who`: each thing's number, or
     // nothing. Returns where the corners of the first will begin; those of the next follow. Nothing if there is no room for them any more: the log tells it once.
-    std::optional<std::uint32_t> add(const Kept& kept, SDL_GPUBuffer* corners, std::uint32_t many, std::span<const Placement> bones, std::size_t things, std::span<const std::uint64_t> who, std::uint32_t kind);
+    // `parts`: as in ShapeRun, or none.
+    std::optional<std::uint32_t> add(const Kept& kept, SDL_GPUBuffer* corners, std::uint32_t many, std::span<const Placement> bones, std::size_t things, std::span<const std::uint64_t> who, std::span<const std::uint32_t> parts, std::uint32_t shape);
     void send(SDL_GPUCommandBuffer* buffer, const SkinProgram& program);
     void handed_in();
 
     SDL_GPUBuffer* now() const { return bent_[at_].get(); }  // ShapeCorners
     SDL_GPUBuffer* before() const { return bent_[1 - at_].get(); }
-    std::optional<std::uint32_t> was(std::uint64_t who, std::uint32_t kind) const;  // where its corners begin in before(), if it was there
+    struct Was {
+        bool again = false;  // in now(), and not in before()
+        std::uint32_t first = 0;
+    };
+    // Where its corners of the picture before begin, if it was there. If it had another shape then, those of this shape are moved once more, as its bones
+    // were: so a person with fewer triangles walks on. Nothing if there were fewer bones than this shape follows. `kind`: its part, or its shape. Before send().
+    std::optional<Was> was(const Kept& kept, SDL_GPUBuffer* corners, std::uint32_t many, std::uint64_t who, std::uint32_t kind, std::uint32_t shape);
     std::size_t corners() const { return corners_; }                              // moved for this picture
 
 private:
@@ -54,11 +61,12 @@ private:
     struct Seen {
         std::uint64_t who = 0;
         std::uint32_t kind = 0, first = 0;
+        std::uint32_t shape = 0, bones = 0, each = 0;  // which bones it had: so many, from there on
         auto key() const { return std::pair(who, kind); }
     };
     SDL_GPUDevice* device_;
     std::vector<Job> jobs_;
-    std::vector<Placement> bones_;
+    std::vector<Placement> bones_, bones_before_;
     bool told_ = false;                     // that there is no room
     std::vector<Seen> seen_, seen_before_;  // the second by key()
     std::array<CardBuffer, 2> bent_;

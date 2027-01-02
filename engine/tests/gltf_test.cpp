@@ -185,6 +185,31 @@ Bytes with_picture_inside(ByteView picture) {
     return glb(text, data);
 }
 
+// Each extension that we do not read is named: what the file cannot do without is refused, and the rest left out.
+void test_extensions() {
+    const std::string text(kSquare), used = R"("extensionsUsed":["KHR_materials_emissive_strength"])";
+    const auto uses = [&](const std::string& names) { return with(text, used, R"("extensionsUsed":["KHR_materials_emissive_strength",)" + names + "]"); };
+    const auto needs = [&](const std::string& names) { return with(text, used, R"("extensionsRequired":[)" + names + R"(],"extensionsUsed":["KHR_materials_emissive_strength",)" + names + "]"); };
+    const convert::Read one = read(glb(uses(R"("KHR_materials_ior")"), square_data()));
+    CHECK(one.left_out.size() == 1 && one.left_out[0] == "the extension KHR_materials_ior, which we do not know");
+    const convert::Read three = read(glb(uses(R"("KHR_materials_ior","ACME_wheels","KHR_materials_clearcoat","KHR_materials_sheen","ACME_wheels")"), square_data()));
+    CHECK(three.left_out.size() == 1 && three.left_out[0] == "the extensions ACME_wheels, KHR_materials_ior and KHR_materials_sheen, which we do not know");
+    refused("it needs the extension ACME_wheels, which we do not know", needs(R"("ACME_wheels")"));
+    refused("it needs the extensions ACME_doors and ACME_wheels, which we do not know", needs(R"("ACME_wheels","ACME_doors")"));
+    // What we do read may also be needed.
+    CHECK(read(glb(needs(R"("KHR_materials_transmission","KHR_materials_clearcoat","KHR_texture_transform")"), square_data())).left_out.empty());
+    std::string many = R"("A_0")";
+    for (int i = 1; i < 1000; ++i) {
+        many += std::format(R"(,"A_{}")", i);
+    }
+    const convert::Read long_list = read(glb(uses(many), square_data()));
+    CHECK(long_list.left_out.size() == 1 && long_list.left_out[0].ends_with("and 980 more, which we do not know") && long_list.left_out[0].size() < 1000);
+    // Where a surface is clear or varnished may stand in a picture, and that we do not read.
+    const std::string varnished = with(text, R"("extensions":{"KHR_materials_emissive_strength":{"emissiveStrength":4}})", R"("extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":1,"clearcoatTexture":{"index":0}}})");
+    const convert::Read spots = read(glb(with(varnished, R"("buffers":)", R"("images":[{"uri":"a.png"}],"textures":[{"source":0}],"buffers":)"), square_data()));
+    CHECK(spots.left_out.size() == 1 && spots.left_out[0].contains("varnished"));
+}
+
 void test_pictures() {
     const auto right = [](const convert::Read& got) {
         CHECK(got.left_out.empty() && got.model.pictures.size() == 1 && got.model.materials[0].picture == 0);
@@ -486,6 +511,7 @@ int main() {
     test_square();
     test_other_ways();
     test_traps();
+    test_extensions();
     test_pictures();
     test_reliefs();
     test_layers();

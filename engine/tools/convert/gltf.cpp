@@ -375,6 +375,28 @@ private:
     std::optional<Bones> bones_;
 };
 
+// Of what the file says it uses, what nobody here reads, each once and in order of the alphabet.
+std::vector<std::string_view> unknown_of(std::span<char* const> extensions) {
+    constexpr std::array<std::string_view, 4> kKnown{"KHR_materials_clearcoat", "KHR_materials_emissive_strength", "KHR_materials_transmission", "KHR_texture_transform"};
+    std::vector<std::string_view> out;
+    for (const char* const one : extensions) {
+        if (one != nullptr && !std::ranges::contains(kKnown, std::string_view(one))) {
+            out.emplace_back(one);
+        }
+    }
+    std::ranges::sort(out);
+    out.erase(std::ranges::unique(out).begin(), out.end());
+    return out;
+}
+std::string listed(std::span<const std::string_view> names) {
+    constexpr std::size_t kMost = 20;  // a file from a stranger may name a million
+    std::string out = names.size() == 1 ? "the extension " : "the extensions ";
+    for (std::size_t i = 0; i < std::min(names.size(), kMost); ++i) {
+        out.append(i == 0 ? "" : i + 1 == names.size() ? " and " : ", ").append(names[i].substr(0, 100));
+    }
+    return names.size() > kMost ? out + " and " + std::to_string(names.size() - kMost) + " more" : out;
+}
+
 const char* words_for(cgltf_result result) {
     switch (result) {
         case cgltf_result_data_too_short: return "its data is cut short";
@@ -403,10 +425,8 @@ Read read(const std::filesystem::path& path) {
     cgltf_data* raw = nullptr;
     must_succeed(cgltf_parse(&options, bytes.data(), bytes.size(), &raw));
     const Data data(raw);
-    for (const char* const needed : std::span(data->extensions_required, data->extensions_required_count)) {
-        if (constexpr std::array<std::string_view, 2> kKnown{"KHR_materials_emissive_strength", "KHR_texture_transform"}; std::ranges::find(kKnown, needed) == kKnown.end()) {
-            refuse("it needs the extension " + std::string(needed) + ", which we do not know");
-        }
+    if (const std::vector<std::string_view> needed = unknown_of({data->extensions_required, data->extensions_required_count}); !needed.empty()) {
+        refuse("it needs " + listed(needed) + ", which we do not know");
     }
     std::uint64_t asked = 0;
     for (const cgltf_buffer& buffer : std::span(data->buffers, data->buffers_count)) {
@@ -421,6 +441,9 @@ Read read(const std::filesystem::path& path) {
     must_lie_within(*data);
     must_succeed(cgltf_validate(data.get()));
     Read out = Reader(*data, path.parent_path()).read();
+    if (const std::vector<std::string_view> unknown = unknown_of({data->extensions_used, data->extensions_used_count}); !unknown.empty()) {
+        tell(out.left_out, true, listed(unknown) + ", which we do not know");
+    }
     try {
         must_fit(out.model);
     } catch (const std::invalid_argument& error) {

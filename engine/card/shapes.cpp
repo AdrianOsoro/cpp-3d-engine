@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <utility>
 
 #include "engine/base/log.hpp"
@@ -124,7 +125,7 @@ void Shapes::change(ShapeHandle shape, std::span<const ShapeCorner> corners) {
 // view, or several that are drawn in turns, two places are enough.
 void Shapes::send_changes(SDL_GPUCommandBuffer* buffer, ShapeHandle shape) {
     Kept* const kept = kept_.find(shape);
-    if (kept == nullptr || kept->next.empty()) {
+    if (kept == nullptr || kept->next.empty() || std::ranges::contains(sent_, shape)) {
         return;
     }
     const auto bytes = std::as_bytes(std::span(kept->next));
@@ -144,19 +145,33 @@ void Shapes::send_changes(SDL_GPUCommandBuffer* buffer, ShapeHandle shape) {
     const SDL_GPUTransferBufferLocation from{kept->way.get(), 0};
     const SDL_GPUBufferRegion to{kept->corners->get(), 0, size};
     SDL_UploadToGPUBuffer(pass.get(), &from, &to, true);
-    kept->next.clear();
+    sent_.push_back(shape);
 }
 
-void ShapesInView::place(std::span<const ShapeGroup> groups) { groups_.assign(groups.begin(), groups.end()); }
+void Shapes::handed_in() {
+    for (const ShapeHandle shape : sent_) {
+        if (Kept* const kept = kept_.find(shape)) {
+            kept->next.clear();
+        }
+    }
+    sent_.clear();
+}
+
+void ShapesInView::place(std::span<const ShapeGroup> groups) {
+    groups_.clear();
+    std::ranges::transform(groups, std::back_inserter(groups_), [](const ShapeGroup& group) { return ShapeRun{group, {}}; });
+}
+void ShapesInView::place(std::span<const ShapeRun> runs) { groups_.assign(runs.begin(), runs.end()); }
 
 std::uint64_t ShapesInView::content() const {
     std::uint64_t sum = groups_.size();
-    for (const ShapeGroup& group : groups_) {
+    for (const ShapeRun& group : groups_) {
         sum = mixed(mixed(sum, static_cast<std::uint32_t>(group.shape)), (group.only_shadow ? 1U : 0U) + (group.no_shadow ? 2U : 0U) + (group.stays != 0 ? 4U : 0U));
         const Kept* const shape = all_.find(group.shape);
         sum = mixed(sum, shape == nullptr ? 0 : shape->changes);
         sum = mixed_bytes(mixed(mixed(sum, static_cast<std::uint32_t>(group.textures)), mixed(static_cast<std::uint32_t>(group.reliefs), group.layer)), std::as_bytes(group.things));
         sum = mixed_bytes(mixed_bytes(sum, std::as_bytes(group.who)), std::as_bytes(group.bones));
+        sum = group.parts.empty() ? sum : mixed_bytes(sum, std::as_bytes(group.parts));
     }
     return sum;
 }
@@ -181,7 +196,7 @@ void ShapesInView::list() {
     panes_.clear();
     triangles_ = calls_ = ahead_ = stiff_ = 0;
     staying_ = 0;
-    for (const ShapeGroup& group : groups_) {
+    for (const ShapeRun& group : groups_) {
         const Kept* const shape = all_.find(group.shape);
         if (!ENGINE_SHOULD(shape != nullptr) || shape->count == 0 || group.things.empty()) {
             continue;  // one that was given back: nothing is better than another shape
@@ -232,22 +247,22 @@ void ShapesInView::handed_in() {
 }
 
 // Each thing alone: no two of them have the same corners. false: there is no room for them.
-bool ShapesInView::list_bending(const Kept& shape, const ShapeGroup& group, Shown shown) {
+bool ShapesInView::list_bending(const Kept& shape, const ShapeRun& group, Shown shown) {
     const std::size_t each = group.bones.size() / group.things.size();
-    const auto kind = static_cast<std::uint32_t>(group.shape);
+    const auto many = static_cast<std::uint32_t>(shape.many), number = static_cast<std::uint32_t>(group.shape);
     shown.bends = true, shown.things = 1;
-    const auto first = skins_.add(shape.skin, shape.corners->get(), static_cast<std::uint32_t>(shape.many), group.bones, group.things.size(), shown.moves ? group.who : std::span<const std::uint64_t>{}, kind);
+    const auto first = skins_.add(shape.skin, shape.corners->get(), many, group.bones, group.things.size(), shown.moves ? group.who : std::span<const std::uint64_t>{}, group.parts, number);
     if (!first) {
         return false;
     }
     shown.corners_at = *first;
     for (std::size_t i = 0; i < group.things.size(); ++i) {
         if (shown.moves) {
-            const auto was = skins_.was(group.who[i], kind);
-            shown.corners_were = was.has_value(), shown.corners_were_at = was.value_or(0);
+            const auto was = skins_.was(shape.skin, shape.corners->get(), many, group.who[i], group.kind_of(i), number);
+            shown.corners_were = was.has_value(), shown.corners_again = was && was->again, shown.corners_were_at = was ? was->first : 0;
         }
         shown_.push_back(shown);
-        ++shown.first, shown.corners_at += static_cast<std::uint32_t>(shape.many);
+        ++shown.first, shown.corners_at += many;
         const Caster around = Skins::around(shape.skin, group.bones.subspan(i * each, each));
         casters_.push_back({group.things[i].at.put(around.middle), around.radius * largest(group.things[i].at)});
     }
@@ -261,7 +276,8 @@ void ShapesInView::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, bool
     if (!before) {
         seen_before_.clear();
     }
-    for (const ShapeGroup& group : groups_) {
+    all_.begin();
+    for (const ShapeRun& group : groups_) {
         all_.send_changes(buffer, group.shape);
     }
     skins_.begin(before);
@@ -281,13 +297,13 @@ void ShapesInView::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, bool
     }
     // `true`: other memory, should the card still be fetching those of the last picture.
     auto* to = static_cast<std::byte*>(check(SDL_MapGPUTransferBuffer(device_, way_.get(), true), "the way to the graphics card"));
-    for (const ShapeGroup& group : groups_) {
+    for (const ShapeRun& group : groups_) {
         if (const Kept* const shape = all_.find(group.shape); shape != nullptr && shape->count > 0 && !group.things.empty()) {
             std::memcpy(to, group.things.data(), group.things.size_bytes());
             to += group.things.size_bytes();
             const bool known = group.who.size() == group.things.size();
             for (std::size_t i = 0; all_.programs().moving && i < group.things.size(); ++i) {
-                old_.add(known ? group.who[i] : 0, static_cast<std::uint32_t>(group.shape), {&group.things[i].at, 1});
+                old_.add(known ? group.who[i] : 0, group.kind_of(i), {&group.things[i].at, 1});
             }
         }
     }
@@ -302,7 +318,7 @@ void ShapesInView::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, bool
 std::size_t ShapesInView::draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things) const {
     const Kept& shape = *shown.shape;
     // Of what bends both pictures' corners lie in large buffers, at other places. gl_VertexIndex counts from where they begin now.
-    SDL_GPUBuffer *const now = shown.bends ? skins_.now() : shape.corners->get(), *const then = shown.bends ? (shown.corners_were ? skins_.before() : now) : shown.then;
+    SDL_GPUBuffer *const now = shown.bends ? skins_.now() : shape.corners->get(), *const then = shown.bends ? (shown.corners_were && !shown.corners_again ? skins_.before() : now) : shown.then;
     const Group group{four(shift, 0), {shown.first + from, shown.layer, shown.corners_were ? shown.corners_were_at - shown.corners_at : 0, 0}};
     SDL_PushGPUVertexUniformData(buffer, 1, &group, sizeof(group));
     const std::array<SDL_GPUBuffer*, 4> read{now, things_.get(), old_.buffer(), then};

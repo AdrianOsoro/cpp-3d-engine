@@ -10,6 +10,7 @@
 //   shadows     simulated: the maps of the shadows are refused, or a picture in which some are drawn, and no shadow lies wrong
 //   water       simulated: the water is refused, or a picture with it, and where none is in view nothing is asked for it
 //   smooth      simulated: what smooths edges over time is refused, or a picture that it should mix in, and no picture is wrong afterwards
+//   news        simulated: a picture is refused that takes news along: a mesh, a changed shape, light, letters. The next one has them
 //   watch       simulated: the threads that measure how long the card takes never hear from it
 //
 // tests/refusing_card.hpp makes SDL refuse.
@@ -37,6 +38,8 @@
 #include "engine/tests/check.hpp"
 #include "engine/tests/refusing_card.hpp"
 #include "engine/tests/waves.hpp"
+#include "engine/view/bounced_light.hpp"
+#include "engine/view/lit_cells.hpp"
 
 using namespace engine;
 
@@ -606,7 +609,7 @@ int test_smooth() {
     for (int at = -1; at < asked; ++at) {
         CardPainter fresh(*card, 200, 120, 4);
         fill(fresh);
-        draw(fresh, 2);  // so that the meshes are there: those on their way with a picture that is refused are lost
+        draw(fresh, 2);  // so that the meshes are there, and the pictures below ask for nothing but what the things need
         fresh.smooth_over_time(true);
         if (at < 0) {
             calls = 0;
@@ -643,6 +646,106 @@ int test_smooth() {
         }
         busy.rgb();
     }
+    return 0;
+}
+
+// What a game says once goes to the card with the next picture. If that one is called off, it goes with the one after it.
+int test_news() {
+    setenv("ACO_DEBUG", "force-waitcnt", 1);  // as in card_views_test.cpp: without it mirrors change from run to run on AMD cards
+    std::string why;
+    const std::unique_ptr<Card> card = Card::open(Desktop::none, why);
+    if (!card) {
+        std::println("skipped: {}", why);
+        return kSkipped;
+    }
+    keep_driver_loaded();
+    enum News : std::uint8_t { mesh, another_mesh, shape, thrown_light, light_of_cells, letters, surroundings, all_of_them };
+    constexpr std::array<const char*, all_of_them> kNames{"a mesh", "a mesh, and another one after that", "a changed shape", "thrown light", "light of cells", "letters", "surroundings"};
+    // Two of each, which take turns: whenever a picture is refused there has just been the other one.
+    const Shape round = ball(16);
+    std::array<std::vector<ShapeCorner>, 2> corners{round.corners, round.corners};
+    std::ranges::for_each(corners[1], [](ShapeCorner& corner) { corner.at.y *= 0.3F; });
+    std::vector<LitTexels> lit(2);
+    for (std::size_t i = 0; i < lit[0].size(); ++i) {  // see LitTexels: the sky's level, what glows, and that it is open
+        lit[0][i] = static_cast<std::uint8_t>(i % 4 == 2 ? 255 : i % 4 == 1 ? 200 : 30);
+        lit[1][i] = static_cast<std::uint8_t>(i % 4 == 2 ? 255 : 90);
+    }
+    std::array<std::vector<Probe>, 2> probes{std::vector<Probe>(8), std::vector<Probe>(8)};
+    for (const std::size_t which : {0U, 1U}) {
+        std::ranges::for_each(probes[which], [&](Probe& one) { one.light.fill(which == 0 ? Vec3{0.5F, 0.1F, 0.1F} : Vec3{0.1F, 0.1F, 0.5F}), one.counts = 1; });
+    }
+
+    int wrong = 0;
+    for (std::size_t news = 0; news < all_of_them; ++news) {
+        CardPainter painter(*card, 200, 120, 1);
+        painter.use_materials(kMaterials);
+        std::vector<DrawItem> items{{painter.keep(a_mesh(16)), {0, 0, 0}}};
+        const ShapeHandle kept = painter.keep_shape(round);
+        const std::array<ShapeThing, 2> things{ShapeThing{.at = placement(Local{{-1, -3, 9}, {}}), .surface = {}}, ShapeThing{.at = placement(Local{{2, -3, 9}, {}}), .surface = {.rough = 0.05F, .metal = 1}}};
+        const std::array<ShapeGroup, 2> groups{ShapeGroup{.shape = kept, .things = std::span(things).first(1), .surrounds = true}, ShapeGroup{.shape = kept, .things = std::span(things).last(1)}};
+        const auto draw = [&] {
+            painter.place_shapes(groups);
+            painter.draw(Camera::looking({8, 12, -12}, {8, 8, 0}, 80, 200, 120), items);
+        };
+        const auto tell = [&](std::size_t which) {
+            switch (static_cast<News>(news)) {
+                case mesh:
+                case another_mesh:
+                    for (; items.size() > 1; items.pop_back()) {
+                        painter.forget(items.back().mesh);
+                    }
+                    items.push_back({painter.keep(a_mesh(which == 0 ? 9 : 6)), {0, 6, 0}});
+                    break;
+                case shape: painter.change_shape(kept, corners.at(which)); break;
+                case thrown_light: painter.throw_light({{.low = {-20, -20, -20}, .counts = {2, 2, 2}, .apart = 60}, probes.at(which)}); break;
+                case light_of_cells: {
+                    std::vector<LitSection> changed;  // all round the mesh: near its edges a box gives no light, see LitCells
+                    for (int i = 0; i < 8; ++i) {
+                        changed.push_back({{(i & 1) - 1, (i >> 1 & 1) - 1, (i >> 2) - 1}, &lit.at(which)});
+                    }
+                    painter.light_cells({.low = {-1, -1, -1}, .sections = {2, 2, 2}, .glow = {2, 1, 0.5F}, .changed = changed});
+                    break;
+                }
+                case letters: {
+                    Flat text;
+                    text.text(4, 4, 2, which == 0 ? "news" : "olds", {240, 240, 240});
+                    painter.put_on_top(text);
+                    break;
+                }
+                default: painter.mirror_around(MirrorBox{.from = {9, which == 0 ? 9.0 : 7.0, -6}, .low = {-20, -20, -20}, .high = {30, 30, 30}}); break;
+            }
+        };
+        const auto last_news = [&](std::size_t which) {
+            if (news == another_mesh) {
+                items.push_back({painter.keep(a_mesh(which == 0 ? 5 : 3)), {9, 9, 0}});
+            }
+        };
+        std::array<std::vector<std::uint8_t>, 2> right;
+        int asked = 0, lost = 0;
+        for (const std::size_t which : {0U, 1U}) {
+            tell(which);
+            calls = 0;
+            draw();
+            asked = calls;
+            last_news(which);
+            draw();
+            right[which] = painter.rgb();
+        }
+        CHECK(right[0] != right[1]);
+        for (int at = 0; at < asked; ++at) {
+            const auto which = static_cast<std::size_t>(at % 2);
+            tell(which);
+            calls = 0, fail_at = at;
+            CHECK(throws<std::runtime_error>(draw) || calls <= at);
+            fail_at = -1;
+            last_news(which);
+            draw();
+            lost += painter.rgb() == right[which] ? 0 : 1;
+        }
+        std::println("{}: not there after {} of {} pictures that were refused", kNames.at(news), lost, asked);
+        wrong += lost;
+    }
+    CHECK(wrong == 0);
     return 0;
 }
 
@@ -787,6 +890,8 @@ int main(int argc, char** argv) {
         return test_water();
     } else if (part == "smooth") {
         return test_smooth();
+    } else if (part == "news") {
+        return test_news();
     } else if (part == "watch") {
         return test_watch();
     }
