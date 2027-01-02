@@ -30,8 +30,10 @@ using ProbeShares = std::array<float, 8>;
 class ProbeWalls {
 public:
     static constexpr float kOutside = 0.5F;  // of a step: so far beyond the outermost probes their cubes still know what they say, for the ground lies a little below the lowest
+    static constexpr float kFurthest = 2 * kOutside;  // and so far somebody has looked how the walls lie: up to there a cube with walls fades out
     static constexpr int kMostCuts = 7;                 // one after another
     static constexpr std::size_t kMostInACube = 60;     // all in all
+    static constexpr std::size_t kMostPieces = 16'384;  // in all cubes together, 6 MB on the card. If there are more, the cubes in which it matters least stay whole
     static constexpr std::int32_t kWhole = std::numeric_limits<std::int32_t>::min();  // a cube, or a piece of one, whose probes all count
     // A plane, and what lies before and behind it: another cut, kWhole, or ~n for the piece n. In steps of the grid, from the cube's low corner.
     struct Cut {
@@ -46,7 +48,7 @@ public:
     ProbeWalls(Vec3 low, Int3 counts, float apart, std::span<const Vec3> corners, const std::function<bool(std::size_t)>& alive, Jobs& jobs);
 
     bool empty() const { return cubes_.empty(); }
-    // `cube`: of its low corner. `at`: from there, in steps of the grid; it may lie outside by kOutside. Nullptr: all its probes count.
+    // `cube`: of its low corner. `at`: from there, in steps of the grid; it may lie outside by kFurthest. Nullptr: all its probes count.
     const ProbeShares* shares(Int3 cube, Vec3 at) const;
 
     bool is_whole(Int3 cube) const { return cubes_[(static_cast<std::size_t>(cube.y) * static_cast<std::size_t>(counts_.z) + static_cast<std::size_t>(cube.z)) * static_cast<std::size_t>(counts_.x) + static_cast<std::size_t>(cube.x)] == kWhole; }

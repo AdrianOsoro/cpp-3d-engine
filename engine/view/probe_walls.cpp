@@ -123,6 +123,7 @@ public:
         all_doubt_ = doubt(sees_of(asked_), static_cast<int>(asked_.size()));
         return make(asked_, 0);
     }
+    float doubtful() const { return all_doubt_; }  // how much its points disagree about which probes they see
     std::vector<ProbeWalls::Cut> cuts;
     std::vector<ProbeShares> pieces;
 
@@ -347,6 +348,27 @@ private:
     float all_doubt_ = 0;
 };
 
+// If there are too many pieces for the card, those cubes stay whole in which it matters least.
+void leave_out_least(std::vector<std::optional<Maker>>& made) {
+    std::vector<std::size_t> order;
+    std::size_t pieces = 0;
+    for (std::size_t i = 0; i < made.size(); ++i) {
+        if (made[i]) {
+            order.push_back(i), pieces += made[i]->pieces.size();
+        }
+    }
+    if (pieces <= ProbeWalls::kMostPieces) {
+        return;
+    }
+    std::ranges::stable_sort(order, std::greater{}, [&](std::size_t i) { return made[i]->doubtful(); });
+    pieces = 0;
+    for (const std::size_t i : order) {
+        if (pieces += made[i]->pieces.size(); pieces > ProbeWalls::kMostPieces) {
+            made[i].reset();
+        }
+    }
+}
+
 }  // namespace
 
 ProbeWalls::ProbeWalls(Vec3 low, Int3 counts, float apart, std::span<const Vec3> corners, const std::function<bool(std::size_t)>& alive, Jobs& jobs) : counts_{counts.x - 1, counts.y - 1, counts.z - 1} {
@@ -361,7 +383,7 @@ ProbeWalls::ProbeWalls(Vec3 low, Int3 counts, float apart, std::span<const Vec3>
         };
         const auto reach = [](float p, float q, float r, int many) -> Reach {
             const float least = std::min({p, q, r}) - kLittle, most = std::max({p, q, r}) + kLittle, end = static_cast<float>(many);
-            if (most < -ProbeWalls::kOutside || least > end + ProbeWalls::kOutside) {
+            if (most < -ProbeWalls::kFurthest || least > end + ProbeWalls::kFurthest) {
                 return {};
             }
             return {static_cast<int>(std::clamp(least, 0.0F, end - 0.5F)), static_cast<int>(std::clamp(most, 0.0F, end - 0.5F))};  // what lies outside belongs to the outermost
@@ -392,8 +414,8 @@ ProbeWalls::ProbeWalls(Vec3 low, Int3 counts, float apart, std::span<const Vec3>
         }
         Space space;
         for (std::size_t axis = 0; axis < 3; ++axis) {
-            space.low[axis] = place[axis] == 0 ? -ProbeWalls::kOutside : 0;
-            space.high[axis] = place[axis] + 1 == ends[axis] ? 1 + ProbeWalls::kOutside : 1;
+            space.low[axis] = place[axis] > 0 ? 0 : axis == 1 ? -ProbeWalls::kOutside : -ProbeWalls::kFurthest;  // not so far down, or one would look at the ground from below
+            space.high[axis] = place[axis] + 1 == ends[axis] ? 1 + ProbeWalls::kFurthest : 1;
         }
         std::vector<Three> triangles(in[number].size());
         std::ranges::transform(in[number], triangles.begin(), [&](std::uint32_t which) { const auto [a, b, c] = in_steps(which); return Three{a - corner, b - corner, c - corner}; });
@@ -403,8 +425,10 @@ ProbeWalls::ProbeWalls(Vec3 low, Int3 counts, float apart, std::span<const Vec3>
             made[number] = std::move(maker);
         }
     });
+    leave_out_least(made);
     for (std::size_t i = 0; i < cubes_.size(); ++i) {  // in their order, so that it is the same with any number of threads
         if (!made[i]) {
+            cubes_[i] = kWhole;
             continue;
         }
         const auto cuts = static_cast<std::int32_t>(cuts_.size()), pieces = static_cast<std::int32_t>(pieces_.size());

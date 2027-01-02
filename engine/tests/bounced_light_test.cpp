@@ -289,7 +289,7 @@ void test_edge_with_something(Jobs& jobs, bool pillar) {
     }
     std::println("beyond {} at the edge the light changes by at most {:.2f} % in five centimetres outwards, {:.2f} % along the edge", pillar ? "a pillar" : "a wall", outwards * 100, along * 100);
     // Right beside the pillar, where the nearest probe lies in it, two cubes each take the mean of their own others, and for a metre and a half one can tell where they meet.
-    CHECK(outwards < 0.02 && along < (pillar ? 0.11 : 0.02));
+    CHECK(outwards < 0.02 && along < (pillar ? 0.09 : 0.02));
 }
 
 // A street with a hundred lamps. One that goes out or changes its colour costs no more than light that goes from wall to wall, one that is carried about only its own rays; and

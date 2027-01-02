@@ -63,16 +63,16 @@ Found look_up(const ProbeBox& box, std::span<const Probe> probes, const ProbeWal
     if (!those.any) {
         return {};
     }
-    // Further out nobody has looked which side of a wall a point is on, and a probe that does not count lies in one. So there what the corners beside such a cube say
-    // fades away, over as much again.
+    // Nobody has looked far beyond the grid which side of a wall a point is on, and a probe that does not count lies in one. So there what the corners beside such a
+    // cube say fades away, from kOutside to kFurthest.
     float holds_on = 1;
-    if (const float outside = std::max({beyond(before.x, last.x), beyond(before.y, last.y), beyond(before.z, last.z)}) / ProbeWalls::kOutside - 1; outside > 0) {
+    if (const float outside = std::max({beyond(before.x, last.x), beyond(before.y, last.y), beyond(before.z, last.z)}) - ProbeWalls::kOutside; outside > 0) {
         const std::uint8_t corners = holds_of.empty() ? holding_corners(box, probes, walls, low) : holds_of[static_cast<std::size_t>((low.y * (box.counts.z - 1) + low.z) * (box.counts.x - 1) + low.x)];
         float of_them = 0;
         for (std::size_t k = 0; k < 8; ++k) {
             of_them += (corners >> k & 1) != 0 ? nearness(part, k) : 0;
         }
-        holds_on = 1 - std::min(outside, 1.0F) * (1 - std::min(of_them, 1.0F));
+        holds_on = 1 - std::min(outside / (ProbeWalls::kFurthest - ProbeWalls::kOutside), 1.0F) * (1 - std::min(of_them, 1.0F));
     }
     if (holds_on == 0) {
         return {};

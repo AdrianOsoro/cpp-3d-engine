@@ -224,6 +224,27 @@ void test_fine_floor(Jobs& jobs) {
     CHECK(took < (kWatched ? 60 : 3) && apart < 0.1);
 }
 
+// A town with walls in every cube is more than the card should get: what it gets has an end, and is the same with any number of threads.
+void test_too_many(Jobs& jobs) {
+    std::vector<Vec3> corners;
+    constexpr int kAcross = 30;
+    for (int i = 0; i < kAcross; ++i) {
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            const auto turned_to = [&](float x, float y, float z) { return axis == 0 ? Vec3{x, y, z} : axis == 1 ? Vec3{z, x, y} : Vec3{y, z, x}; };
+            const float at = static_cast<float>(i) + 0.3F + 0.1F * static_cast<float>(axis), end = kAcross;
+            const Vec3 a = turned_to(at, 0, 0), b = turned_to(at, end, 0), c = turned_to(at, end, end), d = turned_to(at, 0, end);
+            corners.insert(corners.end(), {a, b, c, a, c, d, a, c, b, a, d, c});
+        }
+    }
+    const auto alive = [](std::size_t) { return true; };
+    Jobs alone(1);
+    const ProbeWalls walls({}, {kAcross + 1, kAcross + 1, kAcross + 1}, 1, corners, alive, jobs), by_one({}, {kAcross + 1, kAcross + 1, kAcross + 1}, 1, corners, alive, alone);
+    const auto cut = std::ranges::count_if(walls.cubes(), [](std::int32_t cube) { return cube != ProbeWalls::kWhole; });
+    std::println("{} cubes with three walls each: {} are cut, into {} pieces", walls.cubes().size(), cut, walls.pieces().size());
+    CHECK(walls.pieces().size() <= ProbeWalls::kMostPieces && walls.pieces().size() > ProbeWalls::kMostPieces * 9 / 10);
+    CHECK(std::ranges::equal(walls.cubes(), by_one.cubes()) && std::ranges::equal(walls.pieces(), by_one.pieces()));
+}
+
 // Somebody walks over a floor, past the end of a free wall and from cube to cube. Right at the wall the light jumps, as it should; but the cut along it goes on to the end of its
 // cube, and there it jumps in free air. How much from one centimetre to the next, and for how long.
 void test_steps(Jobs& jobs) {
@@ -270,6 +291,7 @@ int main() {
     test_closed_room(jobs);
     test_open_door(jobs);
     test_fine_floor(jobs);
+    test_too_many(jobs);
     test_steps(jobs);
     std::println("ok");
 }
