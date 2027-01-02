@@ -182,7 +182,7 @@ int main(int argc, char** argv) {
     for (const std::string& sentence : sentences) {
         std::println("  {}", sentence);
     }
-    std::println("{} calls of SDL, here those from number {} to {}: {} games failed with a sentence, {} had no card, {} went on", all, from, to - 1, failed, no_card, went_on);
+    std::println("{} calls of SDL, here {} of those from number {} to {}: {} games failed with a sentence, {} had no card, {} went on", all, to - from, refused[from], refused[to - 1], failed, no_card, went_on);
     CHECK(all > 60 && failed > static_cast<int>(to - from) / 2 && (quarter > 1 || no_card >= 2));
     CHECK(play(-1, false, sentences) == kLeft);  // nothing is left broken
     std::filesystem::remove_all(kFolder);

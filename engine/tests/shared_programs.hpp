@@ -2,6 +2,10 @@
 // have to set (see card_views_test.cpp), also turns off the driver's own memory of what it has compiled, and then each painter takes three seconds of nothing
 // else. What is the same to the last byte is handed out again and counted, and when the card is closed all of it must have been given back.
 //
+// What is given back stays there until the card is closed, so Vulkan's own checks no longer notice if it is used afterwards. They are made here
+// instead: nothing may be bound, and no pipeline made from a shader, that all have given back. But while another painter still has the very same
+// program, nobody notices. The tests that do not share (card_test, card_faults_test, card_levels_test and others) would.
+//
 // For one source file of a program, which shared_programs.cmake or refusing_card.cmake links:
 //
 //   share_programs = true;
@@ -77,6 +81,13 @@ bool was_shared(const void* program) {  // and now one fewer uses it
     return false;
 }
 
+void check_in_use(const void* program) {
+    const std::lock_guard alone(shared_programs_lock);
+    for (const auto& [key, it] : shared_programs) {
+        CHECK(it.program != program || it.users > 0);  // or it is used after it was given back
+    }
+}
+
 }  // namespace
 
 extern "C" {
@@ -87,11 +98,23 @@ void __real_SDL_ReleaseGPUShader(SDL_GPUDevice* device, SDL_GPUShader* program);
 void __real_SDL_ReleaseGPUGraphicsPipeline(SDL_GPUDevice* device, SDL_GPUGraphicsPipeline* program);
 void __real_SDL_ReleaseGPUComputePipeline(SDL_GPUDevice* device, SDL_GPUComputePipeline* program);
 void __real_SDL_DestroyGPUDevice(SDL_GPUDevice* device);
+void __real_SDL_BindGPUGraphicsPipeline(SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* program);
+void __real_SDL_BindGPUComputePipeline(SDL_GPUComputePass* pass, SDL_GPUComputePipeline* program);
 void __wrap_SDL_ReleaseGPUShader(SDL_GPUDevice* device, SDL_GPUShader* program);
 void __wrap_SDL_ReleaseGPUGraphicsPipeline(SDL_GPUDevice* device, SDL_GPUGraphicsPipeline* program);
 void __wrap_SDL_ReleaseGPUComputePipeline(SDL_GPUDevice* device, SDL_GPUComputePipeline* program);
 void __wrap_SDL_DestroyGPUDevice(SDL_GPUDevice* device);
+void __wrap_SDL_BindGPUGraphicsPipeline(SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* program);
+void __wrap_SDL_BindGPUComputePipeline(SDL_GPUComputePass* pass, SDL_GPUComputePipeline* program);
 
+void __wrap_SDL_BindGPUGraphicsPipeline(SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* program) {
+    check_in_use(program);
+    __real_SDL_BindGPUGraphicsPipeline(pass, program);
+}
+void __wrap_SDL_BindGPUComputePipeline(SDL_GPUComputePass* pass, SDL_GPUComputePipeline* program) {
+    check_in_use(program);
+    __real_SDL_BindGPUComputePipeline(pass, program);
+}
 void __wrap_SDL_ReleaseGPUShader(SDL_GPUDevice* device, SDL_GPUShader* program) {
     if (!was_shared(program)) {
         __real_SDL_ReleaseGPUShader(device, program);
@@ -140,6 +163,8 @@ SDL_GPUGraphicsPipeline* shared_CreateGPUGraphicsPipeline(SDL_GPUDevice* device,
     if (!share_programs) {
         return make();
     }
+    check_in_use(info->vertex_shader);
+    check_in_use(info->fragment_shader);
     std::string key = "pipeline";
     const SDL_GPUVertexInputState& corners = info->vertex_input_state;
     const SDL_GPUGraphicsPipelineTargetInfo& target = info->target_info;

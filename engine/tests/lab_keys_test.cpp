@@ -188,11 +188,13 @@ void test_recording(std::size_t first) {
     for (std::size_t scene = first; scene < lab::scenes().size(); scene += 3) {
         chosen.push_back(scene);
     }
-    // From the last to the first: 2 and soon after it 5 would be scene 25, but 5 and then 2 can only be two scenes.
-    std::ranges::reverse(chosen);
+    // From the last to the first: 2 and soon after it 5 would be scene 25, but 5 and then 2 can only be two scenes. Only the scene that the lab opens with
+    // stays in front: no key asks for it, for what is recorded from the start begins in another way than what a new scene begins.
+    const bool opens = chosen.front() == 0;
+    std::ranges::reverse(chosen.begin() + (opens ? 1 : 0), chosen.end());
     std::vector<std::string> keys;
     for (const std::size_t scene : chosen) {
-        keys.push_back(std::format("scene {}", scene + 1));
+        keys.push_back(scene == 0 ? "" : std::format("scene {}", scene + 1));
         keys.insert(keys.end(), kFrames, "");
     }
     const std::vector<Seen> seen = play(keys, 1.0 / 60, rules);
@@ -204,13 +206,14 @@ void test_recording(std::size_t first) {
         Errands errands(0);
         Loop loop(stage, clock, jobs, errands, rules);
         const lab::Options options;  // the first scene: the recording says which it was
-        std::unique_ptr<Seen> last;  // in the first file is what the lab opens with
+        std::unique_ptr<Seen> last;
         struct Watched final : lab::Lab {
             Watched(Host& host, const lab::Options& wanted, std::unique_ptr<Seen>& to) : Lab(host, wanted), last(to) {}
             ~Watched() override { last = std::make_unique<Seen>(Seen{std::string(scene()), steps(), state()}); }
             std::unique_ptr<Seen>& last;
         };
-        CHECK(loop.replay([&](Host& host) { return std::make_unique<Watched>(host, options, last); }, folder / std::format("lab_{}.game", i + 2)) == 0);
+        const std::size_t file = opens ? i + 1 : i + 2;  // in the first one is what the lab opens with, until a key asks for another scene
+        CHECK(loop.replay([&](Host& host) { return std::make_unique<Watched>(host, options, last); }, folder / (file == 1 ? "lab.game" : std::format("lab_{}.game", file))) == 0);
         const Seen& then = seen[i * (kFrames + 1) + kFrames];
         std::println("{}: {} steps and {:016x} then, {} and {:016x} again", then.scene, then.steps, then.state, last->steps, last->state);
         CHECK(last->scene == lab::scenes()[chosen[i]]->name && last->scene == then.scene && last->steps == then.steps && last->steps > kFrames * 4 / 5 && last->state == then.state);
