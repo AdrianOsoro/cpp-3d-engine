@@ -73,6 +73,7 @@ private:
     struct Wall {
         Vec3 out;
         float gap;
+        BodyId body;
     };
 
     void go(World& world, const WalkerWish& wish, float seconds, const Nearby& nearby);
@@ -109,7 +110,11 @@ private:
     bool on_ground_ = false, climbs_ = false, swims_ = false;
     bool blocked_ = false;          // while it swims: something is in its way
     BodyId under_;                  // the loose body on which it stood
-    float not_gone_ = 0;            // metres that were left when it had met too many walls in this step; World::tell
+    struct Short {
+        float by = 0;               // metres
+        BodyId wall;                // the last that it met
+    };
+    Short short_;                   // of where it should have got in this step, when it had met too many walls; World::tell. Not of ways that it only tried
     std::vector<Meeting> near_;     // these only save asking for memory
     std::vector<Wall> walls_;
 };

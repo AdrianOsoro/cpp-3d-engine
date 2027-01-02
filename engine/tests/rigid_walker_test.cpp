@@ -223,6 +223,42 @@ void test_climbs_no_crate() {
     }
 }
 
+// Nine crates, three on each other and three side by side, too light to stop anybody: it goes through them, wherever it strikes them. It may tread on one that
+// has fallen over, but nothing throws it up, and it is never in the air for longer than it takes to step down from one.
+void test_through_crates() {
+    std::vector<double> tops;
+    std::vector<int> airs;
+    double fastest = 0, pushed = 0;
+    for (int k = 0; k < (kWatched ? 10 : 100); ++k) {
+        World world;
+        std::vector<BodyId> crates;
+        add_land(world, [](float x, float z) { const float away = std::hypot(x - 4, z + 4.5f); return away < 5 ? 1.1f * (1 + std::cos(away * 0.628319f)) : 0; });  // at the foot of a hill
+        for (int i = 0; i < 9; ++i) {
+            crates.push_back(world.add({.solid = {.half = {0.3f, 0.3f, 0.3f}}, .where = {{2, 0.3 + i / 3 * 0.6, (i % 3 - 1) * 0.62 + 0.0062 * (k - 50)}, {}}, .density = 60}));
+        }
+        Walker w({-4, 0.01, 0});
+        double top = 0;
+        int air = 0, most = 0;
+        for (int i = 0; i < 600; ++i) {
+            w.step(world, {.velocity = {i > 60 && w.feet().x < 10 ? 2.2f : 0, 0, 0}}, kStep);
+            world.step(kStep);
+            air = w.on_ground() ? 0 : air + 1;
+            if (i > 60) {
+                for (const BodyId id : crates) {
+                    pushed = std::max(pushed, static_cast<double>(std::hypot(world.velocity(id).x, world.velocity(id).z)));
+                }
+                top = std::max(top, w.feet().y), most = std::max(most, air), fastest = std::max(fastest, static_cast<double>(w.velocity().y));
+            }
+        }
+        CHECK(w.feet().x > 9);
+        tops.push_back(top), airs.push_back(most);
+    }
+    std::ranges::sort(tops), std::ranges::sort(airs);
+    const auto fell = std::ranges::count_if(airs, [](int a) { return a > 0; });
+    std::println("through nine crates, {} times: feet up to {:.3f} m, half of the times {:.3f}; in the air {} times, {} steps at most; upwards at most {:.2f} m/s; a crate at most {:.2f} m/s", tops.size(), tops.back(), tops[tops.size() / 2], fell, airs.back(), fastest, pushed);
+    CHECK(tops.back() < 0.9 && fell <= 5 && airs.back() <= 20 && fastest < 1 && pushed < 5);
+}
+
 // On a sledge that glides it rides along, and walks on it as on the ground. A ball that rolls at it is stopped and does not go through.
 void test_moving() {
     World world;
@@ -285,6 +321,7 @@ int main() {
     test_fast();
     test_others();
     test_climbs_no_crate();
+    test_through_crates();
     test_moving();
     test_far();
 }

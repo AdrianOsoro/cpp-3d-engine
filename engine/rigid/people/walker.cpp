@@ -134,11 +134,12 @@ float Walker::under_water(const PoolSetup* water) const {
 // Would it find a place to stand on beyond what is in its way, if it were lifted out of the water?
 bool Walker::finds_bank(const World& world, Vec3 way, float high) {
     const Transform before = where_;
+    const Short was = short_;
     move(world, {0, high, 0}, How::slides);  // round a rim that sticks out
     const Place above = where_.at;
     move(world, unit(way) * rules_.radius, How::straight);
     const bool free = length(on_flat(where_.at - above)) > rules_.radius * 0.9f;
-    where_ = before;
+    where_ = before, short_ = was;
     return free;
 }
 
@@ -179,10 +180,10 @@ void Walker::glide(const World& world, float seconds) {
 }
 
 void Walker::step(World& world, const WalkerWish& wish, float seconds, const Nearby& nearby) {
-    not_gone_ = 0;
+    short_ = {};
     go(world, wish, seconds, nearby);
-    if (not_gone_ > 0) {
-        world.tell(Limit::walker, static_cast<double>(not_gone_), {});
+    if (short_.by > 0) {
+        world.tell(Limit::walker, static_cast<double>(short_.by), short_.wall);
     }
 }
 
@@ -221,12 +222,14 @@ void Walker::walk(World& world, const WalkerWish& wish, Vec3 wished, float secon
     // the way it went before, and so outwards. In the air that from which it came still counts: who hops in a train does not fall behind.
     const Vec3 base = on_ground_ ? on_flat(carried_ + bends_ * (seconds / 2)) : base_;
     const BodyId ground = on_ground_ ? stands_on_ : BodyId{};
+    // How much what it stands on can do to it: a floor all, and a crate that it lifts with one hand hardly anything.
+    const float firm = ground == BodyId{} || world.mass(ground) == 0 ? 1 : world.mass(ground) / (world.mass(ground) + rules_.mass);
     const Vec3 own = on_flat(velocity_) - (on_ground_ && ground != rode_ ? base : base_);  // who steps off a sledge keeps the swing
     const float share = 1 - trig::exp(-(on_ground_ ? rules_.grip : rules_.grip_in_air) * seconds);
     const Vec3 flat = base + own + (wished - own) * share;
     const bool jumps = on_ground_ && wish.jump > 0, stood = on_ground_ && !jumps;
     // Half of the first step's gravity is added, for the height to come out right.
-    const float up = jumps ? std::sqrt(2 * rules_.gravity * wish.jump) + rules_.gravity * seconds / 2 + std::max(0.0f, carried_.y) : stood ? 0 : velocity_.y;
+    const float up = jumps ? std::sqrt(2 * rules_.gravity * wish.jump) + rules_.gravity * seconds / 2 + std::max(0.0f, carried_.y) * firm : stood ? 0 : velocity_.y;
     velocity_ = {flat.x, stood ? 0 : up - rules_.gravity * seconds, flat.z};
 
     rode_ = stood ? ground : BodyId{}, base_ = base;
@@ -234,7 +237,7 @@ void Walker::walk(World& world, const WalkerWish& wish, Vec3 wished, float secon
     const Place from = where_.at;
     Vec3 way = velocity_ * seconds;
     if (stood) {  // along the ground, as fast over a hill as on the flat, and with what it stands on
-        way.y = -(side_.x * way.x + side_.z * way.z) / side_.y + carried_.y * seconds;
+        way.y = -(side_.x * way.x + side_.z * way.z) / side_.y + (carried_.y > 0 ? carried_.y * firm : carried_.y) * seconds;
     }
     move(world, way, stood ? How::walks : How::slides);
     const float wanted = length(on_flat(way));
@@ -245,15 +248,26 @@ void Walker::walk(World& world, const WalkerWish& wish, Vec3 wished, float secon
     on_ground_ = velocity_.y <= 0 && find_ground(world, rules_.step);
     if (stood && !on_ground_) {  // down a slope or a step
         const Transform before = where_;
+        const Short was = short_;
         move(world, {0, -rules_.step, 0}, How::straight);
         on_ground_ = find_ground(world, rules_.step);
-        where_ = on_ground_ ? where_ : before;
+        if (!on_ground_) {  // something leans beside it, such as a crate that has just tipped over: past that, if the ground is nearly straight below
+            where_ = before;
+            move(world, {0, -rules_.step, 0}, How::slides);
+            on_ground_ = length(on_flat(where_.at - before.at)) < rules_.radius / 2 && find_ground(world, rules_.step);
+        }
+        where_ = on_ground_ ? where_ : before, short_ = on_ground_ ? short_ : was;
     }
     // What it met has taken its share of the speed, or turned it: down a slope that is too steep. It has never added any.
-    const Vec3 went = (where_.at - from) * (1 / seconds), meant = velocity_;
+    const Vec3 meant = velocity_;
+    Vec3 went = (where_.at - from) * (1 / seconds);
+    if (stood) {  // what came under its round foot has lifted it, and not thrown it: upwards it keeps what the ground and its way gave it
+        went.y = std::min(went.y, std::max(0.0f, way.y / seconds));
+    }
     const auto no_faster = [](Vec3 v, float than) { return v * std::min(1.0f, than / std::max(length(v), kNothing)); };
     velocity_ = on_ground_ ? no_faster(on_flat(went), length(on_flat(meant))) : no_faster(went, length(meant));
-    push_others(world, meant, seconds);
+    // Nobody gets hold of a light crate to push others while standing on it, and least of all to push that crate itself: with each step both would be faster.
+    push_others(world, meant - base * (1 - firm), seconds);
 }
 
 }  // namespace engine::rigid

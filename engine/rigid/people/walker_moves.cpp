@@ -27,10 +27,10 @@ void Walker::look(const World& world, float reach) {
     world.meet(solid_, where_, reach + apart, near_, {}, {.by = rules_.size()});
     walls_.clear();
     for (const Meeting& m : near_) {
-        walls_.push_back({m.away, m.gap - apart});
+        walls_.push_back({m.away, m.gap - apart, m.body});
         // Ground that is too steep is also an upright wall, or one would slide up it.
         if (const float flat = length(on_flat(m.away)); m.away.y > 0.01f && too_steep(m.away)) {
-            walls_.push_back({on_flat(m.away) * (1 / flat), std::max(0.0f, m.gap - apart) / flat});
+            walls_.push_back({on_flat(m.away) * (1 / flat), std::max(0.0f, m.gap - apart) / flat, m.body});
         }
     }
 }
@@ -39,6 +39,7 @@ void Walker::look(const World& world, float reach) {
 Vec3 Walker::slide(Vec3 way, How how) {
     Vec3 gone, left = way;
     std::array<Vec3, kTurns> met;
+    BodyId last;
     std::size_t many = 0;
     float time = 1;
     while (many < met.size()) {
@@ -59,6 +60,7 @@ Vec3 Walker::slide(Vec3 way, How how) {
             return gone;
         }
         const Vec3 out = first->out;
+        last = first->body;
         if (how == How::walks && !too_steep(out)) {  // up onto the next slope, as fast on the flat as before
             left.y = -(left.x * out.x + left.z * out.z) / out.y;
         } else {
@@ -75,7 +77,9 @@ Vec3 Walker::slide(Vec3 way, How how) {
             return gone;  // a corner
         }
     }
-    not_gone_ = std::max(not_gone_, length(left) * time);
+    if (const float by = length(left) * time; by > short_.by) {
+        short_ = {by, last};
+    }
     return gone;
 }
 
@@ -119,8 +123,14 @@ bool Walker::find_ground(const World& world, float deep) {
     stands_on_ = world.whole(best->body);
     bends_ = cross(world.spin(best->body), best->velocity - world.velocity(best->body));
     side_ = too_steep(away) ? Vec3{0, 1, 0} : away;
+    if (!too_steep(away)) {
+        return true;
+    }
     // Between two steep sides one stands as well, if there is no way down; and on the edge of a step, which its round foot meets at a slant.
-    return !too_steep(away) || slide({0, -0.1f * rules_.size(), 0}, How::slides).y > -0.02f * rules_.size() || floor_below(world, deep);
+    const Short was = short_;
+    const float down = slide({0, -0.1f * rules_.size(), 0}, How::slides).y;
+    short_ = was;  // that was only a question
+    return down > -0.02f * rules_.size() || floor_below(world, deep);
 }
 
 // Is what lies straight below its middle, no deeper than `deep`, something to stand on? Asked with a small ball.
@@ -141,6 +151,7 @@ bool Walker::floor_below(const World& world, float deep) {
 // Up, ahead and down again. Kept only if that ends on ground, and farther ahead than before.
 bool Walker::climb(const World& world, Vec3 way) {
     const Transform before = where_;
+    const Short was = short_;
     move(world, {0, rules_.step, 0}, How::straight);
     const Place high = where_.at;
     move(world, way, How::slides);
@@ -166,7 +177,7 @@ bool Walker::climb(const World& world, Vec3 way) {
             return true;
         }
     }
-    where_ = before;
+    where_ = before, short_ = was;
     return false;
 }
 
