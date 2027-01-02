@@ -16,6 +16,7 @@ const std::string_view kUsage = R"(engine_view_model MODEL.glb|.gltf|.shape or S
   --from YAW,PITCH,DISTANCE  degrees and metres. 0,0: from the front; 90,0: its right side; 0,40: from above. Without the distance all of it is seen
   --time HH:MM          of a day in autumn in Melbourne; 14:00
   --bare                without the ground
+  --one-number          each material with one number for all of it, as the lab draws it, and not point by point
   --no-smoothing        edges are not smoothed over time, and so without soft shade in corners and without mirror images
   --movement N          of those that the model has, from 1
   --second S            how far that movement has come, for a picture
@@ -100,6 +101,8 @@ std::optional<Options> options_of(std::span<char* const> words) {
         }
         if (word == "--bare") {
             out.bare = true;
+        } else if (word == "--one-number") {
+            out.materials = Materials::one_number;
         } else if (word == "--no-smoothing") {
             out.smooth = false;
         } else if (word == "--careful") {

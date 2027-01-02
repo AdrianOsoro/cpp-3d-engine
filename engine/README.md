@@ -83,8 +83,9 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom, `systems` what a game does to them in each step, side by side where that is safe, `events` what has happened, `description` what a struct consists of, `prefab` things made as a text says. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
 | `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `material` (what a surface is made of), `surface` (how much light a rough, smooth or metal surface throws back), `sun_view` (what the sun sees: where its shadow maps lie and when each is drawn anew), `water` (what a game says of its waters, and their waves), `puff` (smoke, fire and sparks), `blast` (how an explosion looks), `soft_look` (a fine surface over what bends), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games; nine files, and `world_loader_parts.hpp` says what each does), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
-| `render/` | What a picture shows, for games of any kind; of `view/` it uses only headers without cells. `snapshot`: all things, lamps, smoke and water of one moment, copied out of the game, with places in the world as doubles. `order`: in which order they are drawn, whichever way they were added. `from_eye`: from the world to what the card needs. `surface_material`, `view` (one look at a snapshot), `ids`, and `renderer`, the interface that the card will fulfil; nobody does yet. |
+| `render/` | What a picture shows, for games of any kind; of `view/` it uses only headers without cells. `snapshot`: all things, lamps, smoke and water of one moment, copied out of the game, with places in the world as doubles. `order`: in which order they are drawn, whichever way they were added. `from_eye`: from the world to what the card needs. `surface_material`, `view` (one look at a snapshot), `ids`, and `renderer`, the interface that the card fulfils (`card/card_renderer`). |
 | `scene/` | `scene`: things in a file that people can read, each with an id, a name and a model that stay the same from file to file, and from there into a `Snapshot`. It knows no renderer and no glTF: what the path of a model means it asks the game. |
+| `still/` | True pictures, slowly and without a graphics card: `trace` follows light from the eye through the scene, `scatter` says what a surface does with it (`tiny_mirrors`: how the rough ones mirror), `sources` picks one of many lamps, `beyond` is sun, sky and air, `world` a scene as triangles, `film` turns light into a picture. `still_renderer` takes the same snapshots as the card's; in `cells/`, `still_painter` is told what a painter is told. |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. It is `painter` and `window` together with the meshes of cells; who draws without cells includes those two. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. `stick`: what a push of a gamepad's stick means. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
@@ -136,6 +137,8 @@ What a program can link, each with all that it needs:
 | `engine_render` | `render` and what of `view` knows no cells, on `engine_core` alone: what a picture shows |
 | `engine_card_core` | `CardRenderer`, on those and SDL: the graphics card for games without cells (`engine_card_alone_test`) |
 | `engine_scene` | `scene`, on `engine_core` and `engine_render`: things in files, and from there into a picture |
+| `engine_still_core` | `still` without `still/cells`, on `engine_render`: true pictures of snapshots, without a graphics card |
+| `engine_still_cells` | `StillPainter`, on that and `engine`: the same for worlds of cells |
 | `engine` | all the rest that needs no graphics card: cells, and what is to be drawn |
 | `engine_card`, `engine_app` | the graphics card with the window, and the whole frame round a game |
 
@@ -158,7 +161,7 @@ const std::vector<std::uint8_t> picture = renderer.rgb(view.id);  // three bytes
 ```
 
 What moves gets an `InstanceId`, and smoothing over time then knows where it was, also when it gets another mesh. `card/card_renderer.hpp` says more. The window
-(`SdlWindow`) still shows only what a `CardPainter` draws.
+of a game (`SdlWindow`) still shows only what a `CardPainter` draws; `card/view_window` is a small one for viewers and tools.
 
 `GIT_SHALLOW` saves fetching the whole past, but CMake can do it for tags and branches only. With a commit, leave it out. A copy on the
 disk goes too: `add_subdirectory(../cpp-3d-engine/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
@@ -199,10 +202,10 @@ scripts/lab.sh --model chair.glb
 ```
 
 The script converts it with `engine_convert`, which says what it leaves out, and the lab shows it as large as it is, turning slowly, beside a post as high as
-a person. Colours with their pictures (PNG or JPEG), metal, roughness, bumps and light of its own are there, and so are bones and movements: the lab plays them one after another. A surface is as much metal
-as its picture says on average, and glows as much as its picture of light does on average: a small screen on a dark thing is a faint glow all over, and the converter says so. Pictures of shade are not there yet.
-`tests/models/lamp.gltf`, `crate.gltf`, `chair.glb`, `chest.glb` and `person.glb` are five to try; Blender made the last three, by the scripts beside them. A `.shape` from before 1 January 2027 has to be converted anew.
-Glass comes along too (glTF's transmission, or a colour that is partly clear), and clear varnish as on a car. Panes are drawn from far to near, each as a whole, throw no shadow, and mirror as brightly as anything else.
+a person. Colours with their pictures (PNG or JPEG), metal, roughness, bumps and light of its own are there, and so are bones and movements: the lab plays them one after another. In the lab a surface is as much metal
+as its picture says on average, and glows as much as its picture of light does on average: a small screen on a dark thing is a faint glow all over. The viewer, and a game that hands over `SurfaceMaterial::maps`, draw all this point by point, shade too.
+`tests/models/lamp.gltf`, `crate.gltf`, `chair.glb`, `chest.glb` and `person.glb` are five to try; Blender made the last three, by the scripts beside them. A `.shape` from before 2 January 2027 has to be converted anew; what models get from now on will not need that again. Beside what is drawn the file keeps the things of the original, with their names, what hangs from what, and which mesh each shows (`ShapeModel::nodes`, `piece_of()`).
+Glass comes along too (glTF's transmission, or a colour that is partly clear), and clear varnish as on a car. Panes of shapes are drawn from far to near, each as a whole (but after all glass of cells and boxes, see "Known limits"), throw no shadow, and mirror as brightly as anything else.
 Hair, leaves and fences are pictures with holes (glTF's alpha mode MASK, `Surface::holes` in a game; the colour's own alpha counts too, and what it leaves nothing of is not taken along): both sides are seen, the shadow has the holes too, and what is thin stays as thick as it is at any
 distance. A fence of which a quarter is bars hides 25, 26 and 24 of 100 points from 12, 25 and 50 m; with the usual fixed limit it was 35, 38 and nothing. (The
 way: Wyman and McGuire, [Hashed alpha testing](https://cwyman.org/papers/i3d17_hashedAlpha.pdf), 2017.)
@@ -217,7 +220,7 @@ build/engine/engine_view_model car.glb --picture car.png --size 1280x800 --from 
 
 First it says what of the file is not shown, every extension that it does not know among it, and one that the file cannot do without is an error. A scene names its models by their place beside it; a missing one is named and
 the rest is shown; data of a kind that only the game knows are named and passed over. Scenes with things made from prefabs are refused, for the viewer has not got the prefabs. It links `engine_scene`, `engine_card_core` and `engine_gltf` and nothing with cells
-(`engine_view_model_no_cells`), and its pictures are to the last byte those of a `ShownModel` in a `CardPainter` (`engine_view_model_test`).
+(`engine_view_model_no_cells`), and with `--one-number`, one number for all of a material as the lab draws it, its pictures are to the last byte those of a `ShownModel` in a `CardPainter` (`engine_view_model_test`).
 
 **Cars of our own.** `scripts/build-cars.sh` draws them with Blender from measures (`scripts/cars/`: `panels.py`, `nets.py`, `wheels.py`, `cabin.py`, `signs.py` and `studio.py` serve any car, `tyres.py`, `pictures.py` and `pressing.py` draw treads, lamps from their traced lines and hollows pressed into metal, `round_skin.py`, `cab.py`, `handles.py`, `mirrors.py`, `tub.py` and `bumpers.py` serve any with rounded sides, a cab, door handles over a hollow, mirrors traced from ahead, a load tub, or a bumper with a hitch or with the round eyes that help to park, `s70_*.py` is what two of them share, `ute_8_*.py` are the parts of the rounder ute, `ute_6_*.py` those of the square-nosed one and `sedan_8_*.py` those of the sedan, and `ute_70.py`, `wagon_70.py`, `ute_8.py`, `ute_6.py` and `sedan_8.py` are one car each; `list.txt` names them all; every car wears the wheel its maker gives it, each a function in `wheels.py` measured from photographs; nothing in them is
 from anybody's model, and they wear no maker's name; `SIGNS=FOLDER` before it adds the names and badges that a folder of your own describes, flat ones, ones that run round a wheel and ones that follow a badge which swells out, see `signs.py`) and makes them ready to drive; a colour can follow the folder, and `ONLY=sedan_8` before it builds that one alone:
@@ -240,14 +243,29 @@ from elsewhere that you may use is made ready by `scripts/prepare-cars.sh`.
 jacket; `movements.py` carries a recorded walk over to each body). They come from MakeHuman's bodies, clothes and hair, which are in the public domain, and
 stand, walk and run as a real person was recorded: `tools/lab/people/CREDITS.md`. Each has 14 000 to 18 000 triangles and takes 1.4 to 2 MB.
 
+## True pictures, slowly
+
+```bash
+cmake --build build --target engine_still
+build/engine/engine_still --scene "Material balls" --steps 2 --paths 256 --picture out.png
+build/engine/engine_still --model chair.glb --paths 256 --picture chair.png
+```
+
+`still/` gets the same scene as the card and follows light through it until the picture is right, in seconds or minutes: for stills as in a film, and as the measure of what the
+card draws in milliseconds. Nothing in it is set by hand. Four times as many paths leave half the grain; the same seed gives the same bytes with any number of threads.
+It names at the end what is not in the picture. `tests/still_surface_test` and `tests/still_light_test` hold it against sums on paper: white things in even light cannot be seen,
+a closed room in the sun is dark, 1,000 candela make 250 lux at 2 m, a glowing ball makes pi L (r / d)^2.
+
+Lamps reach without end there, as in nature, and all throw shadows; `--lamps end` ends them at `Lamp::reach` as the card does. `--light out.pfm` writes the light itself, for comparing.
+
 ## From a cell to a pixel
 
-Where to begin if you want to change how the world looks. Five places, in this order:
+Where to begin if you want to change how the world looks. Six places, in this order:
 
 1. `voxel/mesh.cpp`, `Mesher::build`: finds the faces that can be seen (`cube_faces`), joins equal neighbours to larger rectangles
    (`join_squares`, which asks a `key` whether two faces are equal), and writes four corners for each (`add`).
 2. `voxel/mesh.hpp`, `Vertex`: what a corner knows. 8 bytes: its place, its material, its side.
-3. `card/mesh_store.cpp`, `to_rectangle`: packs the four corners into one rectangle of 16 bytes and sends it to the card.
+3. `card/cell_meshes.cpp`, `to_rectangle`: packs the four corners into one rectangle of 16 bytes and sends it to the card.
 4. `card/shaders/world.vert`: runs once for each corner. It unpacks the rectangle (`rectangles.glsl`), finds where the corner lies on the screen, and
    hands over (`out`) what the next step needs. Marked `flat`, a value is the same on the whole rectangle; without it, the card blends
    it from corner to corner.
@@ -391,7 +409,8 @@ be a text in the program. `cmake -DENGINE_PROFILER=OFF` compiles all scopes away
 
 Of the graphics card it knows only how long a picture took from handing it in until the card was done, waiting for the picture
 before included: the lines "card 1" to "card 3", and a number on F3. SDL_GPU 3.4.22 has no function for the time of a single
-pass. The previews of SDL 3.6 have one (`SDL_GPUTimestampInfo`).
+pass. The previews of SDL 3.6 have one (`SDL_GPUTimestampInfo`). From outside it can be measured: `tools/card_clock.cpp` lies between SDL and Vulkan
+and has the card note the time at each pass (`scripts/render-check.sh`).
 
 ## Finding a way
 
@@ -760,7 +779,7 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **A slow frame is no halt.** Only when the window was hidden, the computer slept or a world was opened, or for a single frame of
   over a second, is the time left out of the numbers and of the automatic sharpness, and `--test` says how much that was. All
   other long frames count: a row of them is a slow computer, which needs fewer pixels most of all.
-- **The game knows actions, never keys.** `platform/bindings` says which key does what; only `card/` knows SDL, and
+- **The game knows actions, never keys.** `platform/bindings` says which key does what; only `card/` and, for tools, `panel/` know SDL, and
   `tests/layers.cmake` keeps it so. If a key already does something else, the two swap, so nothing is lost by accident.
 - **Each game names its own actions**, in one table (`platform/action_table`; the city's is `tools/play/keys.hpp`). Every row says which
   action it belongs to, and a missing row, name, label or key does not compile. The engine has only what all games need: going, the menu,
@@ -1010,17 +1029,19 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   lengths go with it, speeds with its root. So a heap a 64th as large, or 64 times, ends the same to the last bit if its steps are an 8th or 8 times as long
   (`engine_rigid_sizes_test`). `Rules::finest` and `coarsest` are the ends of that, 2 mm and 4 m thick. What no scale can do is make up for long steps: small things fall and rock
   faster, so ten dice of 1 cm press each other together by nearly three of their edges at 60 steps a second, and by a 20th of one at 600. What
-  hangs on joints keeps the scale of a metre, for which the numbers of the joints were chosen: with contacts of its own scale seven times as many piles of people tore somebody apart. The same test found that a grain which flies at a floor could leave it with a hundred million times its energy.
+  hangs on joints keeps the scale of a metre, for which the numbers of the joints were chosen: with contacts of its own scale seven times as many piles of people tore somebody apart. The same test found that a grain which flies at a floor could leave it with a hundred million times its energy. That is mended for loose bodies; small things on joints may still gain some.
 - **The physics is held against the world outside.** `engine_measured_motion_test` and `engine_measured_grip_test` write a table: what was measured or follows exactly, its
   source, and what comes out with 60, 240 and 960 steps a second. At 240 a block slides and a ball rolls down a slope to 0.3 %, a top goes round to 0.1 %, a brick that rocks
   strikes the floor to 0.1 %, and stones of a metre fall as fast as the exact solution says to 1 %. What is not yet right is marked as known, with the reason, in the
   `.cmake` files beside them: the widest swings of a pendulum, tyres other than a summer tyre, and strips of cloth that hold against bending.
 - **Sleep takes no motion away.** Whoever was slower than 5 cm a second for half a second used to be stopped, and so was a ball at the top of its flight on a small moon, a stone
-  that drifts through empty space and a gate that opens slowly. Now an island has to be held by something: it lies on what never moves, hangs on it, or a force carries it as water does. Nobody in it may have gone
-  farther than 1 cm in that time (times its size, see above), no motor in it may still want to turn and no spring be on its way, and what only hangs has to be ten times slower.
+  that drifts through empty space and a gate that opens slowly. Now an island has to be held by something: what never moves bears at least half of its weight, it hangs on that, or a force carries it as water does. Who only leans on a wall is not held.
+  Nobody in it may have gone farther than 1 cm in that time (times its size, see above), nor be faster by a millimetre a second in its second half than in the first: so a block that
+  starts to slide at 0.02 m/s2 goes on, and only one on a slope gentler than 1 : 2500 without friction is stopped. No spring in it may be on its way and no motor still get on; a motor that pushes
+  against a stone with all it has may sleep. What only hangs has to be ten times slower.
   What water or a wind carries may be on its way at up to 5 cm a second as before, but sleeps only where it floats at rest, to a millimetre, and not at the end of a bob.
   What nothing holds sleeps only if it stands still altogether (`engine_rigid_sleep_test`). `Setup::sleeps = false` keeps one body awake and `Rules::sleep = false` all. A pendulum
-  whose swing is almost gone still stops; `World::report()` counts the joules.
+  whose swing is almost gone still stops, if it is never faster than 5 mm a second; `World::report()` counts the joules.
 - **A force wakes what sleeps, but not for ever.** `World::carry` on a sleeping body used to do nothing, and said so only in a comment. Now it wakes the body, and
   one that its friction holds falls asleep again after half a second. From then on the same force in every step, to 0.1 m/s2, lets it sleep: what changes less would
   not keep it awake either. Pools, cars and nets leave sleepers alone, so they push with `World::carry_awake`, which is not compared: else a crate afloat in a
@@ -1092,7 +1113,7 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 3. **Camera and walking.** Done: `physics/walker`, and `view/flight` for flying through walls.
 4. **Loading round the player.** Done: `view/world_loader`.
 5. **Physics.** Done for upright boxes: `physics/`.
-6. **Light and textures.** Begun: `view/daylight`, the land's shadows from the sun, `view/sun_view` and `card/shadows`, and corners, `voxel/corners`. Then shadows of what moves, textures, lamps at night.
+6. **Light and textures.** Done: `view/daylight`, shadows of the land and of what moves, `view/sun_view` and `card/shadows`, corners, `voxel/corners`, patterns of materials, `view/texture`, and lamps, `view/lamps` and `view/land_light`.
 7. **Things that move.** Begun: `things/`, `creatures/`, `sound/`.
 8. **Changing the world.** Done: `change/`, `view/land_changes`.
 
@@ -1138,7 +1159,7 @@ The difference is sorting, and gathering what lies in the order of the snapshot.
 Of the city's 6.55 million triangles, 59 % belong to closed rooms, which nobody outside sees except through a window, and
 46 % to small shapes (much of them the furniture in those rooms). Joining faces of different blocks would save only 10 %. In
 the suburb 41 % is grass. So the next savings are: rooms in a part of their own, drawn only when near; grass as two crossed
-pictures; 16 bytes for a rectangle instead of 32.
+pictures. (A third is done: a rectangle takes 16 bytes on the card and no longer 32.)
 
 The graphics card, a Radeon 780M that shares the computer's memory, at 1920 x 1080 with four samples and a view of 2 km. Other
 programs ran beside it. "Alone" is a picture asked for and waited for, half of them quicker than this:
@@ -1151,7 +1172,7 @@ programs ran beside it. "Alone" is a picture asked for and waited for, half of t
 | Straight down from 300 m | 7.1 to 9.5 ms | 4.4 ms | 1.10 M | 0.83 |
 
 Of this the processor needs 0.3 to 0.5 ms. The first picture comes 0.5 to 1.1 s after the start, full detail after 1.6 to 2.3 s, and
-134 MB are set aside on the card. In the 36 regions
+134 MB are set aside on the card for the meshes of the land; its pictures, shapes and shadow maps are not in that number. In the 36 regions
 of `fly.sh`, someone ran from the station up Swanston Street to RMIT, 1.2 km in 175 s, at 1920 x 1200: 6.8 ms a frame, one in a hundred
 longer than 17.7 ms, the longest 56 ms. No picture had a gap or anything too coarse, with at most 372 MB of world in memory.
 
@@ -1204,10 +1225,14 @@ with the 67 % it chose.
 
 ## Known limits
 
-- Glass is sorted from far to near by sections, not by single panes: within one section a pane may be tinted in the wrong order.
-- SDL_GPU has no clock on the card, so the times above include the way there and back.
+- True pictures (`still/`) show no smoke, no clouds, no water, no glow round lamps and no patterns on cells yet, and behind a body of glass lies a plain shadow where light would be
+  bundled. What mirrors after a dull surface counts as a little rough, or single points of the sun would take hours to even out (`Rules::soft_spots`). About one ray in a million slips through
+  between two triangles of a round room.
+- Glass is sorted from far to near by sections, not by single panes: within one section a pane may be tinted in the wrong order. And each kind is sorted by itself: first
+  the glass of the land, then that of models of boxes, then that of shapes, whichever is nearer.
+- SDL_GPU gives a program no clock on the card, so the times above include the way there and back. `tools/card_clock.cpp` measures without it.
 
-- Creatures have no aim and find no way: they go straight on until something stops them. A closed door is a wall until someone clicks on it.
+- The city's creatures have no aim and find no way, though `minds/` and `ways/` could give them both: they go straight on until something stops them. A closed door is a wall until someone clicks on it.
 - A figure turns in quarters and has no joints. `view/moving` can do both, and the graphics card draws its models, but the creatures do not use them yet.
 - No test here cuts the power. SIGKILL ends the program, but the system still brings to the disk whatever it was given, in full. What is
   tested is that everything is brought to the disk in the order that a power cut asks for; a disk that says "done" too early can still
@@ -1224,8 +1249,8 @@ with the 67 % it chose.
   no roof. All cells that glow give light of one colour. The light of a change waits while the box moves on, up to 0.15 s in the city. Water in a dark room mirrors the sky
   wherever its look finds nothing in the picture.
 - Debug lines do not follow the eye: with it they are as much too bright or too dark as the picture is changed.
-- Lamps (`Picture::lamps`) throw shadows only if they ask (`Lamp::shadows`), and only the eight nearest; the light of all others goes through walls. The lamps of the city are not among them yet: they shine but
-  light nothing around them. A deep room gets as much light from around as an open street.
+- Lamps (`Picture::lamps`) throw shadows only if they ask (`Lamp::shadows`), and only the eight nearest; the light of all others goes through walls. The lamps of the city are not among them: they are
+  cells that glow, and their light spreads from cell to cell (`view/land_light`), only near the eye. A deep room gets as much light from around as an open street.
 - People and loose boxes throw shadows only up to about 80 m from the eye. At very close range the edge of a shadow has
   small teeth of 8 mm, because things do not lie on the texels as blocks do.
 - Water and models of cells mirror only what the picture shows: not what lies outside it, behind something, or behind the eye. There they show the

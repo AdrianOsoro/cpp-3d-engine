@@ -4,7 +4,9 @@
 Realistic light and materials for any 3D scene: block worlds, terrain,
 buildings, characters, vehicles, vegetation and water.
 60 fps at 1920x1200 on an integrated AMD GPU, all GPU passes under 14 ms.
-C++23, GLSL and SDL. No third-party libraries. Papers and open-source code are
+C++23, GLSL and SDL. No third-party libraries but those already allowed:
+cgltf and stb_image for reading models, Dear ImGui for developers' tools, and
+AMD's FSR 1 for enlarging. Papers and open-source code are
 references only: ask before adapting code, and name its licence.
 
 ## Visual target
@@ -53,7 +55,7 @@ not break it.
 
 ## Geometry
 - Standard triangle meshes with normals, tangents and UVs. glTF 2.0 import
-  with our own loader.
+  with our own converter; cgltf reads the file.
 - Levels of detail, instancing, frustum and occlusion culling.
 - Reversed-Z, 32-bit float depth, camera-relative positions on the GPU.
 - Transparent surfaces draw after opaque ones, sorted back to front.
@@ -74,11 +76,11 @@ not break it.
   corner AO, sky light and coloured block light feeding the shared lighting.
   Never merge faces whose material, light or AO differ. Photo mode may use a
   faster grid path.
-- Water (planned): waves, refraction, depth colour, reflections, foam.
+- Water (begun): waves, refraction, depth colour, reflections, foam.
 - Terrain (planned): height-based levels of detail, blended materials.
-- Vegetation (planned): alpha-tested leaves, light through leaves, wind.
-- Particles (planned): soft edges, lit by the scene, sorted.
-- Characters (planned): GPU skinning, subsurface scattering, hair, eyes.
+- Vegetation (begun: leaves): alpha-tested leaves, light through leaves, wind.
+- Particles (begun): soft edges, lit by the scene, sorted.
+- Characters (begun: skinning): GPU skinning, subsurface scattering, hair, eyes.
 Do not build planned modules until I ask.
 
 # TEST SCENES

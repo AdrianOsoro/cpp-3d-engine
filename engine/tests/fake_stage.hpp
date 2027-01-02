@@ -48,7 +48,7 @@ struct FakeStage final : Stage {
         CHECK(picture.width == 320 && picture.height == 200);
         on_show();
     }
-    PictureNumbers numbers() const override { return {.width = 320, .height = 200}; }
+    PictureNumbers numbers() const override { return {.width = 320, .height = 200, .reserved_bytes = 64'000'000, .shadow_bytes = 5'000'000}; }
     void read(const Host::Take& take) override { take(1, 1, std::vector<std::uint8_t>{1, 2, 3}); }
 };
 

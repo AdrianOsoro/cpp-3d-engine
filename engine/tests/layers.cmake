@@ -17,6 +17,8 @@
 #                                    Who draws without cells gets no header of engine/voxel, not even by way of another: `with_cells` below names those that may
 #   engine/render                    base, animation, itself, and the headers of view/ without cells: what a picture shows, for any kind of game
 #   engine/scene                     base, things, render and itself: things in files, and from there into a picture. Not a part of things, which has to do without render
+#   engine/still                     base, render, the headers of view/ without cells, and itself: true pictures on the processor, for any kind of game. No SDL, no card
+#   engine/still/cells               the same, and voxel and platform: what draws worlds of cells with it
 #   engine/menu                      base, voxel, platform, view, draw and itself: it decides nothing about blocks
 #   engine/card                      the parts above and SDL, which nobody else may know. card_renderer.hpp brings no header of engine/voxel along, and its library
 #                                    engine_card_core links nothing with cells
@@ -151,6 +153,14 @@ list(FILTER free_of_cells INCLUDE REGEX "^view/")
 list(JOIN free_of_cells "|" free_of_cells)
 check("^engine/((base|animation|render)/|(${free_of_cells})\\.hpp$)" ${ROOT}/engine/render)
 check("^engine/(base|things|render|scene)/" ${ROOT}/engine/scene)
+# files_in() looks into folders within folders, and what has to do with cells lies in such a one.
+file(GLOB still_files ${ROOT}/engine/still/*.cpp ${ROOT}/engine/still/*.hpp)
+if(NOT still_files)
+  message(FATAL_ERROR "no files in engine/still: the check would prove nothing")
+endif()
+find_strangers("${still_files}" "^engine/((base|render)/|still/[a-z_]+\\.hpp$|(${free_of_cells})\\.hpp$)" found)
+list(APPEND failed ${found})
+check("^engine/(base|render|view|voxel|platform|still)/" ${ROOT}/engine/still/cells)
 # The lab shows the engine alone. Its main file also keeps the driver loaded, as the tests do.
 check("^engine/(base|animation|sound|minds|voxel|physics|rigid|change|hands|things|creatures|view|platform|draw|app|tools/lab)/" ${ROOT}/engine/tools/lab)
 find_strangers(${ROOT}/engine/tools/lab.cpp "^engine/(app/run|panel/panel|tools/lab/lab|tests/card_leaks)\\.hpp$" found)
@@ -250,16 +260,18 @@ foreach(said
     "target_link_libraries(engine PUBLIC engine_render)"
     "target_link_libraries(engine_rigid PUBLIC engine_core)"
     "target_link_libraries(engine_render PUBLIC engine_core)"
-    "target_link_libraries(engine_scene PUBLIC engine_core engine_render)")
+    "target_link_libraries(engine_scene PUBLIC engine_core engine_render)"
+    "target_link_libraries(engine_still_core PUBLIC engine_render)"
+    "target_link_libraries(engine_still_cells PUBLIC engine_still_core engine)")
   string(FIND "${engine_lists}" "\n${said}" place)
   if(place EQUAL -1)
     message(FATAL_ERROR "engine/CMakeLists.txt no longer says: ${said}")
   endif()
 endforeach()
-string(REGEX MATCHALL "\n *target_link_libraries\\((engine|engine_core|engine_rigid|engine_render|engine_scene) " links "${engine_lists}")
+string(REGEX MATCHALL "\n *target_link_libraries\\((engine|engine_core|engine_rigid|engine_render|engine_scene|engine_still_core|engine_still_cells) " links "${engine_lists}")
 list(LENGTH links links)
-if(NOT links EQUAL 5)
-  message(FATAL_ERROR "engine, engine_core, engine_rigid, engine_render or engine_scene links more than layers.cmake knows")
+if(NOT links EQUAL 7)
+  message(FATAL_ERROR "engine, engine_core, engine_rigid, engine_render, engine_scene, engine_still_core or engine_still_cells links more than layers.cmake knows")
 endif()
 if(EXISTS ${ROOT}/engine/card)
   file(READ ${ROOT}/engine/card/card.cmake card_lists)

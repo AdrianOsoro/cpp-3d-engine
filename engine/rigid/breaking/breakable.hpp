@@ -123,6 +123,7 @@ private:
     std::vector<Broke> broke_, cuts_;
     std::size_t open_ = 0;
     int rounds_ = 0;
+    BodyId unsure_of_;  // the one of which most was left
     float unsure_ = 0;  // how much of the loads was left when one was asked before its balance was found, World::tell
 };
 

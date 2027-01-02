@@ -6,11 +6,16 @@
 // painter_parts.hpp is how many there are.
 #ifdef TAKES_SURROUNDINGS  // the picture of the surroundings is being taken, so nobody can look into it
 #define PROBES_AT 10
-#define LAMPS_AT 11
+#define MAPS_AT 11
 #else
 #define SURROUNDINGS_AT 10
 #define PROBES_AT 11
-#define LAMPS_AT 12
+#define MAPS_AT 12
+#endif
+#ifdef MAPPED  // three more pictures of the surface itself, see mapped_colour.glsl
+#define LAMPS_AT (MAPS_AT + 3)
+#else
+#define LAMPS_AT MAPS_AT
 #endif
 #include "cubes.glsl"
 #include "sky.glsl"

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "engine/tools/convert/gltf.hpp"
+#include "engine/tools/convert/gltf_maps.hpp"
 
 namespace convert {
 
@@ -24,7 +25,7 @@ void tell(std::vector<std::string>& left_out, bool there, std::string what);  //
 std::string must_be_near(const char* uri);
 
 // Adds them all to `out`, in their order, with the pictures and reliefs that they wear. `folder`: where the model lies.
-void add_materials(Read& out, std::span<const cgltf_material> materials, const std::filesystem::path& folder);
+void add_materials(Read& out, std::span<const cgltf_material> materials, const std::filesystem::path& folder, const PlaceSets& sets);
 
 // Whether its alpha mode MASK leaves nothing of it, whatever its picture says: no picture makes a colour's alpha larger.
 bool is_nothing(const cgltf_material& material);

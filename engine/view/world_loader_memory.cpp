@@ -73,6 +73,7 @@ void WorldLoader::try_for_more(Place eye) {
 
 void WorldLoader::drop(Column& column) {
     mesh_changes_ += column.pieces.empty() ? 0 : 1;
+    tree_is_old_ = tree_is_old_ || column.ready;
     for (const Piece& piece : column.pieces) {
         painter_.forget(piece.mesh);
     }

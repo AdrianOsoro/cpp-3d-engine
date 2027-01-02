@@ -7,6 +7,7 @@
 #include "engine/render/snapshot.hpp"
 #include "engine/render/surface_material.hpp"
 #include "engine/render/view.hpp"
+#include "engine/view/number_image.hpp"
 #include "engine/view/relief.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/texture.hpp"
@@ -33,8 +34,10 @@ public:
 
     virtual TextureId keep(const Image& colours) = 0;
     virtual TextureId keep(const Relief& relief) = 0;
-    virtual void change(TextureId texture, const Image& to) = 0;  // of any size, but colours stay colours and a relief a relief
+    virtual TextureId keep(const NumberImage& numbers) = 0;
+    virtual void change(TextureId texture, const Image& to) = 0;  // of any size, but what it is stays: colours, a relief, shares or normals. One image that is used as two of these is kept twice
     virtual void change(TextureId texture, const Relief& to) = 0;
+    virtual void change(TextureId texture, const NumberImage& to) = 0;
     virtual void forget(TextureId texture) = 0;
 
     // What WaterSurface::water means, from now on: 1 is the first of these, and there are at most kMostWaters, or it throws std::invalid_argument. Until it is

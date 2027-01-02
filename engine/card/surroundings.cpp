@@ -12,6 +12,12 @@ constexpr std::uint32_t kShapeVert[] =
 constexpr std::uint32_t kAroundFrag[] =
 #include "shape_around.frag.inc"
     ;
+constexpr std::uint32_t kMappedVert[] =
+#include "shape_mapped.vert.inc"
+    ;
+constexpr std::uint32_t kMappedAroundFrag[] =
+#include "shape_mapped_around.frag.inc"
+    ;
 
 CardTexture make_cube(SDL_GPUDevice* device, int wide) {
     SDL_GPUTextureCreateInfo info{};
@@ -28,9 +34,10 @@ CardTexture make_cube(SDL_GPUDevice* device, int wide) {
     return make_texture(device, "surroundings", info);
 }
 
-CardPipeline make_program(SDL_GPUDevice* device) {
-    const CardShader corners = make_shader(device, "surroundings", kShapeVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 2});
-    const CardShader colours = make_shader(device, "surroundings", kAroundFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = kPicturesOfLit - 1, .buffers = 2, .uniforms = 2});
+CardPipeline make_program(SDL_GPUDevice* device, bool mapped) {
+    const CardShader corners = mapped ? make_shader(device, "surroundings with maps", kMappedVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 5, .uniforms = 2}) : make_shader(device, "surroundings", kShapeVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 2});
+    const CardShader colours = mapped ? make_shader(device, "surroundings with maps", kMappedAroundFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = kPicturesOfMapped - 1, .buffers = 2, .uniforms = 2})
+                                      : make_shader(device, "surroundings", kAroundFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = kPicturesOfLit - 1, .buffers = 2, .uniforms = 2});
     SDL_GPUColorTargetDescription target{};
     target.format = kLightFormat;
     SDL_GPUGraphicsPipelineCreateInfo info{};
@@ -46,12 +53,12 @@ CardPipeline make_program(SDL_GPUDevice* device) {
     info.target_info.depth_stencil_format = kDepthFormat;
     info.depth_stencil_state.enable_depth_test = info.depth_stencil_state.enable_depth_write = true;
     info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER;
-    return make_pipeline(device, "surroundings", info);
+    return make_pipeline(device, mapped ? "surroundings with maps" : "surroundings", info);
 }
 
 }  // namespace
 
-Surroundings::Surroundings(SDL_GPUDevice* device) : device_(device), program_(make_program(device)), cube_(make_cube(device, 1)) {
+Surroundings::Surroundings(SDL_GPUDevice* device) : device_(device), program_(make_program(device, false)), cube_(make_cube(device, 1)) {
     SDL_GPUSamplerCreateInfo info{};
     info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
     info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
@@ -59,6 +66,8 @@ Surroundings::Surroundings(SDL_GPUDevice* device) : device_(device), program_(ma
     info.max_lod = 16;
     mixing_ = make_sampler(device, "surroundings", info);
 }
+
+CardPipeline Surroundings::mapped_program(SDL_GPUDevice* device) { return make_program(device, true); }
 
 void Surroundings::use(const std::optional<MirrorBox>& box) {
     if (box && !depth_) {

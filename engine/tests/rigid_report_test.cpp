@@ -7,6 +7,7 @@
 
 #include "engine/base/fixed_steps.hpp"
 #include "engine/base/jobs.hpp"
+#include "engine/rigid/breaking/breakable.hpp"
 #include "engine/rigid/effects/zones.hpp"
 #include "engine/rigid/people/walker.hpp"
 #include "engine/rigid/shapes/outline.hpp"
@@ -99,11 +100,14 @@ void test_layers() {
     for (const bool exact : {false, true}) {
         World world({.exact = exact});
         world.add(floor());
-        for (int i = 0; i < 70; ++i) {
+        world.add(box({5, 0.1, 0}, {0.1f, 0.1f, 0.1f})), world.add(box({5, 0.6, 0}, {0.4f, 0.4f, 0.4f}));  // few, but with much on the lower one: it is not about these
+        const BodyId lowest = world.add(box({0, 0.1, 0}, {0.4f, 0.1f, 0.4f}));
+        for (int i = 1; i < 70; ++i) {
             world.add(box({0, 0.1 + 0.2 * i, 0}, {0.4f, 0.1f, 0.4f}));
         }
         CHECK(thrown([&] { world.step(kStep); }) == Limit::kCount);
         CHECK((world.report().of(Limit::layers).last == 1) == !exact && world.report().of(Limit::burdened).last > 0);
+        CHECK(exact || world.report().of(Limit::layers).body.slot >= lowest.slot);
     }
 }
 
@@ -165,7 +169,49 @@ void test_walker() {
     }
 }
 
-// Its search is over after about five looks wherever a car can come to, so nothing is told there. That it would be shows a tyre whose numbers are none.
+// It stands in a funnel, and whether there is a way down is only a question: nothing is told of ways that nobody goes.
+void test_walker_stands() {
+    World world({.exact = true});
+    for (int k = 0; k < 24; ++k) {
+        const float round = static_cast<float>(k) * 0.2617994f;
+        world.add({.solid = {.half = {0.6f, 2, 0.1f}}, .where = {{1.2 * std::sin(round), 1, 1.2 * std::cos(round)}, turn_about({0, 1, 0}, round) * turn_about({1, 0, 0}, 0.7f)}, .density = 0});
+    }
+    Walker w({0.05, 3, 0.03});
+    Limit hit = Limit::kCount;
+    std::size_t told = 0;
+    for (int i = 0; i < 600; ++i) {
+        const Place was = w.feet();
+        hit = thrown([&] {
+            w.step(world, {}, kStep);
+            world.step(kStep);
+        });
+        told += i > 300 && hit == Limit::walker ? 1 : 0;
+        CHECK(i < 300 || length(w.feet() - was) < 1e-5f);
+    }
+    std::println("a walker that stands in a funnel was told {} times in five seconds", told);
+    CHECK(told == 0);
+}
+
+// A plank of 20 m and a fifth of a millimetre, in two hundred pieces: what each seam bears is not found in the rounds that there are.
+void test_breaking() {
+    for (const bool exact : {false, true}) {
+        World world({.exact = exact});
+        BreakPlan plan;
+        add_beam(plan, {0, 2, 0}, {20, 2, 0}, {0, 1, 0}, 2e-4f, 2e-4f, 200, {1e20f, 1e20f, 1e20f});
+        plan.parts[0].held = true;
+        Breakable beam(world, plan);
+        world.step(kStep);
+        CHECK(thrown([&] { beam.act(world); }) == (exact ? Limit::breaking : Limit::kCount));
+        if (!exact) {
+            world.step(kStep);
+        }
+        const Told& told = world.report().of(Limit::breaking);
+        CHECK(told.last == 1 && told.most > 0.1 && told.body == world.whole(beam.body(0)));
+    }
+}
+
+// Its search is over after about five looks wherever a car can come to, so nothing is told there. Of three million tyres with any numbers from a millionth of a millionth to a
+// million none needed all thirty looks, so that the search itself is told cannot be shown; what can be is that a tyre whose numbers are none is told.
 void test_tyre() {
     for (const float along : {1e-3f, 1.0f, 50.0f, 500.0f}) {
         for (const float gives : {1e-6f, 1e-3f, 1.0f}) {
@@ -176,6 +222,7 @@ void test_tyre() {
             }
         }
     }
+    CHECK(tyre_pull({std::numeric_limits<float>::quiet_NaN(), 1, 1, 1}, 1, 1).wrong == 1);
 }
 
 // Four wheels take turns until they agree, ten times at most. A car as light as cork on a bumpy road needs more. An exact world takes a thousand, so it
@@ -282,6 +329,8 @@ int main() {
     test_way();
     test_not_finite();
     test_walker();
+    test_walker_stands();
+    test_breaking();
     test_tyre();
     test_wheels();
     test_outline();

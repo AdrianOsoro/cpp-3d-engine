@@ -78,15 +78,17 @@ public:
             groups_.push_back({.shape = shape, .things = std::span(things_).last(1), .textures = textures_, .layer = layer, .who = std::span(names_).last(1), .reliefs = reliefs_});
         };
         add(floor_, {}, {.rough = 0.9F}, kPlanks);
-        for (std::size_t i = 0; i < shown_.size(); ++i) {
+        jobs_.for_each(shown_.size(), [&](std::size_t i) {
             Shown& s = shown_[i];
             const Vec3 moved = soft_[i].origin() - s.origin;
-            between_.clear();
+            s.between.clear();
             for (std::size_t k = 0; k < s.before.size(); ++k) {
                 const Vec3 now = soft_[i].points()[k] + moved;
-                between_.push_back(s.before[k] + (now - s.before[k]) * static_cast<float>(share));
+                s.between.push_back(s.before[k] + (now - s.before[k]) * static_cast<float>(share));
             }
-            s.look.follow(between_);
+            s.look.follow(s.between);
+        });
+        for (const Shown& s : shown_) {
             painter_.change_shape(s.shape, s.look.shape().corners);
             add(s.shape, s.origin, s.surface, s.layer);
         }
@@ -152,6 +154,7 @@ private:
         std::uint32_t layer;
         std::vector<Vec3> before;
         Place origin;
+        std::vector<Vec3> between = {};
     };
 
     void build_ground() {
@@ -283,7 +286,6 @@ private:
     std::vector<ShapeThing> things_;
     std::vector<std::uint64_t> names_;
     std::vector<ShapeGroup> groups_;
-    std::vector<Vec3> between_;
     std::vector<BodyId> caught_;
     BodyId on_table_;
     int steps_ = 0;

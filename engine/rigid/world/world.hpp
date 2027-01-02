@@ -253,8 +253,9 @@ private:
         float size = 1;              // how thick it is in half metres from its middle to its nearest side, within Rules::finest and coarsest
         std::uint32_t layers = 1;
         float still = 0;             // seconds
-        Transform rests{};           // where it was when that began, and then anew every half second
-        float since = 0;             // seconds since then
+        Transform rests{};           // where it was when that began, and then anew every half second;
+        Transform halfway{};         // and a quarter of a second later
+        float since = 0, half = 0;   // seconds from the first until now, and until the second
         Vec3 force, turning;         // see carry(): for this step,
         float along = 0;
         Vec3 lift, twist;            // and what they do to its speed and spin each second
@@ -335,7 +336,7 @@ private:
         Soft joints;
     };
 
-    struct Lifted { Vec3 by, goes; float mass = 0; };  // newtons by which carry() lifts an island, and its momentum
+    struct Lifted { Vec3 by, goes, stands; float mass = 0; bool touches = false; };  // newtons by which carry() lifts an island, its momentum, and newtons by which what never moves bears it
     // What keeps an island where it is. Without anything it flies, however slowly.
     enum class Held : std::uint8_t { by_nothing, by_joints, by_forces, by_contacts };
     struct Hitting {
@@ -433,7 +434,7 @@ private:
     void take_up();              // what they carry in this step
     void put_down();
     void fall_asleep(float seconds);
-    void find_holds();
+    void find_holds(float seconds);
     bool lies_still(const Body& b, Held held) const;
     void wake_group(std::uint32_t slot);
     void wake_stirred();

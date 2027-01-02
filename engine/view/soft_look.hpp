@@ -31,6 +31,7 @@ public:
     const Shape& shape() const { return shape_; }
 
 private:
+    using Four [[gnu::vector_size(4 * sizeof(float))]] = float;  // x, y, z and nothing: they are added and multiplied in one go
     struct Mix {  // where a point of the finer surface lies: so much of each of these
         std::uint32_t first, count;
     };
@@ -42,14 +43,24 @@ private:
         std::vector<Mix> mixes;
         std::vector<Part> parts;
     };
-    static void mix_points(const Level& level, const std::vector<Vec3>& from, std::vector<Vec3>& to);
-    std::vector<std::uint32_t> refine(std::span<const std::uint32_t> triangles, std::vector<Vec3>& rest);  // `rest`: gets the finer ones
+    struct Triangle {  // of the finest surface, one side
+        std::array<std::uint32_t, 3> points;
+        float across, down;  // so much of its first and of its second side is the way in which the picture goes to the right
+    };
+    struct Ways {  // of a point: what the triangles round it look to, and where their picture goes to the right
+        Four out, along;
+    };
+    static Four four(Vec3 v) { return Four{v.x, v.y, v.z, 0}; }
+    static Vec3 three(const Four& v) { return {v[0], v[1], v[2]}; }
+    static void mix_points(const Level& level, const std::vector<Four>& from, std::vector<Four>& to);
+    std::vector<std::uint32_t> refine(std::span<const std::uint32_t> triangles, std::vector<Four>& rest);  // `rest`: gets the finer ones
 
     SoftLookRules rules_;
     std::vector<Level> levels_;
     std::vector<std::uint32_t> used_;       // points of the skin, among all
-    std::vector<std::uint32_t> triangles_;  // of the finest surface, one side
-    std::vector<Vec3> at_, next_, normal_, along_;
+    std::vector<Triangle> triangles_;
+    std::vector<Four> at_, next_;
+    std::vector<Ways> ways_;
     Shape shape_;
 };
 

@@ -214,8 +214,10 @@ public:
     void forget(MaterialId material) override { materials_.remove(material); }
     TextureId keep(const Image& colours) override { must_fit(colours); return textures_.add(1); }
     TextureId keep(const Relief& relief) override { must_fit(relief); return textures_.add(2); }
+    TextureId keep(const NumberImage& numbers) override { must_fit(numbers); return textures_.add(3); }
     void change(TextureId, const Image&) override {}
     void change(TextureId, const Relief&) override {}
+    void change(TextureId, const NumberImage&) override {}
     void forget(TextureId texture) override { textures_.remove(texture); }
     void use_waters(std::span<const Water> waters) override { sorts = waters.size(); }
     void use_patterns(const Patterns& patterns) override { sorts += patterns.images.size(); }

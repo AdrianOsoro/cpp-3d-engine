@@ -9,6 +9,7 @@
 
 #include "engine/base/maths.hpp"
 #include "engine/base/rotation.hpp"
+#include "engine/view/surface_maps.hpp"
 
 namespace engine {
 
@@ -30,6 +31,7 @@ struct Shape {
     std::vector<ShapeCorner> corners;
     std::vector<std::uint32_t> triangles;  // three corners each, anticlockwise as seen from outside
     std::vector<SkinCorner> skin{};        // one for each corner of a shape that bends with bones; of any other, none
+    std::vector<ShapeExtra> extra{};       // one for each corner, or none
 };
 // Throws std::invalid_argument if a triangle has a corner that is not there, a number is not finite, or its skin is not one.
 void must_fit(const Shape& shape);

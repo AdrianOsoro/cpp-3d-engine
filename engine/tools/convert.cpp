@@ -24,6 +24,10 @@ int main(int argc, char** argv) {
         for (const engine::Clip& clip : read.model.clips) {
             std::println("movement '{}': {:.2f} s, {} KB, at most {:.2f} mm off", clip.name(), clip.seconds(), clip.bytes() / 1024 + 1, clip.off() * 1000);
         }
+        std::println("{} things, {} meshes", read.model.nodes.size(), read.model.meshes.size());
+        for (const std::string& what : read.drawn_otherwise) {
+            std::println("kept, but drawn otherwise: {}", what);
+        }
         for (const std::string& what : read.left_out) {
             std::println("left out: {}", what);
         }

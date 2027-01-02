@@ -35,7 +35,7 @@ public:
     CellLight(const LookTable& looks, Int3 sections) : CellLight(std::make_shared<const LookTable>(looks), sections) {}
     CellLight(std::shared_ptr<const LookTable> looks, Int3 sections);
     // More names have looks now. Those of before must not have changed.
-    void use(std::shared_ptr<const LookTable> looks) { looks_ = std::move(looks); }
+    void use(std::shared_ptr<const LookTable> looks);
 
     // From now on the box begins at this section. What leaves it is forgotten with the light that came from there; what is new is not known.
     // False: all is forgotten, for the box has moved up or down.
@@ -54,6 +54,8 @@ public:
     int sky(Int3 cell) const { return level(cell) >> kSky; }
     int glow(Int3 cell) const { return level(cell) & kLevel; }
 
+    // Whether nothing in this section of the box is solid or glows, and the whole light of the sky reaches every cell.
+    bool has_whole_sky(Int3 section) const;
     // For painters: see LitTexels in view/lit_cells.hpp.
     void write(Int3 section, std::array<std::uint8_t, 4 * kSectionCells>& texels) const;
 
@@ -69,31 +71,52 @@ private:
         int level;
     };
 
+    static constexpr std::uint8_t kTakesNone = 200;  // more than any light, and with a step added still a byte
+    // A byte for each cell of a section and of one layer all round it, and round that again some that are never written.
+    struct Brick {
+        static constexpr std::uint32_t kEdge = kSectionEdge + 2;
+        static constexpr std::size_t kAtOnce = 48;  // what vectors take of a row, a little more than kEdge
+        static constexpr std::size_t kWide = kAtOnce + 2, kHigh = kEdge + 2;
+        std::array<std::uint8_t, kHigh * kHigh * kWide> bytes{};
+        std::uint8_t* row(std::uint32_t y, std::uint32_t z) { return bytes.data() + (std::size_t{y + 1} * kHigh + (z + 1)) * kWide + 1; }  // -1 too
+    };
+    struct Work {
+        Work() { takes.bytes.fill(kTakesNone); }
+        Cells cells;
+        Brick has, takes;
+        std::array<std::array<std::uint32_t, Brick::kEdge>, Brick::kEdge> rows;  // where each row of a brick begins in levels_
+        std::uint32_t west, east;  // the steps from there to the cells before and after it
+    };
+
     Levels level(Int3 cell) const;
     std::uint32_t index(Int3 cell) const;
-    std::size_t section_at(Int3 cell) const;  // in changed_
-    Int3 place(std::uint32_t index) const;  // counted from the corner of the box
-    // Calls take(other, loss, falls) for each cell round this one that is in the box; `falls`: it lies right below. `open`: only if light passes
-    // from here to there, and it passes both ways. `shines`: this one glows, so its own sides do not count.
-    template <bool kOpen, typename Take>
-    void around(std::uint32_t cell, bool shines, Take take) const;
-    Way way_of(CellId id) const;
-    int own(std::uint32_t cell, Int3 at, Channel channel) const;
+    std::size_t section_at(Int3 section) const;  // in changed_, and with its kSectionCells cells in ways_ and levels_
+    int level_at(std::uint32_t cell, Channel channel) const { return levels_[cell] >> channel & kLevel; }
+    // How far the index goes to the next cell on each side; 0: that would be outside the box. It jumps between sections.
+    std::array<std::uint32_t, 6> steps_from(std::uint32_t cell) const;
+    void find_beyond();  // for where the box is now
+    int own(std::uint32_t cell, Channel channel) const;
     void set(std::uint32_t cell, Channel channel, int level);
     void lose(std::uint32_t cell);
     void take_away(Channel channel);
+    void let_sky_fall(Int3 section);
+    bool look_round(Int3 section, Channel channel);
+    void find_givers(Int3 section, Channel channel);
     void give(Channel channel);
 
     std::shared_ptr<const LookTable> looks_;
-    Int3 low_{}, size_, cells_;
-    int z_shift_, y_shift_;
-    // Where a cell lies in these depends only on its place in the world, not on where the box begins, so moving the box copies nothing.
+    Int3 low_{}, size_;
+    // Where a cell lies in these depends only on its place in the world, not on where the box begins, so moving the box copies nothing. Section after section, for
+    // that is how they are filled and read.
     std::vector<Way> ways_;
     std::vector<Levels> levels_;
     std::vector<std::uint8_t> changed_;  // for each section
     std::array<std::vector<Gone>, 2> gone_;             // for each channel
     std::array<std::array<std::vector<std::uint32_t>, kMost + 1>, 2> gives_;  // the cells that may give to others, by level
-    std::unique_ptr<Cells> work_;
+    std::vector<Int3> fresh_;  // sections that were dark when their cells came, and to which light has not come yet
+    std::vector<Way> way_of_;  // by number
+    std::vector<std::array<std::uint32_t, 6>> beyond_;  // for each section: the steps out of it, see steps_from()
+    std::unique_ptr<Work> work_;
 };
 
 }  // namespace engine
