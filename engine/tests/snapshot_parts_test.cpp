@@ -7,6 +7,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <latch>
 #include <limits>
 #include <memory>
 #include <span>
@@ -254,6 +255,8 @@ void test_still_picture() {
         snapshot.part<Fish>().many.resize(1000);
     };
     picture();
+    std::latch all_here(4);  // a worker asks for its name when it starts, and on a busy computer that may be later than the first picture
+    jobs.for_each(4, [&](std::size_t) { all_here.arrive_and_wait(); });
     asked_by_all();
     const std::uint64_t before = asked_by_all(), looking = asked_by_all() - before;  // to look costs something too
     for (int i = 0; i < 5; ++i) {
