@@ -84,6 +84,7 @@ private:
 
     engine::Frame frame_;
     bool sees_land_ = false, saw_land_ = false, all_there_ = false;  // in the last picture; in any; all in full detail
+    std::optional<double> land_since_, light_since_, sky_since_;  // milliseconds after the start: all of it there
     bool numbers_;
     double since_numbers_;
     engine::LiveNumbers live_;

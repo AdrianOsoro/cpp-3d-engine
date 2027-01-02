@@ -65,6 +65,7 @@ public:
     TextureHandle keep_textures(std::span<const Image> layers) override;
     void forget_textures(TextureHandle textures) override;
     TextureHandle keep_reliefs(std::span<const Relief> layers) override;
+    TextureHandle keep_packed(const PackedTexture& packed) override;
     void place_shapes(std::span<const ShapeGroup> groups) override;
     void place_lamps(std::span<const Lamp> lamps) override;
     void place_puffs(std::span<const Puff> puffs) override;
@@ -133,6 +134,7 @@ public:
     // card refuses, everything stays as it was.
     void use_waters(std::span<const Water> waters) override;
     void use_patterns(const Patterns& patterns) override;
+    void use_ready_patterns(const PatternLevels& patterns) override;
     // Water that is no cells, and how long the waves have run. Both stay until told otherwise.
     void lay_waters(std::span<const WaterSurface> surfaces, double seconds);
     void show_edges(const std::optional<BoxEdges>& edges);

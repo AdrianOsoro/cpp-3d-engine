@@ -2,17 +2,23 @@
 // This header brings nothing of engine/voxel along, so that a game without cells can draw too. See screen.hpp.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <variant>
+#include <vector>
 
+#include "engine/base/no_room.hpp"
 #include "engine/platform/draw_item.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/material.hpp"
 #include "engine/view/mirror_box.hpp"
 #include "engine/view/model.hpp"
+#include "engine/view/packed_texture.hpp"
 #include "engine/view/relief.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/texture.hpp"
@@ -62,12 +68,6 @@ struct ShapeGroup {
     std::uint64_t stays = 0;
 };
 
-// Thrown by keep() when the painter has no memory left for another mesh. All that it holds already stays good, so whoever
-// draws the world can do with less detail.
-struct NoRoom : std::runtime_error {
-    using std::runtime_error::runtime_error;
-};
-
 class Painter {
 public:
     virtual ~Painter() = default;
@@ -81,7 +81,21 @@ public:
     // again; the fourth number says how much that counts: 255 for grains, little for bricks, which would look like stains. Their reliefs make the faces look uneven: their right is x, or z on what looks east or west,
     // and their down is y, or z on floors. A painter that cannot draw them shows the plain colour.
     virtual void use_patterns(const Patterns&) {}
-    virtual MeshHandle keep(const Mesh& mesh) = 0;
+    // The same for whoever has made their smaller ones beside the frames, so that no frame waits for that.
+    // Throws std::invalid_argument if one has not even its largest.
+    virtual void use_ready_patterns(const PatternLevels& all) {
+        const auto largest = [](const auto& levels) {
+            if (levels.empty()) {
+                throw std::invalid_argument("a pattern without a picture");
+            }
+            return levels.front();
+        };
+        Patterns patterns;
+        std::ranges::transform(all.images, std::back_inserter(patterns.images), largest);
+        std::ranges::transform(all.reliefs, std::back_inserter(patterns.reliefs), largest);
+        use_patterns(patterns);  // one that has no use for the smaller ones
+    }
+    virtual MeshHandle keep(const Mesh& mesh) = 0;  // throws NoRoom if there is no memory left for it
     // From now on the handle shows nothing, whatever is kept later. To use it still is a mistake, which the log tells.
     virtual void forget(MeshHandle mesh) = 0;
     // Models of things that move. A painter that cannot draw them leaves them out.
@@ -100,6 +114,17 @@ public:
     virtual void forget_textures(TextureHandle) {}
     // The same for reliefs, see view/relief.hpp. They are given back with forget_textures() too.
     virtual TextureHandle keep_reliefs(std::span<const Relief>) { return {}; }
+    // A picture or a relief as the converter has packed it, in place of a single one of those. Who takes none that are packed gets it unpacked.
+    virtual TextureHandle keep_packed(const PackedTexture& packed) {
+        const auto is = plain(packed);
+        if (const Image* const colours = std::get_if<Image>(&is)) {
+            return keep_textures({colours, 1});
+        }
+        if (const Relief* const relief = std::get_if<Relief>(&is)) {
+            return keep_reliefs({relief, 1});
+        }
+        throw std::invalid_argument("a painter keeps pictures and reliefs, and no numbers for SurfaceMaps");
+    }
     // Lamps that light what is near them, in all pictures from now on until told otherwise. The span stays the caller's, as with models.
     virtual void place_lamps(std::span<const Lamp>) {}
     // Smoke, fire and sparks, in the same way. The software painter leaves them out.

@@ -65,6 +65,7 @@ void CardPainter::forget_shape(ShapeHandle shape) { parts_->shapes->forget(shape
 void CardPainter::change_shape(ShapeHandle shape, std::span<const ShapeCorner> corners) { parts_->shapes->change(shape, corners); }
 TextureHandle CardPainter::keep_textures(std::span<const Image> layers) { return parts_->shapes->textures().keep(layers); }
 TextureHandle CardPainter::keep_reliefs(std::span<const Relief> layers) { return parts_->shapes->textures().keep(layers); }
+TextureHandle CardPainter::keep_packed(const PackedTexture& packed) { return parts_->shapes->textures().keep(packed); }
 void CardPainter::forget_textures(TextureHandle textures) { parts_->shapes->textures().forget(textures); }
 void CardPainter::place_shapes(std::span<const ShapeGroup> groups) { parts_->view_in_use->shapes.place(groups); }
 void CardPainter::place_lamps(std::span<const Lamp> lamps) { parts_->view_in_use->lamps.place(lamps); }
@@ -98,6 +99,7 @@ void CardPainter::draw_clouds(bool wanted, Clouds when) { parts_->draw_clouds(wa
 bool CardPainter::sky_ready() const { return parts_->sky_ready(); }
 void CardPainter::adapt_eye(const std::optional<EyeRules>& eye) { parts_->adapt_eye(*parts_->view_in_use, eye); }
 void CardPainter::use_patterns(const Patterns& patterns) { parts_->use_patterns(patterns); }
+void CardPainter::use_ready_patterns(const PatternLevels& patterns) { parts_->use_patterns(patterns); }
 void CardPainter::use_waters(std::span<const Water> waters) { parts_->use_waters(waters); }
 std::vector<std::uint8_t> CardPainter::rgb() { return parts_->rgb(*parts_->view_in_use); }
 

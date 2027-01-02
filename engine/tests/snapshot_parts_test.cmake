@@ -1,0 +1,1 @@
+engine_test(snapshot_parts_test LINK engine_render engine_still_core engine_measure)

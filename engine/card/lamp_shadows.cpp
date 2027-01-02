@@ -216,7 +216,7 @@ std::size_t Shadows::draw_lamp(SDL_GPUCommandBuffer* buffer, const CardParts& pa
                 const Vec3 middle = eye - sheet.at + ball.middle, edge{ball.radius, ball.radius, ball.radius};
                 const Around box{middle - edge, middle + edge};
                 return reaches(box, sheet.reach) && on_field(box, axes, wide);
-            });
+            }, ShapesInView::allowed_of_lamp(sheet.at - eye, 2 * wide / static_cast<float>(field)));
         }
     }
     return triangles;
