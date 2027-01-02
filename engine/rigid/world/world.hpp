@@ -333,7 +333,7 @@ private:
         Soft joints;
     };
 
-    struct Lifted { Vec3 by, goes, stands; float mass = 0; bool touches = false; };  // newtons by which carry() lifts an island, its momentum, and newtons by which what never moves bears it
+    struct Lifted { Vec3 by, goes, stands; float mass = 0; bool touches = false, judged = false; };  // newtons by which carry() lifts an island, its momentum, and newtons by which what never moves bears it
     // What keeps an island where it is. Without anything it flies, however slowly.
     enum class Held : std::uint8_t { by_nothing, by_joints, by_forces, by_contacts };
     struct Hitting {
