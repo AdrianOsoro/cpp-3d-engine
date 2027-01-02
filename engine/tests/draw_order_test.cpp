@@ -171,6 +171,27 @@ void test_what_comes_first() {
     CHECK(drawn.instances == std::vector<std::uint32_t>{0} && drawn.runs.size() == 1 && drawn.runs[0].count == 1 && drawn.runs[0].needs.clear);
 }
 
+// A material with maps says by them whether all of it is there, and not by what stands beside them for those without.
+void test_maps() {
+    using Maps = SurfaceMaps<TextureId>;
+    struct Case {
+        Surface surface;
+        Maps maps;
+        bool clear, holed;
+    };
+    Maps solid, cut, whole_cut, mixed;
+    cut.alpha = whole_cut.alpha = SurfaceAlpha::cut, whole_cut.cut_at = 0, mixed.alpha = SurfaceAlpha::mixed;
+    for (const Case& one : {Case{{}, solid, false, false}, {{.holes = 0.5F}, solid, false, false}, {{}, cut, false, true}, {{}, whole_cut, false, false}, {{.holes = 0.5F}, mixed, true, false}, {{.clear = 0.5F}, solid, true, false},
+                            {{.clear = 0.5F}, cut, false, true}}) {
+        SurfaceMaterials materials;
+        Snapshot snapshot;
+        snapshot.add({.at = {}, .mesh = MeshId{1}, .material = materials.add({.surface = one.surface, .colour = {}, .relief = {}, .maps = one.maps})});
+        DrawOrder drawn;
+        order(snapshot, materials, drawn);
+        CHECK(drawn.runs.size() == 1 && drawn.runs[0].needs.clear == one.clear && drawn.runs[0].needs.holed == one.holed);
+    }
+}
+
 void test_what_stays() {
     const auto number = [](std::vector<Instance> things) {
         Snapshot snapshot;
@@ -212,6 +233,7 @@ void test_warm() {
 
 int main() {
     test_what_comes_first();
+    test_maps();
     test_what_stays();
     for (const std::uint32_t count : {100U, kWatched ? 1000U : 5000U}) {
         test_any_order_of_adding(count, false);

@@ -117,6 +117,7 @@ int main(int argc, char** argv) {
             painter.place_shapes(shapes);
         }
         painter.throw_moving_shadows(without.contains("moving") ? std::span<const DrawItem>() : moving);
+        painter.let_pass(1.0 / 60);
         painter.draw(camera, all_items);
         ++drawn;
     };
@@ -124,6 +125,7 @@ int main(int argc, char** argv) {
         const std::vector<double> n = tools::numbers(argv[i]);
         const Place eye{n.at(0), n.at(1), n.at(2)};
         Camera camera = Camera::looking(eye, {n.at(3), n.at(4), n.at(5)}, 80, width, height);
+        painter.forget_pictures();  // the last camera's say nothing of this one: neither how bright it is here nor where anything was
         do {
             loader.update(eye, {});
             if (!without.contains("rooms")) {

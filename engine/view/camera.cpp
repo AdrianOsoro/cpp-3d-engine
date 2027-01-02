@@ -27,4 +27,14 @@ bool Camera::sees(Vec3 low, Vec3 high) const {
            reaches(forward * half_height + up, 0) && reaches(forward * half_height - up, 0);
 }
 
+Sight::Sight(const Camera& camera) {
+    const Vec3 wide = camera.forward * camera.half_width, tall = camera.forward * camera.half_height;
+    const std::array<Vec3, 5> inward{camera.forward, wide + camera.right, wide - camera.right, tall + camera.up, tall - camera.up};
+    for (std::size_t i = 0; i < inward.size(); ++i) {
+        x_[i] = inward[i].x, y_[i] = inward[i].y, z_[i] = inward[i].z;
+    }
+    least_[0] = camera.nearest;
+    right_ = x_ > 0, up_ = y_ > 0, back_ = z_ > 0;
+}
+
 }  // namespace engine

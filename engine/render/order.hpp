@@ -35,6 +35,7 @@ struct DrawRun {
 struct DrawOrder {
     std::vector<std::uint32_t> instances;  // numbers of instances in the snapshot, each once
     std::vector<DrawRun> runs;             // one after another, all of `instances`
+    bool by_place = false;                 // where things are had a say in it, for some have no id, or the same one: it may be another order as soon as they move
 
     struct Record {
         std::uint64_t key = 0;
@@ -47,6 +48,9 @@ struct DrawOrder {
         std::vector<Record> records, other;
     } work;
 };
+
+// Sorts by key, digit by digit; what has the same one stays in the order it had. `other`: room to work in.
+void sort_by_key(std::vector<DrawOrder::Record>& records, std::vector<DrawOrder::Record>& other);
 
 // Sorted by needs, material, mesh, id and part. What is equal in all of these (nobody has an id, or a game gave one twice) is sorted by what else there is
 // to know of it: place, turn, size, `stays`, bones. So two that are still equal are the same in everything, and in whichever order a game adds its things,

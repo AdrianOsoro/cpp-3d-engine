@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "engine/base/jobs.hpp"
 #include "engine/base/profiler.hpp"
 #include "engine/card/surroundings.hpp"
 #include "engine/card/view_state.hpp"
@@ -26,7 +27,7 @@ CardParts::CardParts(Card& card, int most_samples, const Daylight& now) : device
     models = std::make_unique<Models>(device, samples);
     shapes = std::make_unique<Shapes>(device, samples);
     surroundings = std::make_unique<Surroundings>(device);
-    use_patterns({});
+    use_patterns(Patterns{});
     lit_cells = std::make_unique<CardLitCells>(device);
     probes = std::make_unique<CardProbes>(device);
     index_up_to(1);
@@ -102,13 +103,13 @@ void CardParts::draw(CardView& view, const Camera& camera, std::span<const DrawI
     view.flat_changed = false;
     view.shadows.handed_in();
     view.eye.handed_in();
+    view.shapes.handed_in();
     if (view.smoother) {
         view.smoother->handed_in();
         if (view.occlusion) {
             view.occlusion->handed_in();
         }
         view.models.handed_in();
-        view.shapes.handed_in();
         std::swap(view.seen_before, view.seen_now);
     }
     watch.handed_in(fence);
@@ -136,7 +137,7 @@ void CardParts::smooth_over_time(bool wanted) {
     SDL_GPUSampleCount other_samples = wanted ? SDL_GPU_SAMPLECOUNT_1 : wanted_samples;
     WorldPrograms of_world = world_programs(other_samples, wanted);
     Models::Programs of_models = Models::programs(device, other_samples, wanted);
-    Shapes::Programs of_shapes = Shapes::programs(device, other_samples, wanted);
+    Shapes::Programs of_shapes = Shapes::programs(device, other_samples, wanted, shapes->programs().mapped.has_value());
     WaterPrograms of_waters = waters->programs(other_samples, wanted);
     if (wanted && !smooth_programs) {
         smooth_programs = std::make_unique<SmoothPrograms>(device);
@@ -165,6 +166,20 @@ void CardParts::smooth_over_time(bool wanted) {
         change();  // back again. If there is not even room for that any more, that is what the caller hears
         throw;
     }
+}
+
+// Made with the first material that has any, so that nobody else waits for them, and no frame.
+void CardParts::read_maps() {
+    if (shapes->programs().mapped) {
+        return;
+    }
+    CardPipeline around = Surroundings::mapped_program(device);
+    Shapes::MappedPrograms made = Shapes::mapped_programs(device, samples, smooths);
+    CardPipeline of_sun = make_mapped_shadow_program(device, false), of_lamps = make_mapped_shadow_program(device, true);
+    surroundings->take(std::move(around));
+    shadow_programs->of_sun.shapes_mapped = std::move(of_sun);
+    shadow_programs->of_lamps.shapes_mapped = std::move(of_lamps);
+    shapes->take(std::move(made));
 }
 
 void CardParts::draw_mirrors(CardView& view, bool wanted) {
@@ -204,11 +219,15 @@ void CardParts::forget_pictures(CardView& view) {
 }
 
 void CardParts::use_patterns(const Patterns& now) {
+    Jobs alone(1);
+    use_patterns(with_smaller_ones(now, alone));
+}
+void CardParts::use_patterns(const PatternLevels& now) {
     Textures& textures = shapes->textures();
     if (!now.reliefs.empty() && now.reliefs.size() != now.images.size()) {
         throw std::invalid_argument("patterns need a relief each, or none at all");
     }
-    const Image none{1, 1, {188, 188, 188, 255}};  // half the light: it changes nothing
+    const std::vector<Image> none{{1, 1, {188, 188, 188, 255}}};  // half the light: it changes nothing
     const TextureHandle fresh = textures.keep(now.images.empty() ? std::span(&none, 1) : std::span(now.images));
     TextureHandle reliefs{};
     if (!now.reliefs.empty()) {

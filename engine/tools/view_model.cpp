@@ -109,7 +109,7 @@ int run(const Options& options) {
     }
     keep_driver_loaded();
     CardRenderer renderer(*card);
-    Viewed viewed(renderer, options.file, options.bare, [](const std::string& what) { std::println(stderr, "{}: {}", kName, what); });
+    Viewed viewed(renderer, options.file, options.bare, [](const std::string& what) { std::println(stderr, "{}: {}", kName, what); }, options.materials);
     viewed.set_hour(options.hour);
     if (options.picture.empty()) {
         open_window(*card, renderer, viewed, options);

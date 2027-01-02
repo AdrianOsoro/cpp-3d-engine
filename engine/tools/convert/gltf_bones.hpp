@@ -5,6 +5,7 @@
 #include <cgltf.h>
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -24,6 +25,8 @@ public:
     bool any() const { return !skeleton_.bones.empty(); }  // false: nothing in it moves, and all below is of no use
     std::uint8_t root() const { return 0; }                 // it hangs from nothing and never moves
     std::uint8_t of(const cgltf_node& node, std::uint8_t otherwise) const;  // the node's own bone if it has one
+
+    std::optional<std::uint8_t> own(const cgltf_node& node) const;
 
     // For a mesh that follows one bone as stiffly as a lid. Its corners have to lie where they are when nothing moves. Which bone they get.
     std::uint8_t stiff(std::uint8_t bone);

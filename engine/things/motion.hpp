@@ -2,7 +2,6 @@
 // is the result the same on every machine. A picture falls between two steps and shows things on their way.
 #pragma once
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -50,27 +49,5 @@ inline Drives between(const Drives& before, const Drives& now, float part) {
     }
     return out;
 }
-
-// Turns the time between pictures into whole steps.
-class StepClock {
-public:
-    explicit StepClock(double step_seconds, int most_steps = 5) : step_(step_seconds), most_(most_steps) {}
-
-    // How many steps to do now. After a long pause it is not more than `most_steps`: the world then falls behind instead of
-    // taking longer and longer to catch up.
-    int steps_for(double seconds) {
-        waiting_ += std::max(0.0, seconds);
-        const int steps = static_cast<int>(std::min(std::floor(waiting_ / step_), static_cast<double>(most_)));
-        waiting_ = std::min(waiting_ - steps * step_, step_);
-        return steps;
-    }
-    // Where the picture lies between the last two steps: 0..1.
-    float part() const { return static_cast<float>(std::clamp(waiting_ / step_, 0.0, 1.0)); }
-    double step_seconds() const { return step_; }
-
-private:
-    double step_, waiting_ = 0;
-    int most_;
-};
 
 }  // namespace engine

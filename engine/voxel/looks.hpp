@@ -83,7 +83,7 @@ private:
 
     std::vector<std::uint16_t> traits_;  // for all 65536 numbers, so that no look-up needs a check
     std::vector<std::uint16_t> bodies_;
-    std::vector<std::uint8_t> lights_;
+    std::vector<std::uint8_t> lights_;   // too
     std::vector<std::uint32_t> keys_;
     std::vector<CellId> filled_;
     std::vector<std::uint32_t> first_face_;

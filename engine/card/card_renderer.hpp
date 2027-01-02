@@ -57,8 +57,10 @@ public:
     void forget(MaterialId material) override;
     TextureId keep(const Image& colours) override;
     TextureId keep(const Relief& relief) override;
+    TextureId keep(const NumberImage& numbers) override;
     void change(TextureId texture, const Image& to) override;
     void change(TextureId texture, const Relief& to) override;
+    void change(TextureId texture, const NumberImage& to) override;
     void forget(TextureId texture) override;
     void use_waters(std::span<const Water> waters) override;
     void use_patterns(const Patterns& patterns) override;

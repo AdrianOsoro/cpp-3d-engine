@@ -32,7 +32,7 @@ public:
     CardStage(Card& card, const AppRules& rules) : painter_(card, 64, 64, samples_near(rules.samples.value_or(kUsualSamples)), rules.to_sun), window_(card, painter_, rules.title.c_str(), rules.width, rules.height), has_shadows_(rules.shadows) {
         window_.use_bindings(Bindings(rules.actions));
         painter_.draw_clouds(rules.clouds, Clouds::little_by_little);
-        painter_.draw_glow(rules.glow);
+        begin_glow(rules.glow);
         begin_effects({.samples = rules.samples, .smooth_over_time = rules.smooth_over_time, .occlusion = rules.occlusion, .mirrors = rules.mirrors});
         if (rules.panel) {
             panel_ = rules.panel(card, painter_, window_);
@@ -58,10 +58,7 @@ public:
         casters.coarse_within = painter_.coarse_casters_within();
     }
     void show(const Picture& picture, double share, Enlarge enlarge) override {
-        if (painter_.width() != picture.width || painter_.height() != picture.height) {
-            painter_.resize(picture.width, picture.height);
-        }
-        painter_.draw_share(share, enlarge);
+        fit(picture.width, picture.height, share, enlarge);
         painter_.show_lines(picture.lines);
         painter_.put_on_top(picture.flat);
         painter_.show_edges(picture.edges);
@@ -91,6 +88,44 @@ public:
     }
 
 private:
+    void begin_glow(bool wanted) {
+        try {
+            painter_.draw_glow(wanted);
+        } catch (const std::runtime_error& error) {
+            log_warning("card", "no glow round what is very bright: {}", error.what());
+        }
+    }
+    // If the card has no room for the scene at this size, it gets a smaller share of the pixels, until the window has another size.
+    void fit(int width, int height, double share, Enlarge enlarge) {
+        try {
+            if (painter_.width() != width || painter_.height() != height) {
+                most_share_ = 1;
+                painter_.resize(width, height);
+            }
+            painter_.draw_share(std::min(share, most_share_), enlarge);
+        } catch (const std::runtime_error& error) {
+            if (!fit_smaller(std::min(share, most_share_), enlarge)) {
+                throw;  // the first reason is the true one
+            }
+            log_warning("card", "the scene is drawn with {:.0f} % of the pixels each way: {}", most_share_ * 100, error.what());
+        }
+    }
+    bool fit_smaller(double refused, Enlarge enlarge) {
+        for (const double smaller : {0.75, 0.5}) {
+            if (smaller < refused) {
+                try {
+                    if (painter_.share() == smaller) {  // from before the size changed: draw_share() would then leave everything as it is, half made
+                        painter_.resize(painter_.width(), painter_.height());
+                    }
+                    painter_.draw_share(smaller, enlarge);
+                    most_share_ = smaller;
+                    return true;
+                } catch (const std::runtime_error&) {  // NOLINT(bugprone-empty-catch): the next one needs less
+                }
+            }
+        }
+        return false;
+    }
     // Each of them needs the one before. What the game does not get is told here, once for the whole game.
     void begin_effects(const Effects& asked) {
         std::string refused;
@@ -120,6 +155,7 @@ private:
     SdlWindow window_;
     std::unique_ptr<CardPanel> panel_;  // ends before the two above
     bool has_shadows_;
+    double most_share_ = 1;  // of the pixels each way, for which the card has room at this size
     ShadowQuality shadows_asked_for_ = ShadowQuality::off;
 };
 

@@ -36,6 +36,7 @@ public:
     std::set<std::uint32_t> meshes, materials, textures;
     int given = 0;
     std::size_t most_corners = 1'000'000;  // of a mesh with bones
+    std::vector<SurfaceMaterial> looks;  // of each material that was ever given
 
     MeshId keep(const Shape& mesh) override {
         if (!mesh.skin.empty() && mesh.corners.size() > most_corners) {
@@ -45,13 +46,15 @@ public:
     }
     void change(MeshId, std::span<const ShapeCorner>) override {}
     void forget(MeshId one) override { CHECK(meshes.erase(static_cast<std::uint32_t>(one)) == 1); }
-    MaterialId keep(const SurfaceMaterial&) override { return static_cast<MaterialId>(new_in(materials)); }
+    MaterialId keep(const SurfaceMaterial& one) override { return looks.push_back(one), static_cast<MaterialId>(new_in(materials)); }
     void change(MaterialId, const SurfaceMaterial&) override {}
     void forget(MaterialId one) override { CHECK(materials.erase(static_cast<std::uint32_t>(one)) == 1); }
     TextureId keep(const Image&) override { return static_cast<TextureId>(new_in(textures)); }
     TextureId keep(const Relief&) override { return static_cast<TextureId>(new_in(textures)); }
+    TextureId keep(const NumberImage&) override { return static_cast<TextureId>(new_in(textures)); }
     void change(TextureId, const Image&) override {}
     void change(TextureId, const Relief&) override {}
+    void change(TextureId, const NumberImage&) override {}
     void forget(TextureId one) override { CHECK(textures.erase(static_cast<std::uint32_t>(one)) == 1); }
     void use_waters(std::span<const Water>) override {}
     void use_patterns(const Patterns&) override {}
@@ -307,6 +310,39 @@ void test_wrong_files() {
     CHECK(told.lines.size() == 1 && told.naming("uses.gltf") == 1 && told.naming("the extension ACME_wheels") == 1);
 }
 
+// What the file says of a material comes to whoever draws, or only the one number, if that is wanted. All that was kept is forgotten again, or the renderer says so.
+void test_materials() {
+    int seen = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(kModels / "materials")) {
+        if (entry.path().extension() != ".glb") {
+            continue;
+        }
+        const ShapeModel model = convert::read_gltf(entry.path()).model;
+        const std::filesystem::path shape = written("sample.shape", packed(model));
+        for (const std::filesystem::path& file : {entry.path(), shape}) {
+            for (const viewer::Materials how : {viewer::Materials::point_by_point, viewer::Materials::one_number}) {
+                CountingRenderer renderer;
+                Told told;
+                {
+                    const Viewed viewed(renderer, file, true, told.tell(), how);
+                    std::size_t with_maps = 0;
+                    for (const SurfaceMaterial& one : renderer.looks) {
+                        with_maps += one.maps.has_value() ? 1 : 0;
+                        if (one.maps) {
+                            CHECK(std::ranges::any_of(model.materials, [&](const ShapeMaterial& from) { return from.maps->rough == one.maps->rough && from.maps->metal == one.maps->metal && from.maps->glows == one.maps->glows && from.maps->opacity == one.maps->opacity && from.maps->alpha == one.maps->alpha && from.maps->both_sides == one.maps->both_sides && from.maps->colour.moved == one.maps->colour.moved && from.maps->colour.across == one.maps->colour.across && (from.maps->colour.picture.number != kNoPicture) == (one.maps->colour.picture != TextureId{}); }));
+                        }
+                    }
+                    CHECK(with_maps == (how == viewer::Materials::point_by_point ? model.materials.size() : 0));
+                    CHECK(told.lines.empty());
+                }
+                CHECK(renderer.meshes.empty() && renderer.materials.empty() && renderer.textures.empty());
+            }
+        }
+        ++seen;
+    }
+    CHECK(seen == 9);
+}
+
 void test_options() {
     const auto read = [](std::vector<std::string> words) {
         std::vector<char*> all;
@@ -316,8 +352,9 @@ void test_options() {
         return viewer::options_of(all);
     };
     CHECK(!read({}) && !read({"a.glb", "--help"}));
-    const viewer::Options all = *read({"--picture", "out.png", "a.glb", "--size", "640x400", "--from", "-30,15,6.5", "--time", "7:45", "--bare", "--no-smoothing", "--movement", "2", "--second", "0.5"});
+    const viewer::Options all = *read({"--picture", "out.png", "a.glb", "--size", "640x400", "--from", "-30,15,6.5", "--time", "7:45", "--bare", "--one-number", "--no-smoothing", "--movement", "2", "--second", "0.5"});
     CHECK(all.file == "a.glb" && all.picture == "out.png" && all.width == 640 && all.height == 400 && all.hour == 7.75 && all.bare && !all.smooth && all.movement == 1 && all.second == 0.5);
+    CHECK(all.materials == viewer::Materials::one_number && read({"a.glb"})->materials == viewer::Materials::point_by_point);
     CHECK(all.from.yaw == -30 && all.from.pitch == 15 && all.from.distance == 6.5 && read({"a.glb", "--from", "10,20"})->from.distance == 0);
     for (const std::vector<std::string>& wrong : std::vector<std::vector<std::string>>{{"--size", "640"}, {"--size", "0x5"}, {"--size", "9000x5"}, {"--size", "1.5x5"}, {"--size"}, {"--from", "1"}, {"--from", "1,2,-3"},
                                                                                        {"--from", "1,2,nan"}, {"--time", "24:00"}, {"--time", "noon"}, {"--movement", "0"}, {"--second", "-1"}, {"--what", "1"}, {"b.glb"}}) {
@@ -356,6 +393,7 @@ int main() {
     test_far_away();
     test_too_large();
     test_wrong_files();
+    test_materials();
     test_options();
     test_png();
     std::filesystem::remove_all(kFolder);

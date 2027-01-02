@@ -81,6 +81,8 @@ struct Worker final : Game {
         CHECK(memory_before > 1'000'000 && live.memory() > memory_before + 150'000'000);
         CHECK(notes.frames >= 80 && notes.last > 0.016F && notes.last < 0.018F);
         CHECK(notes.words.at("frames").starts_with("6") && notes.words.at("frames").ends_with(" ms") && notes.words.at("1 in 100").contains("worst") && notes.words.contains("draw calls") && notes.words.contains("memory"));
+        // Each of the two by itself and by its name: what else lies on the card, such as pictures and shapes, nobody has counted.
+        CHECK(notes.words.at("land on the card") == "64 MB" && notes.words.at("shadow maps") == "5 MB" && !notes.words.contains("on the card"));
         CHECK(asked <= 1);  // the list of the counts
     }
     void step(const Actions&) override {}

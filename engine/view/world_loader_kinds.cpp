@@ -4,13 +4,22 @@
 #include <span>
 #include <utility>
 
+#include "engine/base/jobs.hpp"
 #include "engine/base/profiler.hpp"
 #include "engine/view/world_loader_parts.hpp"
 
 namespace engine {
 
-// Looks and all else for the names that have none yet. Holds up whoever calls it; kinds_mutex must be held.
-std::shared_ptr<const WorldLoader::Kinds> WorldLoader::make_kinds(Shared& shared, WorldSource& source) {
+namespace {
+
+// Each works on one pattern and holds some 20 MB for it, for a moment and beside LoadRules::memory: with four the peak is 160 MB for the patterns
+// of the city, of which 74 stay until the painter has them. With all sixteen of a processor it was 280, and hardly sooner.
+constexpr unsigned kPatternThreads = 4;
+
+}  // namespace
+
+// Looks and all else for the names that have none yet, unless the first `needed` have theirs. Holds up whoever calls it; kinds_mutex must be held.
+std::shared_ptr<const WorldLoader::Kinds> WorldLoader::make_kinds(Shared& shared, WorldSource& source, std::size_t needed) {
     std::shared_ptr<const Kinds> kinds;
     {
         const std::scoped_lock lock(shared.mutex);
@@ -18,7 +27,7 @@ std::shared_ptr<const WorldLoader::Kinds> WorldLoader::make_kinds(Shared& shared
     }
     std::vector<std::string> names = shared.names->all();
     std::size_t known = kinds ? kinds->names : 0;
-    if (kinds && names.size() == known) {
+    if (kinds && (known >= needed || names.size() == known)) {
         return kinds;
     }
     while (known < names.size()) {
@@ -30,8 +39,7 @@ std::shared_ptr<const WorldLoader::Kinds> WorldLoader::make_kinds(Shared& shared
     }
     const Timed timed("how blocks look");
     const std::vector<Look> looks = source.looks_of(names);
-    auto patterns = kinds ? kinds->patterns : std::make_shared<const Patterns>(source.patterns());
-    kinds = std::make_shared<const Kinds>(LookTable(looks), LookTable(far_looks(looks)), source.materials(), source.waters(), std::move(patterns), std::make_shared<const SolidTable>(looks, source.feels_of(names)),
+    kinds = std::make_shared<const Kinds>(LookTable(looks), LookTable(far_looks(looks)), source.materials(), source.waters(), std::make_shared<const SolidTable>(looks, source.feels_of(names)),
                                           source.rules_of(names), std::make_shared<const HandTable>(source.hands_of(names)), names.size());
     const std::scoped_lock lock(shared.mutex);
     shared.kinds = kinds;
@@ -45,7 +53,7 @@ std::shared_ptr<const WorldLoader::Kinds> WorldLoader::kinds_for(Shared& shared,
     }
     try {
         const std::scoped_lock lock(shared.kinds_mutex);
-        return make_kinds(shared, source);
+        return make_kinds(shared, source, names);
     } catch (const std::exception& error) {
         const std::scoped_lock lock(shared.mutex);
         shared.problems.push_back(std::string("no looks for what was changed: ") + error.what());
@@ -73,18 +81,43 @@ void WorldLoader::ask_kinds() {
     });
 }
 
+// They take a tenth of a second and more, so the first errand of all makes them once its region is on its way, and no region waits for them. Until the painter
+// has them nothing is drawn, see choose().
+void WorldLoader::make_patterns(Shared& shared, WorldSource& source) {
+    if (shared.patterns_begun.exchange(true) || shared.is_closing()) {
+        return;
+    }
+    const Timed timed("errand: patterns");
+    auto patterns = std::make_shared<PatternLevels>();
+    std::string problem;
+    try {
+        Jobs jobs(kPatternThreads);  // of its own: nobody else waits for anything as long as this
+        *patterns = with_smaller_ones(source.patterns(jobs), jobs);
+    } catch (const std::exception& error) {
+        problem = std::string("no patterns on what is drawn: ") + error.what();
+    }
+    const std::scoped_lock lock(shared.mutex);
+    shared.patterns = std::move(patterns);
+    if (!problem.empty()) {
+        shared.problems.push_back(std::move(problem));
+    }
+}
+
 void WorldLoader::take_kinds() {
     std::shared_ptr<const Kinds> kinds;
+    std::shared_ptr<const PatternLevels> patterns;
     {
         const std::scoped_lock lock(shared_->mutex);
         kinds = shared_->kinds;
+        patterns = std::exchange(shared_->patterns, nullptr);
+    }
+    if (patterns) {
+        painter_.use_ready_patterns(*patterns);
+        has_patterns_ = true;
+        rubbish_.push_back(std::move(patterns));
     }
     if (kinds != kinds_) {
-        const bool new_patterns = !kinds_ || kinds_->patterns != kinds->patterns;
         kinds_ = std::move(kinds);
-        if (new_patterns) {
-            painter_.use_patterns(*kinds_->patterns);
-        }
         painter_.use_materials(kinds_->materials);
         painter_.use_waters(kinds_->waters);
     }

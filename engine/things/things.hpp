@@ -261,6 +261,7 @@ public:
     // Changes the data, or gives the thing a kind that it did not have. False if the thing is gone.
     template <ThingData Data>
     bool set(Thing thing, const Data& data) {
+        things_detail::must_be_declared<Data>();
         return set(thing, things_detail::kind_of<Data>(), &data, sizeof(Data));
     }
     template <ThingData Data>

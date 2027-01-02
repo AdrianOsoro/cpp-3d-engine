@@ -159,7 +159,7 @@ Waters::Waters(SDL_GPUDevice* device, std::span<const Water> waters, SDL_GPUSamp
     const CardShader only_depths = make_shader(device_, "only depths", kNothingFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {});
     const auto bed = [&](const char* name, std::span<const std::uint32_t> vertex, const ShaderReads& reads) { return make_pipeline(device_, name, as_the_land(make_shader(device_, name, vertex, SDL_GPU_SHADERSTAGE_VERTEX, reads), only_depths)); };
     bed_ = bed("beds of the waters", kWorldVert, {.buffers = 3, .uniforms = 1});
-    bed_of_shapes_ = bed("shapes in the waters", kShapeVert, {.buffers = 2, .uniforms = 2});
+    bed_of_shapes_ = bed("shapes in the waters", kShapeVert, {.buffers = 3, .uniforms = 2});
     bed_of_models_ = bed("models in the waters", kModelVert, {.buffers = 3, .uniforms = 2});
     SDL_GPUSamplerCreateInfo info{};
     info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;

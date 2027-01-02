@@ -13,6 +13,7 @@
 #include "engine/view/lit_cells.hpp"
 #include "engine/view/daylight.hpp"
 #include "engine/view/material.hpp"
+#include "engine/view/straight_on.hpp"
 
 namespace engine {
 
@@ -24,6 +25,9 @@ struct FromAround {
     Vec3 mirrored, inside;  // to the eye: from the surface itself, and from what is under it
 };
 FromAround back_from_around(const Material& material, float across);
+// The same for a surface that mirrors otherwise than nearly all do.
+Vec3 back_from_sun(const Material& material, Vec3 normal, Vec3 to_eye, Vec3 to_sun, const StraightOn& mirrors);
+FromAround back_from_around(const Material& material, float across, const StraightOn& mirrors);
 
 // All light that a point in the sun sends to the eye. `open`: how much of the light from around reaches it, 1 in the open.
 Vec3 thrown_back(const Daylight& day, const Material& material, Vec3 normal, Vec3 from_eye, float open, const Reaches& reaches = {});

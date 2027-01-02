@@ -19,6 +19,48 @@ std::int16_t short_of(int value) {
     return static_cast<std::int16_t>(std::clamp<int>(value, Limits::min(), Limits::max()));
 }
 
+// A letter as what is drawn of it: boxes one point high, counted from where it begins and from the top of a capital.
+struct Strokes {
+    struct Stroke {
+        std::int8_t x, y, wide;
+    };
+    std::array<Stroke, std::size_t{Letter::kRows} * (Letter::kWide + 1) / 2> all{};
+    std::size_t count = 0;
+    int width = 0;
+};
+
+Strokes strokes_of(char32_t sign) {
+    const Letter letter = letter_of(sign);
+    Strokes out;
+    out.width = letter.width;
+    for (int row = 0; row < Letter::kRows; ++row) {
+        const auto dark = [&](int column) { return column < Letter::kWide && (letter.columns[static_cast<std::size_t>(column)] >> row & 1) != 0; };
+        for (int column = 0; column < Letter::kWide; ++column) {
+            if (!dark(column)) {
+                continue;
+            }
+            const int from = column;
+            while (dark(column + 1)) {
+                ++column;
+            }
+            out.all[out.count++] = {static_cast<std::int8_t>(from - letter.first), static_cast<std::int8_t>(row - Letter::kAbove), static_cast<std::int8_t>(column + 1 - from)};
+        }
+    }
+    return out;
+}
+
+// The usual letters are worked out once, for a screen full of text is drawn anew in every picture. The others go through `rare`.
+const Strokes& strokes_of(char32_t sign, Strokes& rare) {
+    static const std::array<Strokes, 128> usual = [] {
+        std::array<Strokes, 128> out;
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            out[i] = strokes_of(static_cast<char32_t>(i));
+        }
+        return out;
+    }();
+    return sign < usual.size() ? usual[sign] : rare = strokes_of(sign);
+}
+
 }  // namespace
 
 void Flat::box(int x, int y, int width, int height, Colour colour) {
@@ -39,6 +81,7 @@ void Flat::text(int x, int y, int size, std::string_view text, Colour colour, bo
         // The whole shadow first: no letter may lie under the shadow of its neighbour.
         this->text(x + size, y + size, size, text, {kShadow.red, kShadow.green, kShadow.blue, static_cast<std::uint8_t>(kShadow.opacity * colour.opacity / 255)}, false);
     }
+    Strokes rare;
     int at = x;
     while (!text.empty()) {
         const char32_t sign = take_sign(text);
@@ -47,29 +90,20 @@ void Flat::text(int x, int y, int size, std::string_view text, Colour colour, bo
             y += kLineStep * size;
             continue;
         }
-        const Letter letter = letter_of(sign);
-        for (int row = 0; row < Letter::kRows; ++row) {
-            const auto dark = [&](int column) { return column < Letter::kWide && (letter.columns[static_cast<std::size_t>(column)] >> row & 1) != 0; };
-            for (int column = 0; column < Letter::kWide; ++column) {
-                if (!dark(column)) {
-                    continue;
-                }
-                const int from = column;
-                while (dark(column + 1)) {
-                    ++column;
-                }
-                box(at + (from - letter.first) * size, y + (row - Letter::kAbove) * size, (column + 1 - from) * size, size, colour);
-            }
+        const Strokes& letter = strokes_of(sign, rare);
+        for (const Strokes::Stroke& stroke : std::span(letter.all).first(letter.count)) {
+            box(at + stroke.x * size, y + stroke.y * size, stroke.wide * size, size, colour);
         }
         at += (letter.width + 1) * size;
     }
 }
 
 int text_width(std::string_view text, int size) {
+    Strokes rare;
     int longest = 0, width = 0;
     while (!text.empty()) {
         const char32_t sign = take_sign(text);
-        width = sign == U'\n' ? 0 : width + letter_of(sign).width + 1;
+        width = sign == U'\n' ? 0 : width + strokes_of(sign, rare).width + 1;
         longest = std::max(longest, width - 1);  // no gap after the last letter
     }
     return longest * size;

@@ -1,0 +1,10 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// Only to see that the compiler of shaders takes hair_light.glsl: nobody runs it.
+#include "hair_light.glsl"
+layout(local_size_x = 1) in;
+layout(std430, set = 0, binding = 0) buffer Numbers { vec4 number[]; };
+void main() {
+    const vec3 light = back_from_hair(number[0].rgb, number[0].a, number[1].a, number[1].xyz, number[2].xyz, number[3].xyz, number[4].xyz, number[2].a, number[3].a);
+    number[5] = vec4(light, 1.0);
+}
