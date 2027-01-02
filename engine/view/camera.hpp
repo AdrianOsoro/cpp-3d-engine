@@ -28,7 +28,8 @@ class Sight {
 public:
     explicit Sight(const Camera& camera);
     bool sees(Vec3 low, Vec3 high) const {
-        const Planes x = (right_ ? all(high.x) : all(low.x)) * x_, y = (up_ ? all(high.y) : all(low.y)) * y_, z = (back_ ? all(high.z) : all(low.z)) * z_;
+        constexpr Planes kNone{};  // a number less nothing is that number in every lane; no function hands eight floats on, for how that goes hangs on the processor
+        const Planes x = (right_ ? high.x - kNone : low.x - kNone) * x_, y = (up_ ? high.y - kNone : low.y - kNone) * y_, z = (back_ ? high.z - kNone : low.z - kNone) * z_;
         const Truths within = x + y + z >= least_;
         return (within[0] & within[1] & within[2] & within[3] & within[4]) != 0;
     }
@@ -37,7 +38,6 @@ private:
     static constexpr std::size_t kPlanes = 8;  // five, and three that let everything through
     using Planes [[gnu::vector_size(kPlanes * sizeof(float))]] = float;
     using Truths [[gnu::vector_size(kPlanes * sizeof(float))]] = std::int32_t;  // of each plane all bits or none
-    static Planes all(float a) { return Planes{a, a, a, a, a, a, a, a}; }
 
     Planes x_{}, y_{}, z_{}, least_{};  // of each plane the direction inward, and how far along it one has to be
     Truths right_{}, up_{}, back_{};    // whether a box reaches furthest inward at its high end
