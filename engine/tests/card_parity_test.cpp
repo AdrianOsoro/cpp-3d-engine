@@ -14,6 +14,7 @@
 #include "engine/card/card_painter.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/view/surface.hpp"
 #include "engine/view/bounced_light.hpp"
 #include "engine/view/daylight.hpp"
 #include "engine/view/lamps.hpp"
@@ -40,7 +41,7 @@ struct Gap {
 };
 // Against the shape, which gets all light there is.
 constexpr std::array kGaps{
-    Gap{"each block its own", cell, "lit() in light.glsl makes each block without a pattern up to 8% lighter or darker"},
+    Gap{"each block its own", cell, "lit_face() in light.glsl paints each block without a pattern up to 8% lighter or darker"},
 };
 
 constexpr int kCell = 7;  // the cube is this cell of its section each way. Not any: some blocks are by chance as light as without "each block its own"
@@ -226,7 +227,9 @@ void test_every_light(Card& card) {
 }
 
 // What is cut out or clear has programs of its own, for which there is no shape to compare with. But the same block when it is solid is right, as the
-// test above has shown. So what is left of leaves must look like it, and a pane like half of it and half of what stands behind.
+// test above has shown. So what is left of leaves must look like it. And a pane that is half clear has half of what comes from inside
+// it, twice what its surface mirrors, and half of what stands behind, all less what its second surface changes (shaders/glass.glsl).
+// Of metal it is as if it were solid: nothing goes through that.
 void test_cut_out_and_clear(Card& card) {
     Stage stage(card);
     const Material steel{.red = 0.6F, .green = 0.6F, .blue = 0.6F, .rough = 0.15F, .metal = 1};
@@ -255,17 +258,27 @@ void test_cut_out_and_clear(Card& card) {
             if (moves) {
                 continue;  // what is clear says nowhere that it moves
             }
+            light.patterned = true;
             const Faces behind = stage.take(light, nothing);
-            Light clear = light;
+            Light clear = light, black = light;
+            clear.patterned = false;
             clear.opacity = 0.5F;
             clear.layer = Layer::see_through;
+            black.material.red = black.material.green = black.material.blue = 0;
             for (const Way way : {cell, box}) {
-                const Faces whole = stage.take(light, way), pane = stage.take(clear, way);
+                const Faces whole = stage.take(light, way), mirrored = stage.take(black, way), pane = stage.take(clear, way);
                 Faces should;
                 for (std::size_t face = 0; face < 3; ++face) {
+                    const Vec3 out = std::array<Vec3, 3>{{{0, 1, 0}, {1, 0, 0}, {0, 0, -1}}}[face], to_eye = unit(eye().eye - (kMiddle + out * 0.5F));
+                    const double once = static_cast<double>(back_from_around(black.material, dot(out, to_eye)).mirrored.x);
                     for (std::size_t c = 0; c < 3; ++c) {
                         const auto bright = [](int shown) { return std::pow((static_cast<double>(shown) / 255 + 0.055) / 1.055, 2.4); };
-                        should[face][c] = static_cast<int>(std::lround(255 * (1.055 * std::pow((bright(whole[face][c]) + bright(behind[face][c])) / 2, 1 / 2.4) - 0.055)));
+                        const double from_surface = bright(mirrored[face][c]), from_inside = bright(whole[face][c]) - from_surface;
+                        if (light.material.metal == 1) {
+                            should[face][c] = whole[face][c];
+                            continue;
+                        }
+                        should[face][c] = static_cast<int>(std::lround(255 * (1.055 * std::pow((0.5 * from_inside + 2 * from_surface + 0.5 * (1 - once) * bright(behind[face][c])) / (1 + once), 1 / 2.4) - 0.055)));
                     }
                 }
                 std::println("a pane, {}, {}: up {} east {} north {}, should be {} {} {}", kWays[way], light.name, pane[0], pane[1], pane[2], should[0], should[1], should[2]);

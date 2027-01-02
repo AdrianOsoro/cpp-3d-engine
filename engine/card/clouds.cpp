@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "engine/card/view_state.hpp"
+#include "engine/view/surface.hpp"
 
 namespace engine {
 
@@ -51,9 +52,10 @@ float work_in(int tile) {
 }  // namespace
 
 void CardParts::use_daylight(const Daylight& now) {
-    // Under the sky itself lie the blurred ones, two side by side.
-    static_assert(Daylight::kAcross == 2 * Daylight::kSoftAcross && Daylight::kSoft % 2 == 0);
-    constexpr int kAcross = static_cast<int>(Daylight::kAcross), kUp = static_cast<int>(Daylight::kUp + Daylight::kSoft / 2 * Daylight::kSoftUp);
+    // Under the sky itself lie the blurred ones, two side by side, and under those what surfaces mirror.
+    static_assert(Daylight::kAcross == 2 * Daylight::kSoftAcross && Daylight::kSoft % 2 == 0 && Daylight::kAcross == kMirrorTable);
+    static const std::vector<std::array<float, 4>> kMirrors = mirror_table();
+    constexpr int kAcross = static_cast<int>(Daylight::kAcross), kUp = static_cast<int>(Daylight::kUp + Daylight::kSoft / 2 * Daylight::kSoftUp + kMirrorTable);
     Daylight today = now;
     soften(today);
     CardTexture first;
@@ -73,6 +75,7 @@ void CardParts::use_daylight(const Daylight& now) {
             put({seen.x, seen.y, seen.z, 0});
         }
     }
+    std::ranges::for_each(kMirrors, put);
     SDL_UnmapGPUTransferBuffer(device, way.get());
     Commands work(device);
     {

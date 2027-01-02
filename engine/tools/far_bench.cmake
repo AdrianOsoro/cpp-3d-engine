@@ -1,0 +1,5 @@
+if(NOT TARGET engine_card_core)
+  return()
+endif()
+include(${CMAKE_CURRENT_LIST_DIR}/view_model/viewer.cmake)
+engine_tool(far_bench LINK engine_viewer engine_scene engine_render engine_card_core engine_gltf)

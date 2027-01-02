@@ -11,6 +11,8 @@
 #include "engine/card/card_painter.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/view/surface.hpp"
+#include "engine/view/tone.hpp"
 
 using namespace engine;
 
@@ -52,6 +54,7 @@ public:
     Stage(Card& card, Camera camera) : painter_(card, kWidth, kHeight, 1), camera_(camera), box_(painter_.keep_shape(rounded_box({1, 1, 1}, 0.01F, 8))), ball_(painter_.keep_shape(ball(64))) { painter_.draw_shadows(ShadowQuality::normal); }
     void box(Place at, Vec3 half, const Surface& surface) { add(box_, {at, {}}, half, surface); }
     void ball_at(Place at, float radius, const Surface& surface) { add(ball_, {at, {}}, {radius, radius, radius}, surface); }
+    void as_worked_out() { painter_.draw_clouds(false, Clouds::at_once), painter_.calm_curves(false); }
     Picture take() {
         std::vector<ShapeGroup> groups;
         for (std::size_t i = 0; i < things_.size(); ++i) {
@@ -148,17 +151,49 @@ void test_order(Card& card) {
     CHECK(one == look(true) && middle.green > middle.red);
 }
 
+// What the ball has to look like, each pixel for itself, and around it `taken`. The sums of view/surface.cpp, which surface_test holds against exact ones: of the light
+// that comes from everywhere and of that of the sun the varnish mirrors its part, and the paint gets the rest.
+Picture worked_out(const Picture& taken, const Camera& camera, float varnish) {
+    const Daylight day = afternoon();
+    const Material paint{.red = 0.02F, .green = 0.03F, .blue = 0.2F, .rough = 0.9F}, clear{.red = 0, .green = 0, .blue = 0, .rough = Surface{}.varnish_rough};
+    const Vec3 to_ball = Place{0, 1, 0} - camera.eye;
+    Picture out = taken;
+    for (int y = 0; y < kHeight; ++y) {
+        for (int x = 0; x < kWidth; ++x) {
+            const float right = ((static_cast<float>(x) + 0.5F) / kWidth * 2 - 1) * camera.half_width, up = (1 - (static_cast<float>(y) + 0.5F) / kHeight * 2) * camera.half_height;
+            const Vec3 way = unit(camera.forward + camera.right * right + camera.up * up);
+            const float along = dot(way, to_ball), rest = along * along - dot(to_ball, to_ball) + 1;
+            if (rest <= 0) {
+                continue;
+            }
+            const Vec3 from_eye = way * (along - std::sqrt(rest)), normal = unit(from_eye - to_ball);
+            const Vec3 below = thrown_back(day, paint, normal, from_eye, 1), over = thrown_back(day, clear, normal, from_eye, 1);
+            const float once = back_from_around(clear, std::max(-dot(normal, way), 1e-4F)).mirrored.x;
+            const Vec3 shown = to_screen(through_haze(day, below * (1 - varnish * once) + over * varnish, from_eye), day.exposure);
+            const auto at = static_cast<std::size_t>(y * kWidth + x) * 3;
+            out[at] = static_cast<std::uint8_t>(std::lround(shown.x * 255)), out[at + 1] = static_cast<std::uint8_t>(std::lround(shown.y * 255)), out[at + 2] = static_cast<std::uint8_t>(std::lround(shown.z * 255));
+        }
+    }
+    return out;
+}
+
 void test_varnish(Card& card) {
-    Stage stage(card, Camera::looking({0, 1.5, 5}, {0, 1, 0}, 40, kWidth, kHeight));
-    const auto look = [&](float varnish) {
+    const Camera camera = Camera::looking({0, 1.5, 5}, {0, 1, 0}, 40, kWidth, kHeight);
+    Stage stage(card, camera);
+    stage.as_worked_out();
+    std::array<Spot, 2> top;
+    std::array<float, 2> brightest{};
+    for (const int varnish : {0, 1}) {
         stage.box({0, -0.5, 0}, {30, 0.5F, 30}, kBlack);
-        stage.ball_at({0, 1, 0}, 1, {.red = 0.02F, .green = 0.03F, .blue = 0.2F, .rough = 0.9F, .varnish = varnish});
-        return stage.take();
-    };
-    const Picture dull = look(0), shiny = look(1);
-    const Spot top_dull = spot(dull, 0.5F, 0.26F), top_shiny = spot(shiny, 0.5F, 0.26F);
-    std::println("a blue ball: its brightest spot {:.0f}, varnished {:.0f}; its upper edge, which mirrors the sky, {:.0f} and {:.0f}", brightest_in_the_middle(dull), brightest_in_the_middle(shiny), top_dull.all(), top_shiny.all());
-    CHECK(brightest_in_the_middle(shiny) > brightest_in_the_middle(dull) + 60 && top_shiny.all() > top_dull.all() + 15);
+        stage.ball_at({0, 1, 0}, 1, {.red = 0.02F, .green = 0.03F, .blue = 0.2F, .rough = 0.9F, .varnish = static_cast<float>(varnish)});
+        const Picture taken = stage.take(), right = worked_out(taken, camera, static_cast<float>(varnish));
+        const auto i = static_cast<std::size_t>(varnish);
+        top[i] = spot(taken, 0.5F, 0.26F), brightest[i] = brightest_in_the_middle(taken);
+        const float top_right = spot(right, 0.5F, 0.26F).all(), brightest_right = brightest_in_the_middle(right);
+        std::println("a blue ball, {}: its brightest spot {:.0f}, worked out {:.0f}; its upper edge, which mirrors the sky, {:.1f}, worked out {:.1f}", varnish == 1 ? "varnished" : "dull", brightest[i], brightest_right, top[i].all(), top_right);
+        CHECK(std::abs(brightest[i] - brightest_right) <= 4 && std::abs(top[i].all() - top_right) <= 3);  // of 765: one step of each colour, for the picture is dithered
+    }
+    CHECK(brightest[1] > brightest[0] + 30 && top[1].all() > top[0].all() + 5);  // the two are not the same by mistake
 }
 
 }  // namespace

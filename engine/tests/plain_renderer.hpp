@@ -8,6 +8,7 @@
 #include "engine/base/handles.hpp"
 #include "engine/base/no_room.hpp"
 #include "engine/render/renderer.hpp"
+#include "engine/view/packed_texture.hpp"
 
 namespace engine {
 
@@ -15,6 +16,7 @@ namespace engine {
 class PlainRenderer final : public Renderer {
 public:
     MeshId keep(const Shape& mesh) override { must_fit(mesh); return meshes_.add(mesh.corners.size()); }
+    MeshId keep(const Shape& mesh, const ShapeLevels& levels) override { must_fit(levels, mesh.corners.size()); return keep(mesh); }
     void change(MeshId, std::span<const ShapeCorner>) override {}
     void forget(MeshId mesh) override { meshes_.remove(mesh); }
     MaterialId keep(const SurfaceMaterial& material) override { 
@@ -31,9 +33,11 @@ public:
     TextureId keep(const Image& colours) override { must_fit(colours); return textures_.add(1); }
     TextureId keep(const Relief& relief) override { must_fit(relief); return textures_.add(2); }
     TextureId keep(const NumberImage& numbers) override { must_fit(numbers); return textures_.add(3); }
+    TextureId keep(const PackedTexture& packed) override { must_fit(packed); return textures_.add(4); }
     void change(TextureId, const Image&) override {}
     void change(TextureId, const Relief&) override {}
     void change(TextureId, const NumberImage&) override {}
+    void change(TextureId, const PackedTexture&) override {}
     void forget(TextureId texture) override { textures_.remove(texture); }
     void use_waters(std::span<const Water> waters) override { sorts = waters.size(); }
     void use_patterns(const Patterns& patterns) override { sorts += patterns.images.size(); }

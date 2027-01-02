@@ -63,40 +63,12 @@ std::vector<ShapeCorner> bent_by(const Shape& shape, std::span<const Placement> 
 
 }  // namespace
 
-// Every edge has to be there once each way. Corners count as one if they lie in the same place, for a model has several where its pictures meet.
-bool is_closed(const Shape& shape) {
-    using At = std::tuple<float, float, float>;
-    std::vector<std::pair<At, std::uint32_t>> places;
-    places.reserve(shape.corners.size());
-    for (std::uint32_t i = 0; i < shape.corners.size(); ++i) {
-        const Vec3 at = shape.corners[i].at;
-        places.push_back({{at.x + 0.0F, at.y + 0.0F, at.z + 0.0F}, i});  // -0 becomes 0
-    }
-    std::ranges::sort(places);
-    std::vector<std::uint32_t> same(shape.corners.size());
-    for (std::uint32_t i = 0, first = 0; i < places.size(); ++i) {
-        first = places[i].first == places[first].first ? first : i;
-        same[places[i].second] = first;
-    }
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> there, back;
-    for (std::size_t i = 0; i + 2 < shape.triangles.size(); i += 3) {
-        for (std::size_t k = 0; k < 3; ++k) {
-            const std::uint32_t a = same[shape.triangles[i + k]], b = same[shape.triangles[i + (k + 1) % 3]];
-            if (a != b) {
-                there.emplace_back(a, b), back.emplace_back(b, a);
-            }
-        }
-    }
-    std::ranges::sort(there), std::ranges::sort(back);
-    return !there.empty() && there == back;
-}
-
 KeptMesh kept_mesh(Shape shape, std::vector<std::uint16_t> looks) {
     must_fit(shape);
     if (!looks.empty() && looks.size() != shape.triangles.size() / 3) {
         throw std::invalid_argument("a mesh has not as many looks as triangles");
     }
-    const bool closed = is_closed(shape);
+    const bool closed = is_closed(shape.corners, shape.triangles);
     return {.shape = std::move(shape), .looks = std::move(looks), .closed = closed};
 }
 

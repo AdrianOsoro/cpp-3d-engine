@@ -271,6 +271,9 @@ void Lab::show_knobs() {
         changed |= knobs.slide("sun: from", light_.round, -180, 180);
         changed |= knobs.slide("sun: strength", light_.sun, 0, 3);
         changed |= knobs.slide("eye lets in", light_.eye, 0.1F, 5);
+        if (knobs.tick("lamps are mirrored", lamps_mirrored_)) {
+            host_.painter().mirror_lamps(lamps_mirrored_);
+        }
         if (knobs.press("usual light")) {
             light_as_usual();
             changed = false;

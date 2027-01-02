@@ -12,9 +12,13 @@ bool is(uint bit) { return (uint(more.w) & bit) != 0u; }
 const uint kGlowPicture = 1u, kBothSides = 2u, kFades = 4u;
 
 // Where the picture of normals says that the surface looks. Returns how steep those bumps are that are too small to be seen: they spread the light as roughness
-// does. A picture's x points to the right and its y up; z is worked out from them. See with_smaller_ones() in view/number_image.cpp.
+// does. A picture's x points to the right and its y up; z is worked out from them. See with_smaller_ones() in view/number_image.cpp. Where the card has it packed, a block
+// holds two numbers, and how steep they are is in a layer of its own: view/packed_texture.hpp.
 float lean_as_told(inout vec3 upright) {
-    const vec3 found = texture(reliefs, vec3(on_others.xy, 0.0)).xyz;
+    vec3 found = texture(reliefs, vec3(on_others.xy, 0.0)).xyz;
+    if (textureSize(reliefs, 0).z > 1) {
+        found.z = texture(reliefs, vec3(on_others.xy, 1.0)).x;
+    }
     const vec2 flat_part = found.xy * 2.0 - 1.0;
     vec3 right = along.xyz - upright * dot(upright, along.xyz);
     if (dot(right, right) < 1e-12) {  // see with_relief()
@@ -61,7 +65,9 @@ vec4 colour_of_mapped() {
     }
     const Point here = point_here();
     const vec3 side = side_to_eye();
-    under_varnish = over.y > 0.0;
+    if (over.y > 0.0) {
+        lay_varnish(upright_side());
+    }
     vec3 light = light_from(here.colour, here.look, here.upright, side, from_eye, here.corners, true, vec3(0.0)) + glow_here();
     if (over.y > 0.0) {
         arrived *= here.corners, mirrors_so = kAsGlass;
@@ -71,24 +77,29 @@ vec4 colour_of_mapped() {
     return vec4(light, note_beside(light, from_eye));
 }
 
+#ifdef PANE
 // What light passes through, see colour_of_glass(), and what is only in part there. Of that nothing stays as bright as it was: where there is none of it, there
 // is also nothing that mirrors.
 vec4 colour_of_mapped_glass() {
+    both_surfaces = over.x > 0.0;  // what only fades is no pane
     const Point here = point_here();
     const float there = is(kFades) ? here.there : 1.0;
     if (is_lamp()) {
         return vec4(hazy(own.rgb * frame.sun_light.w, from_eye), there);
     }
     const vec3 side = side_to_eye();
-    const bool varnish = over.y > 0.0 && over.x == 0.0;
-    vec3 mirrored, inside;
-    back_from_around(vec3(1.0), vec2(here.look.x, 0.0), max(dot(here.upright, -normalize(from_eye)), 1e-4), mirrored, inside);
-    const float a = max(1.0 - over.x * inside.x, 1.0 / 64.0);
-    under_varnish = varnish;
-    vec3 light = light_from(here.colour * (1.0 - over.x), here.look, here.upright, side, from_eye, here.corners, true, vec3(0.0)) + glow_here();
-    if (varnish) {
-        arrived *= here.corners, mirrors_so = kAsGlass;
+    const bool varnished_over = over.y > 0.0 && over.x == 0.0;
+    const vec4 at_once = mirrored_by_pane(here.look, here.upright, from_eye);
+    const float hidden = hidden_by_pane(over.x, here.look, at_once);
+    if (varnished_over) {
+        lay_varnish(upright_side());
+    }
+    vec3 light = light_from(here.colour, here.look, at_once, here.upright, side, from_eye, here.corners, true, vec3(0.0)) + glow_here();
+    if (varnished_over) {
+        arrived *= here.corners, mirrors_so = kAsGlass, both_surfaces = false;
         light = varnished(light, upright_side(), side);
     }
-    return vec4(hazy(light / a, from_eye), a * there);
+    const vec4 seen = through_pane(light, hidden, from_eye);
+    return vec4(seen.rgb, seen.a * there);
 }
+#endif

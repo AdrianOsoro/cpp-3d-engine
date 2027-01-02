@@ -67,11 +67,11 @@ void ViewedModels::Model::keep(const ShapeModel& from, Materials how) {
     pieces.reserve(from.parts.size());
     made_of.reserve(from.parts.size());
     // Only what is worn: a model may have pictures that nobody draws yet, or only in the other way.
-    const auto keep_all = [&](const auto& all, const auto& is_worn, const auto& keep_one) {
+    const auto keep_all = [&](const auto& all, const std::vector<PackedTexture>& packed, const auto& is_worn) {
         std::vector<TextureId> out(all.size());
         for (std::uint32_t i = 0; i < all.size(); ++i) {
             if (std::ranges::any_of(from.materials, [&](const ShapeMaterial& one) { return is_worn(one, i); })) {
-                out[i] = keep_one(all[i]);
+                out[i] = i < packed.size() && !packed[i].empty() ? renderer.keep(packed[i]) : renderer.keep(all[i]);
                 if (out[i] != TextureId{}) {
                     textures.push_back(out[i]);
                 }
@@ -80,12 +80,10 @@ void ViewedModels::Model::keep(const ShapeModel& from, Materials how) {
         return out;
     };
     const auto has_maps = [&](const ShapeMaterial& one) { return how == Materials::point_by_point && one.maps.has_value(); };
-    const auto just_keep = [&](const auto& one) { return renderer.keep(one); };
-    const std::vector<TextureId> pictures = keep_all(from.pictures, [&](const ShapeMaterial& one, std::uint32_t i) { return one.picture == i || (has_maps(one) && (one.maps->colour.picture.number == i || one.maps->glow.picture.number == i)); }, just_keep);
-    const std::vector<TextureId> reliefs = keep_all(from.reliefs, [&](const ShapeMaterial& one, std::uint32_t i) { return one.relief == i && !has_maps(one); }, just_keep);
+    const std::vector<TextureId> pictures = keep_all(from.pictures, from.packed_pictures, [&](const ShapeMaterial& one, std::uint32_t i) { return one.picture == i || (has_maps(one) && (one.maps->colour.picture.number == i || one.maps->glow.picture.number == i)); });
+    const std::vector<TextureId> reliefs = keep_all(from.reliefs, from.packed_reliefs, [&](const ShapeMaterial& one, std::uint32_t i) { return one.relief == i && !has_maps(one); });
     const std::vector<TextureId> numbers = keep_all(
-        from.numbers, [&](const ShapeMaterial& one, std::uint32_t i) { return has_maps(one) && (one.maps->normals.picture.number == i || one.maps->rough_metal.picture.number == i || one.maps->shade.picture.number == i); },
-        just_keep);
+        from.numbers, from.packed_numbers, [&](const ShapeMaterial& one, std::uint32_t i) { return has_maps(one) && (one.maps->normals.picture.number == i || one.maps->rough_metal.picture.number == i || one.maps->shade.picture.number == i); });
     for (const ShapeMaterial& one : from.materials) {
         SurfaceMaterial to{.surface = has_maps(one) ? surface_beside_maps(one) : surface_of(one), .colour = one.picture != kNoPicture ? pictures[one.picture] : TextureId{}, .relief = one.relief != kNoPicture && !has_maps(one) ? reliefs[one.relief] : TextureId{}};
         if (has_maps(one)) {
@@ -95,7 +93,7 @@ void ViewedModels::Model::keep(const ShapeModel& from, Materials how) {
     }
     for (const ShapePart& part : from.parts) {
         made_of.push_back(from.materials[part.material].name);
-        pieces.push_back({.mesh = renderer.keep(how == Materials::one_number && !part.before.empty() ? without_maps(part) : part.shape), .material = materials[part.material]});
+        pieces.push_back({.mesh = renderer.keep(how == Materials::one_number && !part.before.empty() ? without_maps(part) : part.shape, part.levels), .material = materials[part.material]});
     }
     skeleton = from.skeleton;
     clips = from.clips;

@@ -8,8 +8,10 @@
 #include "engine/render/surface_material.hpp"
 #include "engine/render/view.hpp"
 #include "engine/view/number_image.hpp"
+#include "engine/view/packed_texture.hpp"
 #include "engine/view/relief.hpp"
 #include "engine/view/shape.hpp"
+#include "engine/view/shape_levels.hpp"
 #include "engine/view/texture.hpp"
 #include "engine/view/water.hpp"
 
@@ -24,6 +26,7 @@ public:
     virtual ~Renderer() = default;
 
     virtual MeshId keep(const Shape& mesh) = 0;
+    virtual MeshId keep(const Shape& mesh, const ShapeLevels& levels) = 0;  // and simpler ones of it, for far away. Who draws each thing whole at any distance has no use for them
     // Its corners lie elsewhere from the next picture on, as those of a flag in the wind: as many as before, and the same triangles.
     virtual void change(MeshId mesh, std::span<const ShapeCorner> corners) = 0;
     virtual void forget(MeshId mesh) = 0;
@@ -35,9 +38,12 @@ public:
     virtual TextureId keep(const Image& colours) = 0;
     virtual TextureId keep(const Relief& relief) = 0;
     virtual TextureId keep(const NumberImage& numbers) = 0;
+    // Any of the three as the converter has packed it: the same to look at, and a quarter of the memory where the card can read it. Who cannot read them unpacks them with plain().
+    virtual TextureId keep(const PackedTexture& packed) = 0;
     virtual void change(TextureId texture, const Image& to) = 0;  // of any size, but what it is stays: colours, a relief, shares or normals. One image that is used as two of these is kept twice
     virtual void change(TextureId texture, const Relief& to) = 0;
     virtual void change(TextureId texture, const NumberImage& to) = 0;
+    virtual void change(TextureId texture, const PackedTexture& to) = 0;
     virtual void forget(TextureId texture) = 0;
 
     // What WaterSurface::water means, from now on: 1 is the first of these, and there are at most kMostWaters, or it throws std::invalid_argument. Until it is
