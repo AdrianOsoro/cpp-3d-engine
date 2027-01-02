@@ -10,7 +10,8 @@
 #else
 #define SURROUNDINGS_AT 10
 #define PROBES_AT 11
-#define MAPS_AT 12
+#define SHADOW_BLOCKS_AT 12
+#define MAPS_AT 13
 #endif
 #ifdef MAPPED  // three more pictures of the surface itself, see mapped_colour.glsl
 #define LAMPS_AT (MAPS_AT + 3)

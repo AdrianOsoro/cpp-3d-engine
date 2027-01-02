@@ -13,9 +13,12 @@ inline constexpr auto kMapFormat = SDL_GPU_TEXTUREFORMAT_D16_UNORM;  // every ca
 // A lamp stands in the middle of its maps; the sun looks at its own from outside.
 ShadowPrograms make_shadow_programs(SDL_GPUDevice* device, bool of_lamp);
 CardPipeline make_mapped_shadow_program(SDL_GPUDevice* device, bool of_lamp);
+inline constexpr auto kBlocksFormat = SDL_GPU_TEXTUREFORMAT_R16G16_UNORM;  // as exact as the maps
+CardPipeline make_blocks_program(SDL_GPUDevice* device);
 struct AllShadowPrograms {
-    explicit AllShadowPrograms(SDL_GPUDevice* device) : of_sun(make_shadow_programs(device, false)), of_lamps(make_shadow_programs(device, true)) {}
+    explicit AllShadowPrograms(SDL_GPUDevice* device) : of_sun(make_shadow_programs(device, false)), of_lamps(make_shadow_programs(device, true)), blocks(make_blocks_program(device)) {}
     ShadowPrograms of_sun, of_lamps;
+    CardPipeline blocks;  // shadow_blocks.frag
 };
 
 }  // namespace engine

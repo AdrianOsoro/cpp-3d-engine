@@ -17,6 +17,7 @@ namespace {
 // The edge of a shadow is as wide as the sun's disc makes it, for what moves so far above what its shadow falls on. Higher up the rim of it is cut off.
 constexpr double kSoftUpTo = 80;  // metres
 constexpr double kHole = 1.0 / 8;                             // metres, see cut_out.frag
+constexpr int kBlock = 16;                                    // texels of the land's maps in a block of blocks_. Those of what moves have half as many texels, and blocks half as wide
 constexpr float kGrow = 0.04F;                                // of a texel, as in draw_world.cpp
 
 Vec3 small(Place p) { return {static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)}; }
@@ -67,8 +68,15 @@ void Shadows::use(ShadowQuality quality) {
     info.num_levels = 1;
     // For a moment both sets need room, so that the old one is still there if the card refuses.
     CardTexture maps = make_texture(device_, "shadow maps", info);
+    SDL_GPUTextureCreateInfo small = info;
+    small.format = kBlocksFormat;
+    small.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    small.width = small.height = static_cast<Uint32>(std::max(rules.texels / kBlock, 1));
+    small.layer_count_or_depth = static_cast<Uint32>(kMostSunMaps + 1 + kMovingMaps);
+    CardTexture blocks = make_texture(device_, "blocks of shadow maps", small);
     moving_maps_ = make_moving_maps(moving_rules, room_for_lamps_);
     maps_ = std::move(maps);
+    blocks_ = std::move(blocks);
     quality_ = quality;
     rules_ = rules;
     moving_rules_ = moving_rules;
@@ -201,7 +209,7 @@ void Shadows::draw(SDL_GPUCommandBuffer* buffer, const CardParts& parts, CardVie
     const auto texels = static_cast<std::size_t>(rules_.texels);
     numbers.shadow_maps = numbers.moving_shadow_maps = numbers.lamp_shadow_maps = numbers.shadow_triangles = 0;
     const auto moving_texels = static_cast<std::size_t>(moving_rules_.texels);
-    numbers.shadow_bytes = rules_.maps == 0 ? 0 : (rules_.maps + 1) * texels * texels * 2 + (moving_rules_.maps + (room_for_lamps_ ? kShadowedLamps : 0)) * moving_texels * moving_texels * 2;
+    numbers.shadow_bytes = rules_.maps == 0 ? 0 : (rules_.maps + 1) * texels * texels * 2 + (moving_rules_.maps + (room_for_lamps_ ? kShadowedLamps : 0)) * moving_texels * moving_texels * 2 + (kMostSunMaps + 1 + kMovingMaps) * (texels / kBlock) * (texels / kBlock) * 4;
     places_.clear();
     commands_.clear();
     runs_.clear();
@@ -248,6 +256,9 @@ void Shadows::draw(SDL_GPUCommandBuffer* buffer, const CardParts& parts, CardVie
     send_lists(buffer);
     for (const Job& job : jobs_) {
         numbers.shadow_triangles += draw_map(buffer, parts, view, job, eye);
+        if (job.whole) {
+            note_blocks(buffer, parts, job);
+        }
     }
     for (std::size_t sheet = 0; sheet < lamp_sheets_.size(); ++sheet) {
         if (lamp_sheets_[sheet].draws) {
@@ -325,7 +336,7 @@ bool Shadows::draw_portion(const CardParts& parts, Place eye) {
     const std::size_t from = runs_.size();
     const bool begins = making.next == 0;
     making.next = list(parts, making.turn, making_from_, making.next, hurry ? SIZE_MAX : kPortion[map]);
-    jobs_.push_back({making.turn, coming_.spare, begins, false, begins && staying_ != 0, from, runs_.size()});
+    jobs_.push_back({making.turn, coming_.spare, begins, false, begins && staying_ != 0, from, runs_.size(), making.next == making_from_.size()});
     if (making.next < making_from_.size()) {
         return false;
     }
@@ -402,6 +413,21 @@ std::size_t Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardParts& par
     }, ShapesInView::allowed_of_sun(static_cast<float>(rules.texel(job.turn.map))));
 }
 
+void Shadows::note_blocks(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const Job& job) const {
+    SDL_GPUColorTargetInfo target{};
+    target.texture = blocks_.get();
+    target.layer_or_depth_plane = job.sheet + (job.moving ? static_cast<Uint32>(kMostSunMaps + 1) : 0U);
+    target.load_op = SDL_GPU_LOADOP_DONT_CARE;
+    target.store_op = SDL_GPU_STOREOP_STORE;
+    const std::array<std::int32_t, 4> which{job.sheet, job.moving ? kBlock / 2 : kBlock, 0, 0};
+    SDL_PushGPUFragmentUniformData(buffer, 0, which.data(), sizeof(which));
+    const RenderPass pass(buffer, "blocks of a shadow map", target);
+    SDL_BindGPUGraphicsPipeline(pass.get(), parts.shadow_programs->blocks.get());
+    const SDL_GPUTextureSamplerBinding read{job.moving ? moving_maps_.get() : maps_.get(), sampler_.get()};
+    SDL_BindGPUFragmentSamplers(pass.get(), 0, &read, 1);
+    SDL_DrawGPUPrimitives(pass.get(), 3, 1, 0, 0);
+}
+
 void Shadows::draw_runs(SDL_GPURenderPass* pass, const CardParts& parts, std::size_t from, std::size_t to, bool of_lamp) const {
     const ShadowPrograms& programs = of_lamp ? parts.shadow_programs->of_lamps : parts.shadow_programs->of_sun;
     const SDL_GPUBufferBinding corners{parts.indices.get(), 0};
@@ -463,6 +489,11 @@ void Shadows::tell_corners_where(SDL_GPUCommandBuffer* buffer, Place eye) const 
 void Shadows::bind(SDL_GPURenderPass* pass) const {
     const std::array<SDL_GPUTextureSamplerBinding, 2> read{{{maps_.get(), sampler_.get()}, {moving_maps_.get(), sampler_.get()}}};
     SDL_BindGPUFragmentSamplers(pass, 1, read.data(), 2);
+}
+
+void Shadows::bind_blocks(SDL_GPURenderPass* pass, std::uint32_t slot) const {
+    const SDL_GPUTextureSamplerBinding read{blocks_.get(), sampler_.get()};
+    SDL_BindGPUFragmentSamplers(pass, slot, &read, 1);
 }
 
 void Shadows::bind_for_corners(SDL_GPURenderPass* pass) const {

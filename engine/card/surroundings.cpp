@@ -36,8 +36,8 @@ CardTexture make_cube(SDL_GPUDevice* device, int wide) {
 
 CardPipeline make_program(SDL_GPUDevice* device, bool mapped) {
     const CardShader corners = mapped ? make_shader(device, "surroundings with maps", kMappedVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 5, .uniforms = 2}) : make_shader(device, "surroundings", kShapeVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 2});
-    const CardShader colours = mapped ? make_shader(device, "surroundings with maps", kMappedAroundFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = kPicturesOfMapped - 1, .buffers = 2, .uniforms = 2})
-                                      : make_shader(device, "surroundings", kAroundFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = kPicturesOfLit - 1, .buffers = 2, .uniforms = 2});
+    const CardShader colours = mapped ? make_shader(device, "surroundings with maps", kMappedAroundFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = kPicturesOfAround + 3, .buffers = 2, .uniforms = 2})
+                                      : make_shader(device, "surroundings", kAroundFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = kPicturesOfAround, .buffers = 2, .uniforms = 2});
     SDL_GPUColorTargetDescription target{};
     target.format = kLightFormat;
     SDL_GPUGraphicsPipelineCreateInfo info{};

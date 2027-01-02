@@ -65,7 +65,8 @@ inline std::array<float, 4> four(Vec3 v, float w) { return {v.x, v.y, v.z, w}; }
 struct ShaderReads {
     std::uint32_t samplers = 0, buffers = 0, uniforms = 0;
 };
-constexpr std::uint32_t kPicturesOfLit = 12;  // whatever includes light.glsl, which says what they are, reads so many. SDL allows 16
+constexpr std::uint32_t kPicturesOfLit = 13;  // whatever includes light.glsl, which says what they are, reads so many. SDL allows 16
+constexpr std::uint32_t kPicturesOfAround = kPicturesOfLit - 2;  // while the surroundings are taken: without themselves, and without Shadows::bind_blocks()
 constexpr std::uint32_t kPicturesOfMapped = kPicturesOfLit + 3;  // and three more where a material has SurfaceMaps, see mapped_colour.glsl
 CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const ShaderReads& reads);
 enum class Cover : std::uint8_t {

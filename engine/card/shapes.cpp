@@ -435,7 +435,7 @@ void ShapesInView::draw_surrounding(SDL_GPUCommandBuffer* buffer, SDL_GPURenderP
         bind_things(pass, reads);
         for (const Shown& shown : shown_) {
             if (shown.surrounds && !shown.only_shadow && !shown.clear && (shown.maps != nullptr) == (reads == Reads::maps)) {
-                bind(pass, shown, kPicturesOfLit - 1);  // the surroundings themselves are not among them
+                bind(pass, shown, kPicturesOfAround);
                 draw(buffer, pass, reads, shown, shift, [](const Caster&) { return true; }, levels_within(*shown.shape, shown.first, allowed));
             }
         }

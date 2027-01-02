@@ -5,6 +5,7 @@
 layout(set = 3, binding = 0) uniform Frames { Frame frame; };
 #include "sky.glsl"
 #include "clouds.glsl"
+#define SHADOW_BLOCKS_AT 9
 #include "shadow.glsl"
 #define MIRROR_AT 6
 #include "mirror.glsl"

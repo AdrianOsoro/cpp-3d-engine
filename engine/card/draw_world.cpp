@@ -84,6 +84,7 @@ void CardParts::bind_world(const CardView& view, SDL_GPURenderPass* pass) const 
     bind_patterns(pass);
     surroundings->bind(pass, 10);
     probes->bind(pass, 11);
+    view.shadows.bind_blocks(pass, 12);
 }
 
 bool CardParts::any_after_solid(const CardView& view) const { return !view.panes.empty() || !view.line_ends.empty(); }

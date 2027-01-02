@@ -140,7 +140,7 @@ WaterPrograms Waters::programs(SDL_GPUSampleCount samples, bool over_time) const
     if (!any()) {
         return {};
     }
-    const CardShader fragment = make_shader(device_, "water", kWaterFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 9, .uniforms = 3});
+    const CardShader fragment = make_shader(device_, "water", kWaterFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 10, .uniforms = 3});
     return {water_pipeline(device_, "water", make_shader(device_, "water", kWaterVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1}), fragment, samples, over_time),
             water_pipeline(device_, "water surface", make_shader(device_, "water surface", kSurfaceVert, SDL_GPU_SHADERSTAGE_VERTEX, {.uniforms = 2}), fragment, samples, over_time)};
 }
@@ -348,6 +348,7 @@ void WatersInView::begin(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, 
     parts.bind_mirrored_clouds(pass, 3);
     SDL_BindGPUFragmentSamplers(pass, 4, pictures.data(), pictures.size());
     parts.bind_mirror(view, pass, 6);
+    view.shadows.bind_blocks(pass, 9);
     tell(buffer, *parts.waters, eye, cells ? beds_end_ : kNever);
 }
 

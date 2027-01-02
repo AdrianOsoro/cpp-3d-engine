@@ -9,11 +9,15 @@ layout(set = 0, binding = 1) uniform sampler2DArray moving_maps;
 #define SUNS_SET 1
 #else
 #define SUNS_SET 3
-#include "grain.glsl"
 layout(set = 2, binding = 1) uniform sampler2DArray sun_maps;
 layout(set = 2, binding = 2) uniform sampler2DArray moving_maps;  // the same with only what moves: people, loose boxes. Behind those come the sheets of lamps
 #endif
 const int kLandMaps = 4, kMovingMaps = 3;
+#ifdef SHADOW_BLOCKS_AT  // who does not say where this lies has only sharp edges
+#include "grain.glsl"
+layout(set = 2, binding = SHADOW_BLOCKS_AT) uniform sampler2DArray shadow_blocks;  // see shadow_blocks.frag: first those of the land, on the same sheets as its maps
+const float kBlocksOfMoving = 5.0;  // and from this sheet on those of what moves
+#endif
 layout(set = SUNS_SET, binding = 1) uniform Suns {
     // Shares of a map's radius: only this map up to x, none of it from y on. z: how many radii it is deep. w: how many maps there are,
     // 0 for no shadows.
@@ -31,8 +35,8 @@ layout(set = SUNS_SET, binding = 1) uniform Suns {
 // The sun is no point but a disc, so the edge of a shadow is the wider the further away what throws it is. From a point of the land the disc is seen through
 // a cone, and where the cone goes through the height of the thing it is on the plan an ellipse. Whatever lies in the ellipse of its own height
 // hides some of the sun. Something close by has an ellipse smaller than the texels, so it is asked as if the sun were a point: see lit_in_map(). The
-// rest is "far". It is looked for round the point, in the wider maps too, for there so many texels reach further (far_round()); and then it is counted
-// at how many of 16 points of the ellipse of its height something far is there (hidden_by_far()).
+// rest is "far". Nearly everywhere a few looks at small plans of the maps say that there is nothing far about, or nothing else (anything_far()). Only at an edge
+// it is looked for (far_round()), and then it is counted at how many of 16 points of the ellipse of its height it is there (hidden_by_far()).
 //
 // The points lie as the seeds of a sunflower do, and each glides from texel to texel. So they give no grain, and nothing crawls when the eye moves. Between them a
 // grating may slip through: with smoothing over time they are turned for each pixel and each picture, and it mixes them.
@@ -56,7 +60,7 @@ Cone cone_of(int i, float metres) {
     Cone cone;
     cone.slides = vec2(dot(sun_right[i].xyz, sun_away[i].xyz), dot(sun_up[i].xyz, sun_away[i].xyz));
     cone.whole = 1.0 + dot(cone.slides, cone.slides);
-    cone.far = sun_wide.x > 0.0 ? kSmallest * metres / (sun_wide.x * cone.whole) : 1e9;
+    cone.far = kSmallest * metres / (sun_wide.x * cone.whole);
     return cone;
 }
 
@@ -132,6 +136,10 @@ vec2 lit_in_map(sampler2DArray maps, int i, vec3 at, vec2 steep, vec2 next, bool
     }
     return vec2(lit, known);
 }
+float lit_in_map(sampler2DArray maps, int i, vec3 at, vec2 steep, vec2 next, bool one_face) {  // as if the sun were a point
+    vec2 none = vec2(0.0);
+    return lit_in_map(maps, i, at, steep, next, one_face, Cone(vec2(0.0), 1.0, 1e9), none).x;
+}
 
 // Where a point lies on the plan of map `i`, counted from the eye.
 vec3 on_plan(int i, vec3 from_eye) { return vec3(dot(from_eye, sun_right[i].xyz), dot(from_eye, sun_up[i].xyz), dot(from_eye, sun_away[i].xyz)); }
@@ -178,6 +186,16 @@ vec2 seed(int k, int all, float turned) {
     return sqrt((float(k) + 0.5) / float(all)) * vec2(cos(round), sin(round));
 }
 
+#ifdef SHADOW_BLOCKS_AT
+// Four blocks round the point, half a block or more to each side: how far before the point the nearest thing in them is, and the farthest one.
+float block_of(sampler2DArray maps) { return float(textureSize(maps, 0).x / textureSize(shadow_blocks, 0).x); }  // texels
+vec2 before_in_blocks(sampler2DArray maps, int i, vec3 at) {
+    const float deep = sun_shift[i].w * sun_reach.z;
+    const vec3 where = vec3(at.xy / sun_shift[i].w * 0.5 + 0.5, i < kLandMaps ? sun_right[i].w : sun_right[i].w + kBlocksOfMoving);
+    const vec4 nearest = textureGather(shadow_blocks, where), farthest = textureGather(shadow_blocks, where, 1);
+    return at.z - 2.0 * deep / 65535.0 - (vec2(min(min(nearest.x, nearest.y), min(nearest.z, nearest.w)), max(max(farthest.x, farthest.y), max(farthest.z, farthest.w))) * 2.0 - 1.0) * deep;
+}
+
 // Looks for what is far round the point, at 4 times `looks` texels no further off than `wide` texels. Adds to `far`: the sum of how far, and how many.
 void far_round(sampler2DArray maps, int i, vec3 at, vec2 steep, bool one_face, Cone cone, int looks, float wide, float turned, inout vec2 far) {
     const float metres = texel_of(maps, i);
@@ -207,24 +225,20 @@ vec3 hidden_by_far(sampler2DArray maps, int i, vec3 at, vec2 steep, bool one_fac
     return sum / float(kLooks);
 }
 
-// How much of the sun map `i` lets through, and the wider ones after it up to `last`, which are asked about what is far.
-float lit_through(sampler2DArray maps, int i, int last, vec3 from_eye, vec3 normal, vec3 next, bool of_model) {
-    const float metres = texel_of(maps, i);
-    const Cone cone = cone_of(i, metres);
-    const vec2 steep = steepness(i, normal, of_model);
-    vec2 far = vec2(0.0);
-    const vec2 close = lit_in_map(maps, i, on_plan(i, from_eye) + sun_shift[i].xyz, steep, steepness(i, next, of_model), of_model, cone, far);
-    if (sun_wide.x == 0.0 || (close.x == 0.0 && close.y > 0.999)) {
-        return close.x;
-    }
-    float turned = 0.0;
-#ifndef SHADOWS_FOR_CORNERS
-    if (sun_wide.y > 0.0) {
-        turned = 6.2831853 * fract(grain(gl_FragCoord.xy) + sun_wide.y);
-    }
 #endif
-    for (int wider = i + 1; wider <= min(i + 3, last); ++wider) {
-        far_round(maps, wider, on_plan(wider, from_eye) + sun_shift[wider].xyz, steep, of_model, cone, wider == i + 1 || wider == last ? 8 : 4, wider == last ? 6.0 : wider == i + 1 ? 4.0 : 2.0, turned, far);
+
+#ifdef SHADOW_BLOCKS_AT
+// How much of the sun's disc is seen past what is far and what is close by. `about`: a bit for each map, from `i` on, in whose blocks something far is.
+float lit_by_disc(sampler2DArray maps, int i, int last, vec3 from_eye, vec2 steep, vec2 next_steep, bool of_model, Cone cone, int about) {
+    const float metres = texel_of(maps, i), turned = sun_wide.y > 0.0 ? 6.2831853 * fract(grain(gl_FragCoord.xy) + sun_wide.y) : 0.0;
+    vec2 far = vec2(0.0);
+    const vec2 close = lit_in_map(maps, i, on_plan(i, from_eye) + sun_shift[i].xyz, steep, next_steep, of_model, cone, far);
+    for (int k = 0; i + k <= last; ++k) {
+        if ((about >> k & 1) != 0) {
+            const bool wider = k == 0 && i < last;  // what is only just far is found in the 4 x 4 texels of the next map round the point
+            const int j = wider ? i + 1 : i + k;
+            far_round(maps, j, on_plan(j, from_eye) + sun_shift[j].xyz, steep, of_model, cone, wider ? 4 : 8, wider ? 2.0 : 8.0, turned, far);
+        }
     }
     if (far.y == 0.0) {
         return close.x / max(close.y, 1e-4);
@@ -244,6 +258,45 @@ float lit_through(sampler2DArray maps, int i, int last, vec3 from_eye, vec3 norm
     // edge of a tower's shadow. What lies nearest to the point counts most.
     const vec2 rest = close + 0.02 * hidden.yz;
     return (1.0 - hidden.x) * (rest.y > 1e-5 ? min(rest.x / rest.y, 1.0) : 1.0);
+}
+#endif
+
+// How much of the sun map `i` lets through, and the wider ones after it up to `last`, which are asked about what is far.
+float lit_through(sampler2DArray maps, int i, int last, vec3 from_eye, vec3 normal, vec3 next, bool of_model) {
+    const vec2 steep = steepness(i, normal, of_model), next_steep = steepness(i, next, of_model);
+    const vec3 here = on_plan(i, from_eye) + sun_shift[i].xyz;
+#ifdef SHADOW_BLOCKS_AT
+    if (sun_wide.x > 0.0) {
+        // What is so high that half a block of one map does not reach to the rim of its ellipse is asked of the next map. So each has to answer only for some
+        // heights, and the face on which the point lies, which is higher to one side, does not count as something high.
+        const Cone cone = cone_of(i, texel_of(maps, i));
+        const float block = block_of(maps);
+        float from = cone.far;
+        int about = 0;
+        vec2 before = vec2(0.0);
+        for (int k = 0; i + k <= last; ++k) {
+            const vec2 found = before_in_blocks(maps, i + k, k == 0 ? here : on_plan(i + k, from_eye) + sun_shift[i + k].xyz);
+            if (k == 0 && found.x < 0.0) {
+                about = -1;  // nothing is nearer to the sun there, not even something low
+            }
+            if (found.x > from) {
+                about = max(about, 0) | 1 << k;
+                before = found;
+            }
+            from = max(from, 0.5 * block * texel_of(maps, i + k) / (sun_wide.x * cone.whole));
+        }
+        if (about < 0) {
+            return 1.0;
+        }
+        if (before.y > cone.far) {
+            return 0.0;  // everything there is far before the point
+        }
+        if (about > 0) {
+            return lit_by_disc(maps, i, last, from_eye, steep, next_steep, of_model, cone, about);
+        }
+    }
+#endif
+    return lit_in_map(maps, i, here, steep, next_steep, of_model);
 }
 
 float lit_by_land(int i, vec3 from_eye, vec3 normal, vec3 next, bool of_model) { return lit_through(sun_maps, i, int(sun_reach.w) - 1, from_eye, normal, next, of_model); }

@@ -6,6 +6,12 @@ namespace engine {
 
 namespace {
 
+constexpr std::uint32_t kWholeVert[] =
+#include "whole.vert.inc"
+    ;
+constexpr std::uint32_t kBlocksFrag[] =
+#include "shadow_blocks.frag.inc"
+    ;
 constexpr std::uint32_t kShadowVert[] =
 #include "shadow.vert.inc"
     ;
@@ -50,6 +56,11 @@ CardPipeline map_pipeline(SDL_GPUDevice* device, const char* name, const CardSha
 }
 
 }  // namespace
+
+CardPipeline make_blocks_program(SDL_GPUDevice* device) {
+    return make_picture_pipeline(device, "blocks of shadow maps", make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {}),
+                                 make_shader(device, "blocks of shadow maps", kBlocksFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1, .uniforms = 1}), kBlocksFormat);
+}
 
 CardPipeline make_mapped_shadow_program(SDL_GPUDevice* device, bool of_lamp) {
     const char* const name = "shadow of shapes with maps";

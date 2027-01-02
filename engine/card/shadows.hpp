@@ -38,8 +38,9 @@ public:
     void draw(SDL_GPUCommandBuffer* buffer, const CardParts& parts, CardView& view, Place eye);
     // `wide`: half the sun's disc in radians, or 0 for a point, whose shadows all have equally sharp edges and cost less. `turn`: for pictures that are mixed over
     // time, another number in each, above 0 and up to 1.
-    void tell_where(SDL_GPUCommandBuffer* buffer, Place eye, float wide, float turn = 0) const;                 // to the programs that light the land
+    void tell_where(SDL_GPUCommandBuffer* buffer, Place eye, float wide, float turn = 0) const;  // to the programs that light the land
     void bind(SDL_GPURenderPass* pass) const;                                       // as their second and third picture
+    void bind_blocks(SDL_GPURenderPass* pass, std::uint32_t slot) const;            // and where SHADOW_BLOCKS_AT says: for shadows with soft edges
     void tell_corners_where(SDL_GPUCommandBuffer* buffer, Place eye) const;         // to a program that asks at corners only: SHADOWS_FOR_CORNERS
     void bind_for_corners(SDL_GPURenderPass* pass) const;                           // as its first two pictures
     void handing_in();
@@ -61,6 +62,7 @@ private:
         bool moving;  // of the maps for what moves
         bool models;  // has some of them, or shapes; of the land's maps: shapes that stay
         std::size_t runs_from, runs_to;
+        bool whole = true;  // after this all of the map is there
     };
     struct Shown {  // a map that is in use
         SunAxes axes{Vec3{0, 1, 0}};
@@ -94,6 +96,7 @@ private:
     void list_lamps(const CardParts& parts, const CardView& view, Place eye);
     std::size_t draw_lamp(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const CardView& view, std::size_t sheet, Place eye) const;  // returns as draw_map does
     void send_lists(SDL_GPUCommandBuffer* buffer);
+    void note_blocks(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const Job& job) const;
     std::size_t draw_map(SDL_GPUCommandBuffer* buffer, const CardParts& parts, const CardView& view, const Job& job, Place eye) const;  // returns how many triangles of models and shapes
 
     SDL_GPUDevice* device_;
@@ -103,6 +106,7 @@ private:
     bool open_ = false;   // a picture was begun and not handed in
     CardSampler sampler_;
     CardTexture maps_, moving_maps_;
+    CardTexture blocks_;  // see shadow_blocks.frag: a sheet for each of maps_, then one for each map of what moves
 
     std::uint64_t staying_ = 0;  // see ShapesInView::staying()
     std::vector<DrawItem> casters_, coarser_, making_from_, moving_;
