@@ -68,7 +68,8 @@ void Lamps::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, std::span<c
         const Vec3 there = *around - camera.eye;
         near_ = std::min(kNear, all.size());
         std::ranges::partial_sort(all, all.begin() + static_cast<std::ptrdiff_t>(near_), {}, [&](std::uint32_t i) {
-            const Vec3 way = Vec3{seen_[2 * i][0], seen_[2 * i][1], seen_[2 * i][2]} - there;
+            const std::array<float, 4>& where = seen_[std::size_t{2} * i];
+            const Vec3 way = Vec3{where[0], where[1], where[2]} - there;
             return dot(way, way);
         });
         numbers_.insert(numbers_.end(), all.begin(), all.begin() + static_cast<std::ptrdiff_t>(near_));
