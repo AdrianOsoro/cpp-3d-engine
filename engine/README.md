@@ -755,7 +755,7 @@ What was tried on 2 January 2027 (Ryzen 7 PRO 250), each alone, in the middle of
 | Checksums eight bytes at once (`base/bytes`) | reading a section 12 % less |
 | Linking everything as one, without more | nothing that could be measured, programs 17 % smaller; 17 minutes for a whole build |
 | What was learnt from playing, without linking as one | about 3 % |
-| For this processor and not for any (`-march=native` beside `x86-64-v3`) | unpacking a section took 2.7 instead of 7.8 us, so `ship` has both ways for that alone; all else within 5 % |
+| For this processor and not for any (`-march=native` beside `x86-64-v3`) | unpacking a section takes 2.7 instead of 7.8 us, which the loading of the land does not show; all else within 5 %. A second way for `x86-64-v4` beside the first took as long as the first: the look-up that makes the difference (AVX-512 VBMI) is not in it, and GCC gives it only to processors called by their name |
 | Large pages for the whole heap (`GLIBC_TUNABLES=glibc.malloc.hugetlb=1`) | within 5 % beside the above, and only whoever starts the program can ask for it |
 
 ## Playing a game again
