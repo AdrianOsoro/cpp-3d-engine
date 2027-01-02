@@ -6,6 +6,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
 
 #include "engine/tools/smooth_street/kept_model.hpp"
 
@@ -21,6 +22,14 @@ constexpr std::array kKinds{"camry", "hilux", "lc250", "ranger", "patrol", "tran
 bool is_paint(std::string stuff) {
     std::ranges::transform(stuff, stuff.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
     return stuff.contains("paint") || stuff == "body";
+}
+
+// The plates of three of the models can be read, and one bears its maker's name. Nobody's number belongs in this street: each is a plain one.
+bool is_plate(const std::string& stuff) { return stuff == "metal_white" || stuff == "Plate" || stuff == "Material_361" || stuff == "Material #361"; }
+engine::SurfaceMaterial plain_plate() {
+    engine::SurfaceMaterial plain;
+    plain.surface.red = 0.62F, plain.surface.green = 0.62F, plain.surface.blue = 0.60F, plain.surface.rough = 0.45F;
+    return plain;
 }
 
 }  // namespace
@@ -51,7 +60,7 @@ ParkedCars::ParkedCars(engine::Renderer& renderer, const std::filesystem::path& 
     };
     const auto keep_looks = [&](const KeptModel& of, std::vector<engine::MaterialId>& to) {
         for (const KeptModel::Part& part : of.parts()) {
-            to.push_back(is_paint(part.stuff) ? engine::MaterialId{} : renderer.keep(part.look));
+            to.push_back(is_paint(part.stuff) ? engine::MaterialId{} : renderer.keep(is_plate(part.stuff) ? plain_plate() : part.look));
         }
     };
     for (const char* const kind : kKinds) {
@@ -61,7 +70,8 @@ ParkedCars::ParkedCars(engine::Renderer& renderer, const std::filesystem::path& 
         }
         auto made = std::make_unique<Model>();
         Model& model = *made;
-        model.body = load(model, here / "body_far.shape");  // the near ones have up to ten times as many triangles
+        // The near ones have up to ten times as many triangles. The patrol's far one is torn at its bumpers, so it has the middle one.
+        model.body = load(model, here / (std::string_view(kind) == "patrol" ? "body_middle.shape" : "body_far.shape"));
         keep_looks(*model.body, model.body_looks);
         std::ifstream words(here / "car.txt");
         int wheel = 0;
