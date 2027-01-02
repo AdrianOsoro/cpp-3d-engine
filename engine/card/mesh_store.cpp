@@ -2,7 +2,10 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <format>
+#include <limits>
 #include <optional>
+#include <stdexcept>
 
 #include "engine/base/must.hpp"
 #include "engine/card/surroundings.hpp"
@@ -138,6 +141,9 @@ void CardParts::index_up_to(std::uint32_t rectangles) {
 
 // A new buffer with this content, for what seldom changes.
 CardBuffer filled(SDL_GPUDevice* device, const char* name, SDL_GPUBufferUsageFlags usage, std::span<const std::byte> bytes) {
+    if (bytes.size() > std::numeric_limits<std::uint32_t>::max()) {
+        throw std::invalid_argument(std::format("{}: {} bytes are more than the graphics card takes at once, which is 4 GiB", name, bytes.size()));
+    }
     const auto size = static_cast<std::uint32_t>(bytes.size());
     CardBuffer buffer = make_buffer(device, name, usage, size);
     const CardTransfer way = make_transfer(device, name, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size);

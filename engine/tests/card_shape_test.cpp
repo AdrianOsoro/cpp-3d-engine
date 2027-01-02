@@ -3,11 +3,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <memory>
 #include <print>
+#include <stdexcept>
 #include <vector>
 
 #include "engine/card/card_painter.hpp"
+#include "engine/card/painter_parts.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
@@ -249,6 +252,10 @@ void test_changes(Card& card) {
 }  // namespace
 
 int main() {
+    // More than the card's own numbers can count is refused before anything is asked of the card, which here is none. Nobody touches these bytes, so they cost no memory.
+    constexpr std::size_t kTooMany = (std::size_t{1} << 32U) + 48;
+    const auto room = std::make_unique_for_overwrite<std::byte[]>(kTooMany);
+    CHECK(throws<std::invalid_argument>([&] { static_cast<void>(filled(nullptr, "corners of a shape", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, {room.get(), kTooMany})); }));
     std::string why;
     const std::unique_ptr<Card> card = Card::open(Desktop::none, why, true);
     if (!card) {
