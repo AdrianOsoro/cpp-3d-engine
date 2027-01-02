@@ -25,7 +25,7 @@ struct ZoneId {
 
 struct Guest {  // who is no body of the world, but is noticed like one
     std::uint32_t name = 0;  // the game's own number for them; no two may have the same
-    Solid solid;
+    Solid solid;             // if it is a hull, whoever gave it keeps that one alive until look() is over
     Transform where;
     Vec3 moved{};            // since the last look
 };
@@ -45,7 +45,7 @@ struct ZoneEvent {
 
 class Zones {
 public:
-    ZoneId add(const Solid& solid, const Transform& where);
+    ZoneId add(const Solid& solid, const Transform& where);  // a zone only looks at its hull, if it is one: keep that alive for as long as the zone
     bool remove(ZoneId id);  // nobody is told to have gone
     bool alive(ZoneId id) const { return id.slot < zones_.size() && zones_[id.slot].alive && zones_[id.slot].round == id.round; }
 

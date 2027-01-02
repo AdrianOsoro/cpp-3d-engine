@@ -928,8 +928,9 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   A hull of eight corners goes as the box does: it slides as far to 0.1 mm, and ten stand as high. Against a slow search in double over every direction the way out is never longer
   than the shortest by more than 4 mm, which is what a face is preferred by; 200 stones, crates, balls and capsules come to rest in a heap, the deepest two 6 mm in each other; none of 300 stones gets through a wall
   of 10 cm at up to 100 m/s (`engine_hull_touch_test`, `engine_hull_world_test`). A pair that touches takes 2 us with 8 corners each and 12 with 32, one that does not less than 1. Two that
-  fly at each other with 100 m/s all meet, but can be 18 cm in each other for a step; boxes as well, 29 cm. Not yet: on ground of triangles, in water and in a blast a hull
-  counts as the box round it, and its corners can stick through cloth between the cloth's points.
+  fly at each other with 100 m/s all meet, but can be 18 cm in each other for a step; boxes as well, 29 cm. Of two blades in each other the way out may be told up to 5 mm
+  too short. Not yet: on ground of triangles, in water and in a blast a hull counts as the box round it, and its corners can stick through cloth between the cloth's points. `Zones` and
+  their guests only look at a hull: whoever gives one there keeps it alive.
 - **Joints give a little, on purpose.** A joint (`rigid/world/joint.hpp`) is solved with the contacts, in the same rounds, and pulls back what is off like a
   damped spring. Joints that do not give at all were tried: a chain of thirty links, struck once, flew to pieces. The price: with twice a link's
   weight at its end such a chain gets 2 % longer when it swings, with twenty times 7 %. A rope joint beside it, from the first link to the weight, brings

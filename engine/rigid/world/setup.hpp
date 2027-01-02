@@ -26,7 +26,9 @@ struct Setup {
     float rolling = 0.05f;     // what slows a rolling ball: like friction, but far less. As a football on grass; steel on steel has 0.001
     bool sleeps = true;        // false: it never falls asleep, nor does what it touches or is joined to
     std::shared_ptr<const Ground> ground{};  // then it is this, not `solid`, and never moves, whatever its density. Many may share one
-    std::shared_ptr<const Hull> hull{};      // then it is this, not `solid`, and `where` is that of the hull's own middle and axes, see Hull::lies()
+    std::shared_ptr<const Hull> hull{};      // then it is this, not `solid`, and `where` is that of the hull's own middle and axes, see Hull::lies().
+                                             // Bodies, balls, lines and walkers meet the true hull. Ground of triangles, water, blasts, and cloth with the corners
+                                             // of what it lies on, take it for the box round it
     std::optional<OwnWeight> weight{};  // what it weighs, and then `density` does not count. Its place and its speed are still those of the middle of the solid
 };
 
