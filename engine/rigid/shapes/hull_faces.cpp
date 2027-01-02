@@ -8,7 +8,6 @@
 #include <cmath>
 #include <cstddef>
 #include <numeric>
-#include <stdexcept>
 #include <utility>
 
 namespace engine::rigid::hulls {
@@ -181,7 +180,7 @@ Faceted faceted(std::span<const Spot> points, const Start& start, double flat, i
         }
         if (l.none.empty()) {
             if (flat == 0) {
-                throw std::invalid_argument("no hull with faces comes out of these points");
+                return {};
             }
             flat = 0;  // only what is exactly in one plane is one face then, and that always fits together
         }
@@ -195,7 +194,7 @@ Faceted faceted(std::span<const Spot> points, const Start& start, double flat, i
         name = std::move(names), left = std::move(fewer);
         const Start again = start_of(left);
         if (again.height == 0) {
-            throw std::invalid_argument("the points of a hull lie all in one plane");
+            return {};
         }
         grown = grow(left, again, 0, static_cast<int>(left.size()) + 1);
     }

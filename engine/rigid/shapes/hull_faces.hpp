@@ -16,7 +16,7 @@ struct Faceted {
     bool thinned = false;                 // `most` corners were not enough
 };
 // Triangles whose corners lie in one plane, or not farther from it than `flat` steps of the grid, become one face. Corners at which fewer than three faces then meet
-// are none: they are taken out. `most` as in grow(). Throws std::invalid_argument if nothing with a volume is left.
+// are none: they are taken out. `most` as in grow(). Without corners if nothing with a volume is left: then try a smaller `flat`.
 Faceted faceted(std::span<const Spot> points, const Start& start, double flat, int most);
 
 }  // namespace engine::rigid::hulls

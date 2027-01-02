@@ -6,6 +6,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "engine/rigid/shapes/ground_search.hpp"
@@ -142,15 +143,22 @@ Hull::Hull(std::span<const Vec3> points, int most) {
         refuse(std::format("they lie in one plane, to {} m; so far from their origin it has to be {} m", start.height * cloud.step, thin));
     }
     const double flat = kFlat * cloud.most;
+    const auto off_of = [&](const hulls::Faceted& h) { return h.corners.empty() ? std::numeric_limits<double>::infinity() : farthest_out(cloud.at, h.triangles) * cloud.step; };
     hulls::Faceted hull = hulls::faceted(cloud.at, start, flat / cloud.step, most);
-    double off = farthest_out(cloud.at, hull.triangles) * cloud.step;
+    double off = off_of(hull);
     // At the edge of a blade a point can lie near both planes and yet far outside. Then only what is nearer to a plane counts as in it, and in the end only what
-    // is exactly in it: that loses nothing.
-    for (double less = flat / 16; off > kLost * flat && !hull.thinned; less = less > flat / 1000 ? less / 16 : 0) {
-        hull = hulls::faceted(cloud.at, start, less / cloud.step, most), off = farthest_out(cloud.at, hull.triangles) * cloud.step;
+    // is exactly in it: that loses nothing. The same if of all corners that it may have some were put into a plane, and so others were left out for nothing.
+    for (double less = flat / 16; off > kLost * flat && (!hull.thinned || static_cast<int>(hull.corners.size()) < most); less = less > flat / 1000 ? less / 16 : 0) {
+        hulls::Faceted finer = hulls::faceted(cloud.at, start, less / cloud.step, most);
+        if (const double by = off_of(finer); by < off || !hull.thinned || !finer.thinned) {
+            hull = std::move(finer), off = by;
+        }
         if (less == 0) {
             break;
         }
+    }
+    if (hull.corners.empty()) {
+        refuse("as good as all of them lie in one plane");
     }
 
     const Filled filled = fill(cloud.at, hull.triangles, cloud.step);
@@ -158,6 +166,9 @@ Hull::Hull(std::span<const Vec3> points, int most) {
     const Quat turn = back(weighs.at.turn);
     const std::array<Spread, 3> rows = rows_of(turn);
     volume_ = filled.volume, inertia_ = weighs.weight.heavy;
+    if (!std::isnormal(inertia_.x) || !std::isnormal(inertia_.y) || !std::isnormal(inertia_.z)) {
+        refuse(std::format("it is so thin that no float holds its inertia, {} {} {} kg m2 for 1 kg/m3", inertia_.x, inertia_.y, inertia_.z));
+    }
     lies_ = {turned_by(rows, filled.middle * -1), turn};
 
     corners_ = static_cast<int>(hull.corners.size()), faces_ = static_cast<int>(hull.faces.size());

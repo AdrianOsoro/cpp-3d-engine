@@ -79,6 +79,9 @@ void check(const Hull& h, const std::vector<Vec3>& points) {
             CHECK(dot(h.out(f), h.lies().put(p)) <= h.limit(f) + h.off() + rounding);
         }
     }
+    for (int i = 0; i < h.edges(); ++i) {
+        CHECK(h.corner(h.edge(i).from) != h.corner(h.edge(i).to));
+    }
     CHECK(std::ranges::all_of(seen, [](int n) { return n == 2; }) && std::ranges::all_of(meet, [](int n) { return n >= 3; }));
     for (int i = 0; i < h.corners(); ++i) {
         CHECK(std::ranges::any_of(points, [&](Vec3 p) { return length(h.lies().put(p) - h.corner(i)) < rounding; }));
@@ -190,7 +193,7 @@ std::vector<Vec3> cloud(Chance& chance, int kind) {
 void test_clouds() {
     Chance chance;
     Mixed all;
-    int made = 0, refused = 0, shapes = 0, most_corners = 0;
+    int made = 0, refused = 0, shapes = 0, most_corners = 0, with_room = 0;
     double off = 0;
     std::array<int, kKinds> no{};
     const int clouds = kWatched ? kFirst : 13'000;
@@ -208,6 +211,7 @@ void test_clouds() {
             check(h, points), check_weight(h);
             CHECK(h.corners() <= most && (h.thinned() || h.off() <= 49 * 0x1p-23f * largest(points)));
             CHECK(!h.thinned() || static_cast<int>(points.size()) > most);
+            with_room += h.thinned() && h.corners() < most && h.off() > 49 * 0x1p-23f * largest(points) ? 1 : 0;
             if (!h.thinned()) {
                 off = std::max(off, wide(h.off()) / wide(largest(points)));
             }
@@ -221,15 +225,18 @@ void test_clouds() {
             }
             CHECK(mixed(Hull(other, most)) == mixed(h));
             shapes += kind == 4 && h.corners() == 8 && h.faces() == 6 ? 1 : 0;
-        } catch (const std::invalid_argument&) {
+        } catch (const std::invalid_argument& error) {
             ++refused, ++no[at(kind)];
+            const std::string said = error.what();
+            CHECK(said.contains("different places, and a solid needs four") || said.contains("they lie on one line, to") || said.contains("they lie in one plane, to"));
             CHECK(kind != 0 || points.size() < 6);
         }
     }
     first = clouds == kFirst ? all.all : first;
     std::println("{} clouds: {} hulls of up to {} corners, {} refused; without thinning out no point sticks out by more than {:.2g} of the largest coordinate; {} times a smeared box was six faces again; the first {} together {:#x}",
                  clouds, made, most_corners, refused, off, shapes, kFirst, first);
-    std::println("refused by kind: {}", no);
+    std::println("refused by kind: {}; something left out although there was room for another corner: {}", no, with_room);
+    CHECK(with_room == 0);
     CHECK(made > clouds * 9 / 10);
     CHECK(first == kSame);
 }
@@ -323,7 +330,8 @@ void test_refused() {
         std::string says;
         int most = 32;
     };
-    const std::vector<Case> cases{{{}, "at 0 different places"}, {one, "at 1 different places"}, {{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}, "at 3 different places"},
+    const std::vector<Vec3> hair{{0, 0, 0}, {1.2e-5f, 0, 0}, {5e-6f, 4e-10f, 0}, {5e-6f, 0, 4e-10f}};  // so thin that its inertia is below what a float holds in full
+    const std::vector<Case> cases{{hair, "so thin that no float holds its inertia"}, {{}, "at 0 different places"}, {one, "at 1 different places"}, {{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}, "at 3 different places"},
                                   {line, "on one line"}, {slanted, "on one line"}, {sheet, "in one plane"}, {leaning, "in one plane"}, {scaled(leaning, 1e-3f), "in one plane"}, {scaled(leaning, 1e4f), "in one plane"},
                                   {bad, "number 5 is at"}, {far, "number 2 is at"}, {scaled(fine, 1e-6f), "m long"}, {scaled(fine, 1e6f), "m long"}, {scaled(fine, 1e-42f), "m long"}, {scaled(fine, 1e38f), "m long"},
                                   {fine, "4 to 64 corners, not 3", 3}, {fine, "4 to 64 corners, not 65", 65}};

@@ -29,7 +29,8 @@ public:
 
     // With more than `most` corners (4 to 64) it keeps those that matter most: again and again the point that lies farthest outside. off() says what that cost.
     // Throws std::invalid_argument, and says why, if a point is not finite, if they all lie in one place, on one line or in one plane, or as good as that for
-    // the rounding of their coordinates, and if the hull would be shorter than 0.01 mm or longer than 100 km.
+    // the rounding of their coordinates, and if the hull would be shorter than 0.01 mm or longer than 100 km, or too thin for a float to hold its inertia.
+    // 32 points take 0.2 ms, 2000 take 4 to 8, and 100,000 a third of a second: large clouds belong into the loading, or into a job, never into a step.
     explicit Hull(std::span<const Vec3> points, int most = kCorners);
 
     struct Edge {
@@ -55,7 +56,7 @@ public:
     // How the points that were given lie in it: of a point p it is lies().put(p). A model at `where` is a body at where * inverse(lies()).
     Local lies() const { return lies_; }
     double volume() const { return volume_; }   // m3
-    Weight weight(float density) const;         // about its middle and its axes
+    Weight weight(float density) const;  // about its middle and its axes. Of this hull, not of what was given: a round stone of 32 corners is too light, see off()
     Vec3 outside() const { return outside_; }   // of its corners the farthest from the middle along each axis
     float reach() const { return reach_; }      // and the farthest of all
     float thinnest() const { return thinnest_; }  // half the smallest distance between a face and what lies opposite
