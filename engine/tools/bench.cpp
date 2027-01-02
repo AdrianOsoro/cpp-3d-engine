@@ -104,6 +104,13 @@ int main(int argc, char** argv) {
         const double alone = tools::best_ms(3, [&] { levels = std::make_unique<Levels>(region, *near, *far, one); });
         const double together = tools::best_ms(5, [&] { levels = std::make_unique<Levels>(region, *near, *far, all); });
         std::println("  all five levels: {:.1f} ms with 1 thread, {:.1f} ms with {}; tables of {} looks {:.1f} ms", alone, together, all.threads(), looks.size(), tables);
+        const double halved = tools::best_ms(10, [&] {
+            LevelCells cells_of = finest_level(region);
+            for (int level = 1; level < kLevels; ++level) {
+                cells_of = coarser_level(cells_of, *far);
+            }
+        });
+        std::println("    of that the cells of the four coarser ones: {:.2f} ms with 1 thread", halved);
         for (int level = 0; level < kLevels; ++level) {
             const Size size = size_of(levels->level(level));
             std::println("    level {} ({:2} m): {:5} meshes, {:8} triangles, {:6.2f} MB, and {:7} triangles of skirts, {:5.2f} MB", level, 1 << level, size.sections, 2 * size.rectangles,

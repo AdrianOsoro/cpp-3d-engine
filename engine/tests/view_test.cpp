@@ -1,7 +1,9 @@
 // Levels of detail, the choice of sections, and the picture that the software painter makes of them.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <print>
+#include <span>
 
 #include "engine/draw/software_painter.hpp"
 #include "engine/tests/check.hpp"
@@ -78,6 +80,57 @@ void test_halving(const LookTable& far) {
     CHECK(coarse[cell_index(16 + 3, 5, 16 + 9)] == stone);
     CHECK(coarse[cell_index(16 + 10, 5, 16 + 10)] == nothing && coarse[cell_index(16 + 12, 5, 16 + 10)] == nothing);
     CHECK(coarse[cell_index(15, 0, 16)] == 77 && coarse[cell_index(16, 16, 16)] == 77);  // the other eighths are not touched
+}
+
+// The rule said once more, one coarse cell at a time and as plainly as it goes: whatever coarser_section() does to be quick, this comes out.
+CellId plain_coarse_cell(const LookTable& far, const std::array<CellId, 8>& ids) {  // the four lower ones first
+    const auto fills = [&](CellId id) { return (far.traits(id) & LookTable::kFillsFarCells) != 0; };
+    std::ptrdiff_t most = 0;
+    CellId best = kEmpty;
+    for (const CellId id : ids) {
+        const std::ptrdiff_t votes = std::ranges::count(ids, id) + std::ranges::count(std::span(ids).subspan(4), id);
+        if (fills(id) && votes > most) {  // of two with as many the first
+            most = votes, best = id;
+        }
+    }
+    return std::ranges::count_if(ids, fills) >= 4 ? best : kEmpty;
+}
+
+void test_coarser_sections(const LookTable& far) {
+    Dice dice;
+    static std::array<Cells, 8> fine;
+    static Cells expected, got;
+    constexpr std::array<CellId, 7> kIds{nothing, stone, grass, glass, post, water, kUnknown};
+    const auto any = [&] { return kIds[dice.next(static_cast<std::uint32_t>(kIds.size()))]; };
+    for (int round = 0; round < 60; ++round) {
+        LevelCells level{{{0, 0, 0}, {2, 2, 2}}, {}};
+        level.sections.resize(8);
+        for (std::size_t part = 0; part < 8; ++part) {
+            Cells& cells = fine[part];
+            const CellId ground = any(), over = any();
+            cells.fill(ground);
+            switch (dice.next(5)) {
+                case 0: break;                                                                                                // the same everywhere
+                case 1: std::fill(cells.begin() + 1024 * (1 + dice.next(31)), cells.end(), over); break;                     // layers
+                case 2: std::ranges::generate(cells, any); break;                                                             // nothing but single cells
+                case 3: std::ranges::generate(cells, [&] { return dice.next(40) == 0 ? any() : ground; }); break;            // a few of them
+                default: std::ranges::generate(cells, [&] { return static_cast<CellId>(dice.next(2) == 0 ? over : ground); });  // many votes alike
+            }
+            const Int3 corner{static_cast<int>(part & 1), static_cast<int>(part >> 1 & 1), static_cast<int>(part >> 2)};
+            level.sections[level.box.index(corner)] = PackedSection::pack(cells);
+            for (int at = 0; at < static_cast<int>(kSectionCells / 8); ++at) {
+                const int x = at & 15, z = at >> 4 & 15, y = at >> 8;
+                std::array<CellId, 8> ids{};
+                for (int i = 0; i < 8; ++i) {
+                    ids[static_cast<std::size_t>(i)] = cells[cell_index(2 * x + (i & 1), 2 * y + (i >> 2), 2 * z + (i >> 1 & 1))];
+                }
+                expected[cell_index(16 * corner.x + x, 16 * corner.y + y, 16 * corner.z + z)] = plain_coarse_cell(far, ids);
+            }
+        }
+        const PackedSection coarse = coarser_section(level, far, {0, 0, 0});
+        coarse.unpack(got);
+        CHECK(got == expected && coarse == PackedSection::pack(expected));
+    }
 }
 
 // Every metre with something to draw is covered by exactly one chosen section.
@@ -323,6 +376,7 @@ int main() {
     const std::vector<Look> looks = sample_looks();
     const LookTable near(looks), far(far_looks(looks));
     test_halving(far);
+    test_coarser_sections(far);
     const Region region = sample_region();
     const Levels levels(region, near, far, jobs);
     Jobs alone(1);
