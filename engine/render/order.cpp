@@ -26,9 +26,9 @@ std::uint8_t packed(const DrawNeeds& n) {
     }
     return static_cast<std::uint8_t>(bits);
 }
-DrawNeeds unpacked(std::uint8_t bits) {
+DrawNeeds unpacked(std::uint8_t bits, ViewMask shown_to) {
     const auto has = [&](int bit) { return (bits >> bit & 1) != 0; };
-    return {.clear = has(7), .holed = has(6), .bent = has(5), .moves = has(4), .only_shadow = has(3), .no_shadow = has(2), .surrounds = has(1), .stays = has(0)};
+    return {.clear = has(7), .holed = has(6), .bent = has(5), .moves = has(4), .only_shadow = has(3), .no_shadow = has(2), .surrounds = has(1), .stays = has(0), .shown_to = shown_to};
 }
 
 // Whole numbers only, so it is the same everywhere.
@@ -164,13 +164,14 @@ void find_runs(const Snapshot& snapshot, DrawOrder& into) {
     const auto mesh = snapshot.meshes();
     const auto stays = snapshot.stays();
     const auto parts = snapshot.parts();
+    const auto flags = snapshot.flags();
     into.runs.clear();
     std::uint8_t needs = 0;
     for (std::uint32_t k = 0; k < into.instances.size(); ++k) {
         const std::uint32_t i = into.instances[k];
-        if (k == 0 || into.work.needs[i] != needs || material[i] != into.runs.back().material || mesh[i] != into.runs.back().mesh) {
+        if (k == 0 || into.work.needs[i] != needs || flags[i].shown_to != into.runs.back().needs.shown_to || material[i] != into.runs.back().material || mesh[i] != into.runs.back().mesh) {
             needs = into.work.needs[i];
-            into.runs.push_back({.needs = unpacked(needs), .material = material[i], .mesh = mesh[i], .first = k});
+            into.runs.push_back({.needs = unpacked(needs, flags[i].shown_to), .material = material[i], .mesh = mesh[i], .first = k});
         }
         DrawRun& run = into.runs.back();
         ++run.count;
@@ -226,6 +227,7 @@ void order(const Snapshot& snapshot, const SurfaceMaterials& materials, DrawOrde
         packer.add([ids](std::size_t i) { return std::uint64_t{static_cast<std::uint32_t>(ids[i]) & kPlaceMask}; });
     };
     packer.add([needs = work.needs.data()](std::size_t i) { return std::uint64_t{needs[i]}; });
+    packer.add([flags = snapshot.flags()](std::size_t i) { return std::uint64_t{flags[i].shown_to}; });  // nearly always all alike, and then no part of the key
     add_id(snapshot.materials());
     add_id(snapshot.meshes());
     packer.add([who = work.who.data()](std::size_t i) { return who[i]; });

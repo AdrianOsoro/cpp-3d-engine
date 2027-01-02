@@ -42,6 +42,9 @@ struct Instance {
     bool only_shadow = false;  // not in the picture, but near enough that its shadow may be
     bool no_shadow = false;    // in the picture only. With a simpler mesh at the same place that is only_shadow, fine detail costs nothing in the shadow maps
     bool surrounds = false;    // smooth things mirror it even where the picture does not show it. For what stands still: walls, ground
+    // In whose pictures it is, see ViewMask. Its shadow belongs to the world and falls in all of them: one's own head is not in one's way, but its shadow lies on
+    // the ground. What the others must not notice at all, such as the arms before one's own eyes, is no_shadow as well.
+    ViewMask shown_to = kEveryView;
     // Not 0: it stands where it stood in the picture before, for as long as this number stays the same; so the card keeps its shadow instead of drawing it for
     // each picture. Another number whenever it moves or changes; if it has no id, also when another one has come in its stead. Houses and trees; not what bends.
     std::uint64_t stays = 0;
@@ -52,6 +55,7 @@ class Snapshot {
 public:
     struct Flags {
         bool only_shadow = false, no_shadow = false, surrounds = false;
+        ViewMask shown_to = kEveryView;
         friend bool operator==(const Flags&, const Flags&) = default;
     };
     struct Bones {

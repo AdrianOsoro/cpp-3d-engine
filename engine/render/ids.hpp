@@ -19,4 +19,9 @@ enum class InstanceId : std::uint64_t {};
 // From where one looks, as the game says. What gets used to the light and what is smoothed over time belongs to one of these.
 enum class ViewId : std::uint32_t {};
 
+// Who sees what: a bit for each of up to eight that look on, or groups of them, as the game numbers them. A view shows a thing if Instance::shown_to and
+// View::sees have a bit in common.
+using ViewMask = std::uint8_t;
+inline constexpr ViewMask kEveryView = 0xff;
+
 }  // namespace engine

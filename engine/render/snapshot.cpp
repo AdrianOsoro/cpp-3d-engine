@@ -103,7 +103,7 @@ void Snapshot::put(std::size_t i, const Instance& one, Bones range) {
     materials_[i] = one.material;
     ids_[i] = one.id;
     parts_[i] = one.part;
-    flags_[i] = {one.only_shadow, one.no_shadow, one.surrounds};
+    flags_[i] = {one.only_shadow, one.no_shadow, one.surrounds, one.shown_to};
     stays_[i] = one.stays;
     bone_ranges_[i] = range;
 }

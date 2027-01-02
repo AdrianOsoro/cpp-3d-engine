@@ -20,6 +20,7 @@ struct DrawNeeds {
     bool moves = false;  // it has an id, so the card wants to know where it was
     bool only_shadow = false, no_shadow = false, surrounds = false;  // as in Instance
     bool stays = false;  // see Instance::stays; never what is bent
+    ViewMask shown_to = kEveryView;  // as in Instance. It counts after the others, so that each run is for the same views
     friend bool operator==(const DrawNeeds&, const DrawNeeds&) = default;
 };
 

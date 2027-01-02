@@ -55,7 +55,8 @@ struct Point {
 class World {
 public:
     // `at`: counted from the eye. `made` and `mesh` have to stay as long as this does. `bones`: how each has moved, or none.
-    void add(const KeptMesh& mesh, const Placement& at, std::span<const Made> made, std::span<const Placement> bones = {});
+    // `to_eye`: false if the eye looks through it, while light and mirrors meet it as they do all else.
+    void add(const KeptMesh& mesh, const Placement& at, std::span<const Made> made, std::span<const Placement> bones = {}, bool to_eye = true);
     void add(const Lamp& lamp, Place eye, bool ends);  // `ends`: at its reach
     void finish(float glowing);  // after the last one. `glowing`: see Daylight
 
@@ -64,7 +65,7 @@ public:
         std::uint32_t which = TriangleTree::kNone;
         explicit operator bool() const { return which != TriangleTree::kNone; }
     };
-    // `seen`: by the eye. All else does not meet what only shows a lamp: see is_lamp().
+    // `seen`: by the eye, which does not meet what is not for it. All else does not meet what only shows a lamp: see is_lamp().
     Meets first(Vec3 from, Vec3 way, float most, bool seen) const;
     Point point(const Meets& meets, Vec3 from, Vec3 way) const;
     // How much of the light gets from there to here. Glass takes its part, and does not bend it.
@@ -85,6 +86,7 @@ private:
         Mat3 normals;
         std::vector<ShapeCorner> bent;  // the corners of one that has bones
         std::uint32_t first = 0;        // of its triangles
+        bool to_eye = true;
     };
     struct Spot {  // of a triangle
         const Thing* thing;
@@ -114,6 +116,7 @@ private:
     Sources sources_;
     std::vector<Ball> lamps_;
     float glowing_ = 1;
+    bool all_to_eye_ = true;
     std::set<std::string> left_out_;
 };
 

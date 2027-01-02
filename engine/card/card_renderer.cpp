@@ -170,6 +170,7 @@ void CardRenderer::Inside::list(const Snapshot& snapshot) {
     part.resize(snapshot.size());
     bones.resize(snapshot.bones().size());
     groups.clear();
+    shown_to.clear();
     std::size_t next = 0, next_bone = 0, first = 0, first_bone = 0, each = 0;
     const auto end_group = [&] {
         if (groups.empty()) {
@@ -197,6 +198,7 @@ void CardRenderer::Inside::list(const Snapshot& snapshot) {
                 end_group();
                 first = next, first_bone = next_bone;
                 ShapeRun& group = groups.emplace_back();
+                shown_to.push_back(run.needs.shown_to);
                 group.shape = handle_of(run.mesh);
                 group.clear = run.needs.clear, group.holed = run.needs.holed;
                 group.textures = pictures.colour, group.reliefs = pictures.relief;
@@ -224,6 +226,18 @@ void CardRenderer::Inside::list(const Snapshot& snapshot) {
     }
 }
 
+// What this view must not see throws its shadow all the same. And it stays among the things of the view, so that one knows where it was once it is shown again.
+std::span<const ShapeRun> CardRenderer::Inside::groups_for(ViewMask sees) {
+    if (std::ranges::all_of(shown_to, [&](ViewMask mask) { return (mask & sees) != 0; })) {
+        return groups;
+    }
+    groups_of_view.assign(groups.begin(), groups.end());
+    for (std::size_t i = 0; i < shown_to.size(); ++i) {
+        groups_of_view[i].only_shadow = groups_of_view[i].only_shadow || (shown_to[i] & sees) == 0;
+    }
+    return groups_of_view;
+}
+
 void CardRenderer::Inside::turn_to(const Snapshot& snapshot, Place eye) {
     const auto at = snapshot.places();
     const auto turn = snapshot.turns();
@@ -238,7 +252,7 @@ void CardRenderer::Inside::draw(const Snapshot& snapshot, const View& view, bool
     OfView& own = of(view.id);
     CardView& state = state_for(view, own);
     turn_to(snapshot, view.camera.eye);
-    state.shapes.place(std::span<const ShapeRun>(groups));
+    state.shapes.place(groups_for(view.sees));
     state.lamps.place(lamps);
     state.puffs.place(puffs);
     const double now = ENGINE_SHOULD(std::isfinite(snapshot.seconds)) ? snapshot.seconds : own.seconds.value_or(0);

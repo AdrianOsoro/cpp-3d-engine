@@ -259,6 +259,32 @@ void levels_and_packed_pictures(Jobs& jobs) {
     CHECK(before == seen(false, false) && after == seen(false, true) && before != after);
 }
 
+// What one view does not see throws its shadow all the same, and what throws none is not there for it at all. As on the card: see Instance::shown_to.
+void each_view_sees_its_own(Jobs& jobs) {
+    constexpr ViewMask kMine = 1, kYours = 2;
+    enum class Ball : std::uint8_t { none, plain, without_shadow, and_stand_in };
+    const auto seen = [&](Ball what, ViewMask shown_to, Place from, Place to) {
+        Scene scene(jobs, {.paths = 32 / kLess}, afternoon());
+        scene.add(plate(20), {.surface = grey(0.5F)}, {0, -1, 0});
+        if (what != Ball::none) {
+            const MeshId round = scene.renderer.keep(ball(16));
+            scene.snapshot.add({.at = {}, .mesh = round, .no_shadow = what != Ball::plain, .shown_to = shown_to});
+            if (what == Ball::and_stand_in) {
+                scene.snapshot.add({.at = {}, .mesh = round, .only_shadow = true});
+            }
+        }
+        View view = looking(from, to, 60);
+        view.sees = kMine;
+        return scene.draw(view).light.pixels;
+    };
+    const Place above{0, 6, 0.1}, far{0, 0, 6}, up{0, 3.5, 0};  // up: the ball is in it and the ground is not
+    CHECK(seen(Ball::plain, kYours, far, up) == seen(Ball::none, kYours, far, up) && seen(Ball::plain, kMine, far, {}) != seen(Ball::plain, kYours, far, {}));
+    const auto hidden = seen(Ball::plain, kYours, above, {});
+    CHECK(hidden != seen(Ball::none, kYours, above, {}) && hidden != seen(Ball::plain, kMine, above, {}));  // there is its shadow, and not itself
+    CHECK(seen(Ball::and_stand_in, kYours, above, {}) == hidden);
+    CHECK(seen(Ball::without_shadow, kYours, above, {}) == seen(Ball::none, kYours, above, {}));
+}
+
 }  // namespace
 
 int main() {
@@ -271,6 +297,7 @@ int main() {
     closed_room_is_dark(jobs);
     white_furnace(jobs);
     levels_and_packed_pictures(jobs);
+    each_view_sees_its_own(jobs);
     threads_change_nothing();
     names_what_is_missing(jobs);
     error_falls(jobs);

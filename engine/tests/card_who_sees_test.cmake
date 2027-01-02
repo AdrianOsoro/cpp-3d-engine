@@ -1,0 +1,6 @@
+if(NOT TARGET engine_card)
+  return()
+endif()
+engine_test(card_who_sees_test ON_CARD)
+include(${CMAKE_CURRENT_LIST_DIR}/shared_programs.cmake)
+engine_share_programs(engine_card_who_sees_test)

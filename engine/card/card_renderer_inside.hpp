@@ -72,6 +72,7 @@ struct CardRenderer::Inside {
     std::uint64_t holes_of(std::uint32_t number, const Pictures& pictures) const;
     void take_shared(const Snapshot& snapshot);
     void list(const Snapshot& snapshot);
+    std::span<const ShapeRun> groups_for(ViewMask sees);
     void turn_to(const Snapshot& snapshot, Place eye);
     void draw(const Snapshot& snapshot, const View& view, bool new_frame);
 
@@ -95,6 +96,8 @@ struct CardRenderer::Inside {
     std::vector<std::uint32_t> part;
     std::vector<Placement> bones;
     std::vector<ShapeRun> groups;
+    std::vector<ViewMask> shown_to;         // one for each of `groups`
+    std::vector<ShapeRun> groups_of_view;  // as one view has them that does not see all
     std::vector<Lamp> lamps;
     std::vector<Puff> puffs;
     std::vector<WaterSurface> waters;

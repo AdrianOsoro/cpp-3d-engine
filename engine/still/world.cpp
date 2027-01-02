@@ -81,8 +81,9 @@ void World::note(const Made& made) {
     }
 }
 
-void World::add(const KeptMesh& mesh, const Placement& at, std::span<const Made> made, std::span<const Placement> bones) {
-    Thing thing{.mesh = &mesh, .made = made, .at = at, .normals = {}, .bent = {}, .first = static_cast<std::uint32_t>(thing_of_.size())};
+void World::add(const KeptMesh& mesh, const Placement& at, std::span<const Made> made, std::span<const Placement> bones, bool to_eye) {
+    Thing thing{.mesh = &mesh, .made = made, .at = at, .normals = {}, .bent = {}, .first = static_cast<std::uint32_t>(thing_of_.size()), .to_eye = to_eye};
+    all_to_eye_ = all_to_eye_ && to_eye;
     const auto& m = at.m;
     thing.normals = flipped(inverse(Mat3{{Vec3{m[0], m[1], m[2]}, Vec3{m[4], m[5], m[6]}, Vec3{m[8], m[9], m[10]}}}));
     if (!bones.empty() && !mesh.shape.skin.empty()) {
@@ -172,7 +173,7 @@ World::Meets World::first(Vec3 from, Vec3 way, float most, bool seen) const {
         if (hit.which == TriangleTree::kNone) {
             return {};
         }
-        if (seen || is_lamp_[hit.which] == kPlain) {
+        if (seen ? all_to_eye_ || things_[thing_of_[hit.which]].to_eye : is_lamp_[hit.which] == kPlain) {
             return {done + hit.far, hit.which};
         }
         done += hit.far + std::max(1e-5F, (done + hit.far) * 1e-6F);

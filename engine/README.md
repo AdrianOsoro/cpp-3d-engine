@@ -164,6 +164,12 @@ const std::vector<std::uint8_t> picture = renderer.rgb(view.id);  // three bytes
 What moves gets an `InstanceId`, and smoothing over time then knows where it was, also when it gets another mesh. `card/card_renderer.hpp` says more. The window
 of a game (`SdlWindow`) still shows only what a `CardPainter` draws; `card/view_window` is a small one for viewers and tools.
 
+**Two players on one screen** are two `View`s of one snapshot. Each says with `View::sees` which bits are its own, and `Instance::shown_to` says for a thing who sees
+it: a player's own head is for all but that player. It throws its shadow for everybody, for a shadow belongs to the world; what only its owner may notice,
+such as the arms before the eyes, is `no_shadow` as well. Without masks this costs nothing but one comparison for each group of things that are drawn together. With
+them, things of one mesh and material are split into one group for each mask, each with a draw call of its own, and a view that does not see all copies the list of
+groups, not of things. Hidden things still count as placed, so that smoothing knows where they were once they are shown again.
+
 `GIT_SHALLOW` saves fetching the whole past, but CMake can do it for tags and branches only. With a commit, leave it out. A copy on the
 disk goes too: `add_subdirectory(../cpp-3d-engine/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
 where `scripts/get-engine-packages.sh` has unpacked them. Build with `-DCMAKE_BUILD_TYPE=Release`, or all will be slow. For what you give to others add

@@ -106,7 +106,7 @@ struct Crowd {  // some of them have bones, some cannot be shown, and some nobod
                 bones[i * kBones + bone] = placement(Local{{static_cast<float>(i), static_cast<float>(bone), 2}, {}});
             }
             things.push_back({.at = {static_cast<double>(i) * 0.5, 1, -2.0 * static_cast<double>(i)}, .turn = turn_about({0, 1, 0}, static_cast<float>(i) * 0.1F), .size = {1, 2, 0.5F}, .mesh = MeshId{number % 7},
-                              .material = MaterialId{number % 5 + 1}, .id = InstanceId{number + 1}, .part = number % 3, .only_shadow = i % 4 == 0, .no_shadow = i % 4 == 1, .surrounds = i % 4 == 2, .stays = i % 6,
+                              .material = MaterialId{number % 5 + 1}, .id = InstanceId{number + 1}, .part = number % 3, .only_shadow = i % 4 == 0, .no_shadow = i % 4 == 1, .surrounds = i % 4 == 2, .shown_to = static_cast<ViewMask>(i % 5 == 0 ? i : kEveryView), .stays = i % 6,
                               .bones = std::span(bones).subspan(i * kBones, i % (kBones + 1))});
         }
     }

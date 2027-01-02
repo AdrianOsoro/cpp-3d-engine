@@ -29,7 +29,7 @@ constexpr float kNone = std::numeric_limits<float>::quiet_NaN(), kEndless = std:
 Placement bone_of(std::uint32_t i) { return placement(Local{{static_cast<float>(i), 1, 2}, {}}); }
 Instance thing_of(std::uint32_t i) {
     return {.at = {i * 0.5, 1, -2.0 * i}, .turn = turn_about({0, 1, 0}, static_cast<float>(i) * 0.1F), .size = {1, 2, 0.5F}, .mesh = MeshId{i % 7 + 1}, .material = MaterialId{i % 5 + 1},
-            .id = InstanceId{i + 1}, .part = i % 3, .only_shadow = i % 4 == 0, .no_shadow = i % 4 == 1, .surrounds = i % 4 == 2, .stays = i % 6};
+            .id = InstanceId{i + 1}, .part = i % 3, .only_shadow = i % 4 == 0, .no_shadow = i % 4 == 1, .surrounds = i % 4 == 2, .shown_to = static_cast<ViewMask>(i % 7 == 0 ? i : kEveryView), .stays = i % 6};
 }
 
 void fill(Snapshot& snapshot, std::uint32_t count, std::vector<Placement>& bones) {
@@ -68,7 +68,7 @@ void test_owns_all() {
         const Instance was = thing_of(i);
         CHECK(snapshot.places()[i] == was.at && snapshot.turns()[i] == was.turn && snapshot.sizes()[i] == was.size);
         CHECK(snapshot.meshes()[i] == was.mesh && snapshot.materials()[i] == was.material && snapshot.ids()[i] == was.id && snapshot.parts()[i] == was.part);
-        CHECK((snapshot.flags()[i] == Snapshot::Flags{was.only_shadow, was.no_shadow, was.surrounds}) && snapshot.stays()[i] == was.stays);
+        CHECK((snapshot.flags()[i] == Snapshot::Flags{was.only_shadow, was.no_shadow, was.surrounds, was.shown_to}) && snapshot.stays()[i] == was.stays);
         const auto bones = snapshot.bones_of(i);
         CHECK(bones.size() == i % 3);
         for (std::uint32_t bone = 0; bone < bones.size(); ++bone) {

@@ -41,6 +41,7 @@ Scene some_scene(std::uint32_t count, bool large_numbers) {
         thing.only_shadow = dice.next(8) == 0;
         thing.no_shadow = dice.next(8) == 0;
         thing.surrounds = dice.next(8) == 0;
+        thing.shown_to = dice.next(4) == 0 ? static_cast<ViewMask>(1U << dice.next(3)) : kEveryView;
         if (dice.next(2) == 0) {  // ids repeat: fewer of them than things
             thing.id = InstanceId{large_numbers ? std::uint64_t{dice.next(60)} << 57 | dice.next(40) : dice.next(count / 2) + 1};
             thing.part = large_numbers ? dice.next(3) << 30 : dice.next(3);
@@ -62,11 +63,12 @@ Scene some_scene(std::uint32_t count, bool large_numbers) {
 using Said = std::tuple<std::array<std::uint64_t, 3>, std::array<float, 4>, std::array<float, 3>, std::uint64_t, std::vector<float>>;
 struct Seen {  // all that there is to know of one
     std::array<bool, 8> needs{};
+    ViewMask shown_to = kEveryView;
     std::uint32_t material = 0, mesh = 0;
     std::uint64_t id = 0;
     std::uint32_t part = 0;
     Said rest;
-    auto first() const { return std::tuple(needs, material, mesh, id, part); }
+    auto first() const { return std::tuple(needs, shown_to, material, mesh, id, part); }
     friend bool operator==(const Seen&, const Seen&) = default;
 };
 Seen seen(const Snapshot& s, const SurfaceMaterials& materials, std::uint32_t i) {
@@ -79,7 +81,7 @@ Seen seen(const Snapshot& s, const SurfaceMaterials& materials, std::uint32_t i)
     }
     const Snapshot::Flags flags = s.flags()[i];
     return {.needs = {surface.clear > 0 && surface.holes == 0, surface.holes > 0, bent, s.ids()[i] != InstanceId{}, flags.only_shadow, flags.no_shadow, flags.surrounds, s.stays()[i] != 0 && !bent},
-            .material = static_cast<std::uint32_t>(s.materials()[i]), .mesh = static_cast<std::uint32_t>(s.meshes()[i]), .id = static_cast<std::uint64_t>(s.ids()[i]), .part = s.parts()[i],
+            .shown_to = flags.shown_to, .material = static_cast<std::uint32_t>(s.materials()[i]), .mesh = static_cast<std::uint32_t>(s.meshes()[i]), .id = static_cast<std::uint64_t>(s.ids()[i]), .part = s.parts()[i],
             .rest = {std::bit_cast<std::array<std::uint64_t, 3>>(s.places()[i]), std::bit_cast<std::array<float, 4>>(s.turns()[i]), std::bit_cast<std::array<float, 3>>(s.sizes()[i]), s.stays()[i], bones}};
 }
 
@@ -102,7 +104,7 @@ std::vector<Seen> checked(const Snapshot& snapshot, const SurfaceMaterials& mate
         CHECK(run.first == next && run.count > 0 && (run.stays != 0) == run.needs.stays);
         next += run.count;
         for (std::uint32_t k = run.first; k < next; ++k) {
-            CHECK(all[k].needs == listed(run.needs) && all[k].material == static_cast<std::uint32_t>(run.material) && all[k].mesh == static_cast<std::uint32_t>(run.mesh));
+            CHECK(all[k].needs == listed(run.needs) && all[k].shown_to == run.needs.shown_to && all[k].material == static_cast<std::uint32_t>(run.material) && all[k].mesh == static_cast<std::uint32_t>(run.mesh));
         }
         CHECK(r == 0 || drawn.runs[r - 1].needs != run.needs || drawn.runs[r - 1].material != run.material || drawn.runs[r - 1].mesh != run.mesh);  // as long as can be
     }

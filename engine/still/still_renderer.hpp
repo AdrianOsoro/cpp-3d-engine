@@ -55,7 +55,7 @@ public:
 private:
     void change_picture(TextureId texture, PictureOf to);
     Made made_of(const SurfaceMaterial& material) const;
-    void fill(World& world, const Snapshot& snapshot, Place eye, std::vector<Made>& made) const;
+    void fill(World& world, const Snapshot& snapshot, const View& view, std::vector<Made>& made) const;
 
     Jobs& jobs_;
     Rules rules_;

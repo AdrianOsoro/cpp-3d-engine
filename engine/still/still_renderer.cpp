@@ -105,18 +105,21 @@ Made StillRenderer::made_of(const SurfaceMaterial& material) const {
     return made;
 }
 
-void StillRenderer::fill(World& world, const Snapshot& snapshot, Place eye, std::vector<Made>& made) const {
+void StillRenderer::fill(World& world, const Snapshot& snapshot, const View& view, std::vector<Made>& made) const {
+    const Place eye = view.camera.eye;
+    const auto is_hidden = [&](std::size_t i) { return (snapshot.flags()[i].shown_to & view.sees) == 0; };
     const auto place_of = [&](std::size_t i) {
         const Place at = snapshot.places()[i];
         return std::tuple(at.x, at.y, at.z);
     };
-    std::vector<std::tuple<double, double, double>> in_picture_only;
+    std::vector<std::tuple<double, double, double>> in_picture_only, hidden_there;
     for (std::size_t i = 0; i < snapshot.size(); ++i) {
         if (snapshot.flags()[i].no_shadow) {
-            in_picture_only.push_back(place_of(i));
+            (is_hidden(i) ? hidden_there : in_picture_only).push_back(place_of(i));
         }
     }
     std::ranges::sort(in_picture_only);
+    std::ranges::sort(hidden_there);
     made.reserve(snapshot.size());  // the world keeps pointers into it
     std::size_t missing = 0;
     for (std::size_t i = 0; i < snapshot.size(); ++i) {
@@ -128,9 +131,13 @@ void StillRenderer::fill(World& world, const Snapshot& snapshot, Place eye, std:
         if (snapshot.flags()[i].only_shadow && std::ranges::binary_search(in_picture_only, place_of(i))) {
             continue;  // a simple mesh that throws the shadow of a fine one: here the fine one throws its own
         }
+        if (is_hidden(i) && snapshot.flags()[i].no_shadow) {
+            continue;
+        }
+        const bool stands_for_hidden = snapshot.flags()[i].only_shadow && std::ranges::binary_search(hidden_there, place_of(i));
         const SurfaceMaterial* const material = materials_.find(snapshot.materials()[i]);
         made.push_back(made_of(material != nullptr ? *material : SurfaceMaterial{}));
-        world.add(*mesh, from_eye(snapshot.places()[i], snapshot.turns()[i], snapshot.sizes()[i], eye), {&made.back(), 1}, snapshot.bones_of(i));
+        world.add(*mesh, from_eye(snapshot.places()[i], snapshot.turns()[i], snapshot.sizes()[i], eye), {&made.back(), 1}, snapshot.bones_of(i), !is_hidden(i) && !stands_for_hidden);
     }
     if (missing > 0) {
         log_warning(kLog, "{} things are not in the picture, for their meshes are not there", missing);
@@ -151,7 +158,7 @@ void StillRenderer::draw(const Snapshot& snapshot, std::span<const View> views) 
         }
         std::vector<Made> made;
         World world;
-        fill(world, snapshot, view.camera.eye, made);
+        fill(world, snapshot, view, made);
         world.finish(day.glowing);
         Still still = finished(world, day, view.exposure, view.camera, view.width, view.height, rules_, jobs_);
         if (!snapshot.puffs().empty()) {

@@ -15,6 +15,7 @@ struct View {
     Camera camera{};
     int width = 0, height = 0;         // in pixels
     std::optional<EyeRules> exposure{}; // none: as the day says
+    ViewMask sees = kEveryView;         // of things that are not for all, see Instance::shown_to. The first player of two sees 1, say, and the second 2
 
     // The card does nothing with these two yet, and the log tells whoever asks it for them: see tell_unmet().
     bool cut = false;  // nothing goes on from the last picture of this view, as in a film: another place, another level. What it has on the card stays, unlike with Renderer::forget_view()
