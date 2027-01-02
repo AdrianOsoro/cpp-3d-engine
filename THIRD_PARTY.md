@@ -46,6 +46,7 @@ On your own computer newer ones do as well.
 | What | Licence | Where from |
 |---|---|---|
 | The lab's people and how they walk | CC0, and CC BY 4.0 for the walks | [engine/tools/lab/people/CREDITS.md](engine/tools/lab/people/CREDITS.md) |
+| The smooth street's scanned surfaces, fetched by a script and not in Git | CC0 | [engine/tools/smooth_street/materials/CREDITS.md](engine/tools/smooth_street/materials/CREDITS.md) |
 | The test world: Melbourne's map and heights | ODbL, CC BY 4.0 and others | [README.md](README.md#where-the-test-worlds-data-comes-from) |
 
 The cars are our own (`scripts/cars`). Their shapes follow real ones; no maker's name, badge or model is in here.

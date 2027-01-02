@@ -130,4 +130,29 @@ void write(Solid& to, Stuff stuff, const Front& f, std::string_view text, float 
     }
 }
 
+std::string capitals(std::string_view name) {
+    constexpr std::string_view kThere = "0123456789&.-'/!* ";
+    // Letters with accents, two or three bytes each in UTF-8, that names of shops here have.
+    constexpr std::array<std::pair<std::string_view, char>, 8> kPlain{{{"\u00e9", 'E'}, {"\u00e8", 'E'}, {"\u00f3", 'O'}, {"\u00f6", 'O'}, {"\u1edf", 'O'}, {"\u00e0", 'A'}, {"\u00fc", 'U'}, {"\u2019", '\''}}};
+    std::string out;
+    while (!name.empty()) {
+        const auto plain = std::ranges::find_if(kPlain, [&](const auto& one) { return name.starts_with(one.first); });
+        if (plain != kPlain.end()) {
+            out += plain->second, name.remove_prefix(plain->first.size());
+            continue;
+        }
+        const char c = name[0];
+        if (c >= 'a' && c <= 'z') {
+            out += static_cast<char>(c - 'a' + 'A');
+        } else if ((c >= 'A' && c <= 'Z') || kThere.contains(c)) {
+            out += c;
+        }
+        name.remove_prefix(1);
+    }
+    while (out.ends_with(' ')) {
+        out.pop_back();
+    }
+    return out;
+}
+
 }  // namespace street

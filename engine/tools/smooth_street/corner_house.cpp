@@ -62,7 +62,7 @@ void front(Solid& to, const Front& f, float wide, int bays, std::string_view wor
     for (std::size_t i = 0; i < ground.size(); ++i) {
         const Hole& hole = ground[i];
         const Hole own{hole.left, hole.right, hole.low + kDown, hole.high + kDown, hole.rise};
-        sash(to, f, own, {.frame = Stuff::bin_green, .glass = i % 3 == 0 ? Stuff::station_glass : Stuff::window_lit, .columns = corner ? 2 : 1, .rows = 2, .back = 0.3F, .wide = 0.10F});
+        sash(to, f, own, {.frame = Stuff::bin_green, .glass = i % 3 == 0 ? Stuff::station_glass : Stuff::window, .columns = corner ? 2 : 1, .rows = 2, .back = 0.3F, .wide = 0.10F});
         arch_band(to, Stuff::pub_render, f, own, 0.26F, 0.10F);
         box(to, Stuff::pub_render, f, {(hole.left + hole.right) / 2 - 0.13F, own.high - 0.05F, 0}, {(hole.left + hole.right) / 2 + 0.13F, own.high + 0.42F, 0.18F}, kNoBack);
     }

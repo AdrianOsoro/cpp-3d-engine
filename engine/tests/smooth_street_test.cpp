@@ -131,9 +131,9 @@ void test_land() {
     CHECK(land.to_road(in_grid(100, -12)) < -6 && land.to_road(in_grid(100, 20)) > 10);
     // Seen from above, the ground lies over each place once: no gap and no fold. Under houses it is left out.
     std::map<std::tuple<long, long>, double> area;
-    for (const Solid& piece : land.meshes()) {
-        CHECK(sound(piece, "ground"));
-        for (const Shape& shape : piece.shapes) {
+    for (const Ground& piece : land.meshes()) {
+        CHECK(sound(piece.solid, "ground"));
+        for (const Shape& shape : piece.solid.shapes) {
             for (std::size_t i = 0; i < shape.triangles.size(); i += 3) {
                 const auto &a = shape.corners[shape.triangles[i]], &b = shape.corners[shape.triangles[i + 1]], &c = shape.corners[shape.triangles[i + 2]];
                 if (a.normal.y > 0.5F) {
@@ -153,6 +153,19 @@ void test_land() {
     }
     std::println("{} squares of ground, {} not covered just once", area.size(), wrong);
     CHECK(area.size() > 10000 && wrong == 0);
+}
+
+// The picture of the ground knows the ground as its mesh has it: what is road there lies as low as a road here.
+void test_under() {
+    const Land land(small_map());
+    for (double v = -60; v < 60; v += 0.7) {
+        const Land::Under under = land.under(in_grid(100.3, v));
+        CHECK((under.road < 0) == (land.to_road(in_grid(100.3, v)) < 0) || std::abs(under.road) < 0.15F);
+    }
+    const Point middle = in_grid(100, -12);
+    CHECK(land.road_height(middle) > land.height(middle) - kKerbHigh + 0.05);  // arched
+    CHECK(tile_at(in_grid(kNearWest + 1, kNearNorth + 1)) == 0 && tile_at(in_grid(kNearEast + 50, 0)) == -1);
+    CHECK(length(corner_of_tile(kTilesAcross + 1) - Point{kNearWest + kTileWide, kNearNorth + kTileWide}) < 1e-9);
 }
 
 void test_town() {
@@ -179,6 +192,26 @@ void test_town() {
     for (const Stamp& stamp : town.stamps) {
         CHECK(sound(stamp.solid, stamp.name.c_str()));
     }
+    // There are people, each on the ground, and nobody walks through another.
+    CHECK(town.people.size() > 40 && town.people.size() == again.people.size());
+    std::size_t through = 0;
+    const Land land(cut);
+    for (double t = 0; t < kClearFor; t += 2) {
+        std::vector<Stance> there;
+        for (const Passer& one : town.people) {
+            there.push_back(stance_of(one, t));
+            const Point at{static_cast<double>(there.back().at.x), static_cast<double>(there.back().at.z)};
+            if (one.heights.size() > 1) {  // all but those on the station's steps
+                CHECK(std::abs(static_cast<double>(there.back().at.y) - land.height(at)) < 0.2);
+            }
+        }
+        for (std::size_t i = 0; i < there.size(); ++i) {
+            for (std::size_t k = 0; k < i; ++k) {
+                through += length(there[i].at - there[k].at) < 0.5F ? 1 : 0;
+            }
+        }
+    }
+    CHECK(through == 0);
 }
 
 }  // namespace
@@ -187,5 +220,6 @@ int main() {
     test_outlines();
     test_solids();
     test_land();
+    test_under();
     test_town();
 }

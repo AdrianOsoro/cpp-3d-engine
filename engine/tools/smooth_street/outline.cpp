@@ -47,7 +47,8 @@ void tie(Numbers& ring, Numbers hole, std::span<const Point> points) {
 
 }  // namespace
 
-double length(Point a) { return std::hypot(a.x, a.z); }
+// Not hypot, which is ten times as slow: it guards against numbers that no map has.
+double length(Point a) { return std::sqrt(a.x * a.x + a.z * a.z); }
 Point unit(Point a) { return a * (1 / length(a)); }
 
 double area_of(std::span<const Point> outline) {
@@ -101,9 +102,10 @@ double distance_to_line(std::span<const Point> line, bool closed, Point at) {
     for (std::size_t i = 0; i < pieces; ++i) {
         const Point a = line[i], along = line[(i + 1) % line.size()] - a;
         const double square = dot(along, along), t = square > 0 ? std::clamp(dot(at - a, along) / square, 0.0, 1.0) : 0;
-        best = std::min(best, length(at - a - along * t));
+        const Point away = at - a - along * t;
+        best = std::min(best, dot(away, away));
     }
-    return best;
+    return std::sqrt(best);
 }
 
 double signed_distance(std::span<const Point> outline, Point at) {

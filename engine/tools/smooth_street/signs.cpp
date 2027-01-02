@@ -13,7 +13,7 @@ namespace {
 struct Sign {
     std::string_view key, words;
 };
-constexpr std::array<Sign, 14> kSigns{{
+constexpr std::array<Sign, 17> kSigns{{
     {"station", "FLINDERS STREET STATION"},
     {"pub south", "YOUNG & JACKSON"},
     {"pub east", "PRINCE'S BRIDGE HOTEL"},
@@ -25,6 +25,9 @@ constexpr std::array<Sign, 14> kSigns{{
     {"street along", "FLINDERS ST"},
     {"street across", "SWANSTON ST"},
     {"stop west", "STOP 5 SWANSTON ST"},
+    {"tram west", "WATERFRONT CITY"},
+    {"tram north", "EAST COBURG"},
+    {"tram south", "GLEN IRIS"},
     {"stop south", "STOP 13 FEDERATION SQUARE"},
     {"station side", "FLINDERS STREET STATION"},
     {"board", "MELBOURNE"},

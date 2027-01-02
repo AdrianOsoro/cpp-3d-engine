@@ -13,6 +13,8 @@ namespace {
 constexpr float kPlinth = 3.1F, kCornice = 16.0F, kCorniceTop = 17.0F, kParapet = 19.0F, kFoot = -1.5F;
 constexpr Hole kArch{3.78F, 12.92F, 0, 8.57F, 4.57F};
 constexpr float kFloor = 1.25F;  // of the hall, up the steps
+constexpr int kSteps = 8;
+const Point kArchLeft = in_grid(-24.0, 16.0), kArchRight = in_grid(-35.7, 4.1);
 
 const Sash kDarkSash{.frame = Stuff::render_plain, .glass = Stuff::station_glass, .columns = 2, .rows = 2, .back = 0.3F};
 
@@ -60,7 +62,6 @@ void fill_arch(Solid& to, const Front& f) {
 }
 
 void build_steps(Solid& to, const Front& f) {
-    constexpr int kSteps = 8;
     for (int i = 0; i < kSteps; ++i) {
         const float z = -0.1F - 0.34F * static_cast<float>(i), y = kFloor * static_cast<float>(i + 1) / kSteps;
         face(to, Stuff::base_stone, {f(kArch.left, y - kFloor / kSteps, z), f(kArch.right, y - kFloor / kSteps, z), f(kArch.right, y, z), f(kArch.left, y, z)});
@@ -124,7 +125,7 @@ void build_pediment(Solid& to, const Front& f, float wide) {
 }
 
 void build_middle(Solid& to) {
-    const Point left = in_grid(-24.0, 16.0), right = in_grid(-35.7, 4.1);
+    const Point left = kArchLeft, right = kArchRight;
     const Front f = front_along(left, right, kStationLevel);
     const auto wide = static_cast<float>(length(right - left));
     constexpr float kOut = 0.35F, kPier = 2.75F, kString = 11.3F;
@@ -225,6 +226,14 @@ void build_wing(Solid& to, Point from, Point into, float pier, bool door) {
 }
 
 }  // namespace
+
+Vec3 on_steps(float along, int step) {
+    return front_along(kArchLeft, kArchRight, kStationLevel)(along, kFloor * static_cast<float>(step + 1) / kSteps, -0.1F - 0.34F * (static_cast<float>(step) + 0.5F));
+}
+float steps_face() {
+    const Vec3 out = front_along(kArchLeft, kArchRight, kStationLevel).out;
+    return std::atan2(-out.x, -out.z);
+}
 
 void build_entrance(Solid& to) {
     build_middle(to);

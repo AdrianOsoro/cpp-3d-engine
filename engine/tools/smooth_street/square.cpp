@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "engine/tools/smooth_street/letters.hpp"
+#include "engine/tools/smooth_street/sight.hpp"
 #include "engine/tools/smooth_street/signs.hpp"
 #include "engine/tools/smooth_street/town.hpp"
 #include "engine/tools/smooth_street/trim.hpp"
@@ -13,13 +14,6 @@
 namespace street {
 
 namespace {
-
-// The same number for the same words, 0 to 1.
-float chance(std::uint32_t a, std::uint32_t b) {
-    std::uint32_t h = a * 0x9E3779B1U ^ (b + 0x85EBCA77U) * 0xC2B2AE3DU;
-    h = (h ^ (h >> 15)) * 0x2C1B3C6DU, h = (h ^ (h >> 12)) * 0x297A2D39U, h ^= h >> 15;
-    return static_cast<float>(h & 0xFFFFFFU) / static_cast<float>(0x1000000U);
-}
 
 using Flat = std::array<float, 2>;
 struct Tile {  // with its right angle at `corner`, a short side to `near` and one twice as long to `far`
@@ -87,16 +81,16 @@ void clad(Solid& to, const std::array<Vec3, 4>& wall, const Cladding& how, std::
             const std::array<Tile, 2> large = other ? std::array<Tile, 2>{{{{x0, y0}, {x0, y1}, {x1, y0}}, {{x1, y1}, {x1, y0}, {x0, y1}}}} : std::array<Tile, 2>{{{{x1, y0}, {x1, y1}, {x0, y0}}, {{x0, y1}, {x0, y0}, {x1, y1}}}};
             for (const Tile& big : large) {
                 const Stuff common = pick(chance(seed, ++number));
+                // One grid all over the wall: each large triangle is cut into five times five, and now and then five of those stay one.
+                constexpr float kDeep = 0.10F;
                 for (const Tile& tile : five(big)) {
-                    const float r = chance(seed, ++number);
-                    const Stuff stuff = r < 0.55F ? common : pick(chance(seed + 1, number));
-                    const float deep = 0.06F + 0.16F * chance(seed + 2, number);
-                    if (chance(seed + 3, number) < 0.45F) {
-                        for (const Tile& small : five(tile)) {
-                            lay(small, chance(seed + 4, ++number) < 0.7F ? stuff : pick(chance(seed + 5, number)), deep);
-                        }
-                    } else {
-                        lay(tile, stuff, deep);
+                    const Stuff stuff = chance(seed, ++number) < 0.72F ? common : pick(chance(seed + 1, number));
+                    if (chance(seed + 3, number) < 0.12F) {
+                        lay(tile, stuff, kDeep);
+                        continue;
+                    }
+                    for (const Tile& small : five(tile)) {
+                        lay(small, chance(seed + 4, ++number) < 0.9F ? stuff : pick(chance(seed + 5, number)), kDeep);
                     }
                 }
             }

@@ -12,6 +12,8 @@ inline constexpr double kStationRoof = 27.0;   // measured
 inline constexpr std::int64_t kStation = 804817;
 
 void build_entrance(Solid& to);      // the front under the great dome, its two wings, and the hall behind the arch
+Vec3 on_steps(float along, int step);  // of its eight steps: 3.8 to 12.9 metres along the front, and how many up
+float steps_face();                   // where one looks who stands there with the station at his back
 void build_domes(Solid& to);         // the great one, the small ones, and the clock tower
 void build_long_front(Solid& to, const Land& land);  // along Flinders Street, and the walls to the railway
 void build_sheds(Solid& to, const Land& land);       // the concourse, its roof along Swanston Street, and the roofs over the platforms

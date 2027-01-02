@@ -98,8 +98,8 @@ Dot blocks(float u, float v) {
     const int column = static_cast<int>(x);
     const float grain = spots(u, v, 300, 300, 8) - 0.5F, soft = spots(u, v, 12, 12, 9) - 0.5F, veins = spots(u, v, 10, 80, 10) - 0.5F;
     const float shade = chance(column, row, 11), warm = chance(column, row, 12);
-    const Colour own = mixed({0.96F, 0.95F, 0.93F}, {1.0F, 0.94F, 0.86F}, warm);
-    const float bright = (0.78F + 0.24F * shade + 0.08F * soft + 0.07F * grain + 0.07F * veins) * (in < 0.006F ? 0.66F : 1.0F);
+    const Colour own = mixed({0.97F, 0.95F, 0.92F}, {1.0F, 0.95F, 0.88F}, warm);
+    const float bright = (0.86F + 0.12F * shade + 0.08F * soft + 0.06F * grain + 0.06F * veins) * (in < 0.006F ? 0.78F : 1.0F);
     return {times(own, bright), raised(in, 0.004F, 0.012F, 0.009F) + 0.0025F * soft + 0.0015F * grain, 0.95F};
 }
 Dot rubble(float u, float v) {
@@ -199,6 +199,13 @@ Dot foliage(float u, float v) {
     }
     return out;
 }
+Dot streaks(float u, float v) {
+    // Each narrow strip has dirt of its own, which ends sooner or later; near the top they all run together.
+    const float fine = spots(u, v * 0.05F, 90, 2, 84), wide = spots(u, v * 0.1F, 22, 2, 85), cloud = spots(u, v, 7, 3, 86), grain = spots(u, v, 130, 130, 87);
+    const float ends = 0.15F + 0.85F * (0.6F * wide + 0.4F * fine), down = std::clamp(1 - v / std::max(ends, 0.05F), 0.0F, 1.0F);
+    const float there = down * down * (0.30F + 0.75F * fine * wide * 2) * (0.6F + 0.6F * cloud) * (0.8F + 0.4F * grain);
+    return {{0.15F + 0.05F * cloud, 0.135F + 0.045F * cloud, 0.115F + 0.035F * cloud}, 0, 1, std::clamp(there, 0.0F, 0.8F) * std::min(1.0F, v * 60)};
+}
 Dot curtain(float u, float v) {
     constexpr int kPanes = 4, kStoreys = 2;
     const float x = u * kPanes, y = v * kStoreys * 2;
@@ -287,7 +294,12 @@ float metres_of(Cover cover) {
         case Cover::curtain: return 7.2F;
         case Cover::stained: return 3.2F;
         case Cover::dial:
-        case Cover::boards: return 1;
+        case Cover::boards:
+        case Cover::streaks:
+        case Cover::rooms:
+        case Cover::shops: return 1;
+        case Cover::offices: return 24;
+        case Cover::facade: return 26;
         default: return 2;
     }
 }
@@ -309,6 +321,7 @@ engine::Covering make(Cover cover) {
         case Cover::gravel: return covering(cover, gravel);
         case Cover::grass: return covering(cover, grass);
         case Cover::bark: return covering(cover, bark);
+        case Cover::streaks: return covering(cover, streaks);
         case Cover::foliage: return covering(cover, foliage);
         case Cover::curtain: return covering(cover, curtain);
         case Cover::flags: return covering(cover, flags);

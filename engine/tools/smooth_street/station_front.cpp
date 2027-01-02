@@ -76,7 +76,7 @@ void shops(Solid& to, const Front& f, float wide, float foot, int bays, float pi
         box(to, Stuff::base_stone, low, {x, foot - 0.8F, -0.6F}, {left, top, 0.05F}, kNoBack | kNoBottom | kNoTop);
         box(to, Stuff::base_stone, low, {right, foot - 0.8F, -0.6F}, {x + step, top, 0.05F}, kNoBack | kNoBottom | kNoTop);
         box(to, Stuff::base_stone, low, {left, foot - 0.8F, -0.6F}, {right, foot + 0.35F, -0.25F}, kNoBack | kNoBottom | kNoSides);
-        sash(to, low, hole[0], {.frame = Stuff::green_iron, .glass = i % 3 == 1 ? Stuff::window_lit : Stuff::station_glass, .columns = 3, .rows = 1, .back = 0.5F});
+        sash(to, low, hole[0], {.frame = Stuff::green_iron, .glass = i % 3 == 1 ? Stuff::window : Stuff::station_glass, .columns = 3, .rows = 1, .back = 0.5F});
         slab(to, Stuff::render_plain, low, x, x + step, top, kFirst, 0.02F);
     }
 }

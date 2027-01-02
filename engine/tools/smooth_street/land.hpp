@@ -6,6 +6,10 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
+#include <map>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "engine/tools/smooth_street/map_cut.hpp"
@@ -18,6 +22,19 @@ inline constexpr double kKerbHigh = 0.14;       // of the footpath over the road
 inline constexpr double kStopHigh = 0.29;       // of a tram stop over the roadway
 inline constexpr double kYardHigh = 4.2, kPlatformHigh = 5.25;  // above the sea: the railway's gravel, and its platforms
 inline constexpr double kBankHigh = 2.1, kRiverHigh = 0.35;
+
+// The fine ground reaches so far, along Flinders Street and along Swanston Street; round it lies a wider net as far as the map was cut, see outskirts.cpp.
+inline constexpr double kNearWest = -290, kNearEast = 290, kNearNorth = -230, kNearSouth = 300;
+inline constexpr double kOuterWest = -980, kOuterEast = 920, kOuterNorth = -780, kOuterSouth = 820;
+
+// Its meshes come in squares of this size, numbered row by row from the north-west.
+inline constexpr double kTileWide = 40;
+inline constexpr int kTilesAcross = 15, kTilesDown = 14;
+Point corner_of_tile(int tile);  // the least of it along the two streets
+struct Ground {
+    int tile = 0;
+    Solid solid;
+};
 
 // A street's middle line, and how far its kerb is from there.
 struct Roadway {
@@ -32,10 +49,12 @@ struct Roadway {
 class Land {
 public:
     explicit Land(const MapCut& cut);
+    Land(const Land&) = delete;  // it points into itself
+    Land& operator=(const Land&) = delete;
 
     // Of the footpaths, or of where they would be: under houses, and over the river where the bridge is.
     double height(Point at) const;
-    double road_height(Point at) const { return height(at) - kKerbHigh; }
+    double road_height(Point at) const;  // it is arched, so that the rain runs to its gutters
     double to_road(Point at) const;   // metres to its edge, below 0 on it
     const std::vector<Roadway>& roads() const { return roads_; }
     const std::vector<Line>& tracks() const { return tracks_; }    // of trams: the middle of each
@@ -44,9 +63,14 @@ public:
     const std::vector<Line>& rails() const { return rails_; }          // of the trains, in the open
 
     // In pieces of some tens of metres, so that what nobody sees is not drawn.
-    std::vector<Solid> meshes() const;
-    // A plain ground that goes on from the edge of those, so that the city does not end in the air.
-    Solid far() const;
+    std::vector<Ground> meshes() const;
+    // How far the edges of the kinds of ground are from there, as the mesh has them: below 0 inside.
+    struct Under {
+        float stop, road, tram, square, lawn;
+    };
+    Under under(Point at) const;
+    double level(Point at) const;  // of the ground itself there: of the yard, the bank or the street
+    double outer_level(Point at) const;  // the same beyond the fine ground: what stands there says how high it is, and at the edge the two meet
 
 private:
     enum Field : std::uint8_t { kBridge, kLow, kRiver, kYard, kPlatform, kStop, kRoad, kTram, kSquare, kLawn, kHouse, kFields };
@@ -66,17 +90,21 @@ private:
     // What of it is inside the edge (below 0), and what outside. Where it is cut, a wall goes down from the higher to the lower.
     static std::array<Cut, 2> split(const Cut& piece, Field by);
     void wall(Solid& to, Stuff stuff, const Cut& inside, Field by, double low_by, double low, double high_by, double high) const;
-    void lay_flat(Solid& to, Stuff stuff, const Cut& piece, double by, double level) const;
+    void lay_flat(Solid& to, Stuff stuff, const Cut& piece, double by, double level, bool arched = false) const;
+    static float road_edge(const Knot& k);
 
     std::vector<Roadway> roads_;
     std::vector<Roadway> beds_;  // one for each track
+    std::map<std::pair<int, int>, std::vector<const Roadway*>> near_;  // of both, by fields of 50 m
     std::vector<Line> tracks_, stops_, platforms_, rails_, lawns_, houses_;
     Line square_, bridge_, low_, river_, yard_;
     std::vector<float> heights_;
+    std::vector<std::pair<Point, double>> feet_;  // of the houses beyond the fine ground
     std::vector<Knot> knots_;
 };
 
-// Lines on the road, rails, and what else lies on the ground.
-Solid road_marks(const Land& land);
+int tile_at(Point at);  // whichever that place is in; -1: none
+// Rails, and the lines on the road where no picture of the ground has them.
+Solid road_marks(const Land& land, const std::function<bool(Point)>& is_painted_there);
 
 }  // namespace street

@@ -4,6 +4,7 @@
 #include <functional>
 
 #include "engine/tools/smooth_street/land.hpp"
+#include "engine/tools/smooth_street/road_things.hpp"
 
 namespace street {
 
@@ -69,6 +70,21 @@ void lay_rails(Solid& to, const Land& land) {
     }
 }
 
+// The pieces of a line, `aside` to its right, where `where` says so, each from its beginning to its end.
+void find_pieces(std::vector<PaintedLine>& to, const Line& line, double aside, double half, bool yellow, const Where& where, double apart) {
+    const auto steps = steps_of(line, apart);
+    for (std::size_t i = 0; i < steps.size(); ++i) {
+        std::size_t last = i;
+        while (last < steps.size() && where(steps[last])) {
+            ++last;
+        }
+        if (last > i + 1) {
+            to.push_back({steps[i].at + right_of(steps[i].way) * aside, steps[last - 1].at + right_of(steps[last - 1].way) * aside, half, yellow});
+        }
+        i = last;
+    }
+}
+
 double to_track(const Land& land, Point at) {
     double out = 1000;
     for (const Line& track : land.tracks()) {
@@ -77,47 +93,49 @@ double to_track(const Land& land, Point at) {
     return out;
 }
 
-void lay_lanes(Solid& to, const Land& land) {
+void find_lanes(std::vector<PaintedLine>& to, const Land& land) {
     constexpr double kHalf = 0.06, kDash = 3, kGap = 6;
     for (const Roadway& road : land.roads()) {
         const bool main = road.name == "Flinders Street" || road.name == "Swanston Street";
         if (!main) {
             continue;
         }
-        const auto free = [&](const Step& s) { return length(s.at - kCrossing) > kFree && land.to_road(s.at) < -1 && std::abs(s.at.x) < 290; };
+        // Where the road bends off towards the crossing or a stop, its line on the map is no lane any more, so only what runs along the two streets is painted.
+        const auto free = [&](const Step& s) {
+            constexpr double kStraight = 0.9990;
+            return length(s.at - kCrossing) > kFree && land.to_road(s.at) < -1 && std::abs(s.at.x) < 290 && std::max(std::abs(dot(s.way, kAlongFlinders)), std::abs(dot(s.way, kAlongSwanston))) > kStraight;
+        };
         if (road.lanes == 2) {
-            const auto dashed = [&](const Step& s) { return free(s) && std::fmod(s.gone, kDash + kGap) < kDash + 0.01; };
-            ribbon(to, Stuff::white_line, land, road.line, 0, kHalf, kPaint, dashed, 0.75);
+            // Whole dashes only: a stray end of one is what nobody paints.
+            const auto steps = steps_of(road.line, 0.75);
+            for (std::size_t i = 0; i < steps.size(); ++i) {
+                const Step &from = steps[i];
+                const auto last = std::ranges::find_if(steps.begin() + static_cast<std::ptrdiff_t>(i), steps.end(), [&](const Step& s) { return s.gone >= from.gone + kDash; });
+                if (std::fmod(from.gone, kDash + kGap) < 0.75 && last != steps.end() && std::all_of(steps.begin() + static_cast<std::ptrdiff_t>(i), last + 1, free) && length(last->at - from.at) > kDash * 0.99) {
+                    to.push_back({from.at, from.at + unit(last->at - from.at) * kDash, kHalf, false});
+                    i = static_cast<std::size_t>(last - steps.begin());
+                }
+            }
         }
         // Yellow along the tram's side, which cars may not cross, where there are trams beside it.
         const double beside = road.half - 0.35;
-        ribbon(to, Stuff::yellow_line, land, road.line, beside, kHalf, kPaint, [&](const Step& s) { return free(s) && land.to_road(s.at + right_of(s.way) * beside) < -1.2 && to_track(land, s.at + right_of(s.way) * beside) > 1.6; });
+        find_pieces(to, road.line, beside, kHalf, true, [&](const Step& s) { return free(s) && land.to_road(s.at + right_of(s.way) * beside) < -1.2 && to_track(land, s.at + right_of(s.way) * beside) > 1.6; }, 1.25);
     }
 }
 
-void lay_crossing(Solid& to, const Land& land) {
+void find_crossing(std::vector<PaintedLine>& to, const Land& land) {
     constexpr double kReach = 18, kWalkNear = 13.5, kWalkFar = 17.5, kStop = 19.2, kThin = 0.075, kThick = 0.15;
     for (const Point way : {kAlongFlinders, kAlongFlinders * -1, kAlongSwanston, kAlongSwanston * -1}) {
         const Point side = right_of(way);
-        const auto across = [&](double away, double half, double from, double into, Stuff stuff) {
+        const auto across = [&](double away, double half, double from, double into) {
             const Point middle = kCrossing + way * away;
             const auto on_road = [&](const Step& s) { return land.to_road(s.at) < -0.25; };
-            ribbon(to, stuff, land, {middle + side * from, middle + side * into}, 0, half, kPaint, on_road, 0.5);
+            find_pieces(to, {middle + side * from, middle + side * into}, 0, half, false, on_road, 0.25);
         };
-        across(kWalkNear, kThin, -kReach, kReach, Stuff::white_line);
-        across(kWalkFar, kThin, -kReach, kReach, Stuff::white_line);
+        across(kWalkNear, kThin, -kReach, kReach);
+        across(kWalkFar, kThin, -kReach, kReach);
         // One drives on the left: who comes towards the crossing has his stop line on the right of who leaves it.
-        across(kStop, kThick, 2.5, kReach, Stuff::white_line);
-    }
-    // Short dashes that lead those who turn right round the middle, as in the photographs.
-    constexpr double kShort = 0.9, kSpace = 1.1;
-    for (const auto& [from, by, into] : {std::array{kAlongFlinders * 13.0 + kAlongSwanston * 7.0, Point{2.5, 3}, kAlongSwanston * 13.0 + kAlongFlinders * 6.0}, {kAlongFlinders * -13.0 + kAlongSwanston * 6.5, Point{-2, 4}, kAlongSwanston * 13.0 + kAlongFlinders * -5.0}}) {
-        Line bow;
-        for (int i = 0; i <= 24; ++i) {
-            const double t = i / 24.0;
-            bow.push_back(kCrossing + from * ((1 - t) * (1 - t)) + by * (2 * t * (1 - t)) + into * (t * t));
-        }
-        ribbon(to, Stuff::white_line, land, bow, 0, 0.07, kPaint, [&](const Step& s) { return std::fmod(s.gone, kShort + kSpace) < kShort; }, 0.3);
+        across(kStop, kThick, 2.5, kReach);
     }
 }
 
@@ -146,11 +164,18 @@ void lay_railway(Solid& to, const Land& land) {
 
 }  // namespace
 
-Solid road_marks(const Land& land) {
+std::vector<PaintedLine> painted_lines(const Land& land) {
+    std::vector<PaintedLine> out;
+    find_lanes(out, land), find_crossing(out, land);
+    return out;
+}
+
+Solid road_marks(const Land& land, const std::function<bool(Point)>& is_painted_there) {
     Solid out;
     lay_rails(out, land);
-    lay_lanes(out, land);
-    lay_crossing(out, land);
+    for (const PaintedLine& line : painted_lines(land)) {
+        ribbon(out, line.yellow ? Stuff::yellow_line : Stuff::white_line, land, {line.from, line.into}, 0, line.half, kPaint, [&](const Step& s) { return !is_painted_there(s.at); });
+    }
     lay_railway(out, land);
     return out;
 }

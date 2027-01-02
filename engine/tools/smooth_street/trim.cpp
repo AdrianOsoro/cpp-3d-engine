@@ -4,6 +4,9 @@
 #include <cmath>
 #include <numbers>
 
+#include "engine/tools/smooth_street/looks.hpp"
+#include "engine/tools/smooth_street/sight.hpp"
+
 namespace street {
 
 namespace {
@@ -19,8 +22,26 @@ float top_at(const Hole& hole, float x) {
 
 }  // namespace
 
+void glass(Solid& to, Stuff stuff, const Front& f, const Hole& hole, float back) {
+    engine::Shape& shape = to.of(stuff);
+    const std::size_t first = shape.corners.size();
+    pane(to, stuff, f, hole, back);
+    if (!has_rooms(look_of(stuff).cover)) {
+        return;
+    }
+    // Which of the rooms is behind it depends on where it is, so that it is the same each time.
+    const Vec3 at = f(hole.left, hole.low, 0);
+    const auto x = static_cast<std::uint32_t>(std::lround((at.x - at.z * 3) * 20)), y = static_cast<std::uint32_t>(std::lround(at.y * 20));
+    const float column = std::floor(chance(x, y) * kRoomsAcross), row = std::floor(chance(y, x + 1) * kRoomsAcross);
+    for (std::size_t i = first; i < shape.corners.size(); ++i) {
+        const Vec3 from = shape.corners[i].at - f.at;
+        const float u = std::clamp((dot(from, f.right) - hole.left) / (hole.right - hole.left), 0.02F, 0.98F), v = std::clamp((hole.high - dot(from, f.up)) / (hole.high - hole.low), 0.02F, 0.98F);
+        shape.corners[i].texture = {(column + u) / kRoomsAcross, (row + v) / kRoomsAcross};
+    }
+}
+
 void sash(Solid& to, const Front& f, const Hole& hole, const Sash& how) {
-    pane(to, how.glass, f, hole, how.back);
+    glass(to, how.glass, f, hole, how.back);
     const float front = -how.back + 0.07F, thin = -how.back + 0.045F;
     const float spring = hole.high - hole.rise;
     // The frame: two posts, a sill, and along the top its arch.
@@ -45,9 +66,31 @@ void sash(Solid& to, const Front& f, const Hole& hole, const Sash& how) {
     }
 }
 
-void sill(Solid& to, Stuff stuff, const Front& f, const Hole& hole, float out, float high) { box(to, stuff, f, {hole.left - 0.12F, hole.low - high, 0}, {hole.right + 0.12F, hole.low, out}, kNoBack); }
+void sill(Solid& to, Stuff stuff, const Front& f, const Hole& hole, float out, float high) {
+    box(to, stuff, f, {hole.left - 0.12F, hole.low - high, 0}, {hole.right + 0.12F, hole.low, out}, kNoBack);
+    streaks(to, f, hole.left - 0.14F, hole.right + 0.14F, hole.low - high, 0.9F + 0.35F * (hole.right - hole.left));
+}
 
-void slab(Solid& to, Stuff stuff, const Front& f, float left, float right, float low, float high, float out) { box(to, stuff, f, {left, low, 0}, {right, high, out}, kNoBack); }
+void streaks(Solid& to, const Front& f, float left, float right, float top, float down, float out) {
+    constexpr float kWide = 4;  // metres of wall for the whole picture
+    const Vec3 at = f(left, top, 0);
+    const float begins = std::fmod(std::abs(at.x * 0.37F + at.z * 0.61F + at.y * 0.23F), 1.0F), ends = begins + (right - left) / kWide;
+    const float low = std::min(top, top - down), high = std::max(top, top - down);
+    picture(to, Stuff::dirt, {f(left, low, out), f(right, low, out), f(right, high, out), f(left, high, out)}, down > 0 ? std::array{begins, 0.0F, ends, 1.0F} : std::array{begins, 1.0F, ends, 0.0F});
+}
+
+void slab(Solid& to, Stuff stuff, const Front& f, float left, float right, float low, float high, float out) {
+    box(to, stuff, f, {left, low, 0}, {right, high, out}, kNoBack);
+    constexpr float kSmall = 0.9F, kTall = 3;
+    if (right - left < kSmall || (stuff != Stuff::render && stuff != Stuff::render_plain)) {
+        return;
+    }
+    if (high - low > kTall) {  // a pier: from its head down, and up from its foot
+        streaks(to, f.moved(0, 0, out), left, right, high, std::min(5.0F, (high - low) * 0.6F)), streaks(to, f.moved(0, 0, out), left, right, low, -0.9F);
+    } else if (high - low < 1) {  // a band: on the wall below it
+        streaks(to, f, left, right, low, 1.5F);
+    }
+}
 
 void balustrade(Solid& to, Stuff stuff, const Front& f, float left, float right, float low, float high, float middle) {
     constexpr float kRail = 0.16F, kHalf = 0.17F, kApart = 0.34F;

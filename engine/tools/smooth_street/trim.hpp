@@ -7,6 +7,8 @@
 
 namespace street {
 
+// The glass of a window, `back` metres behind the wall, with one room of many behind it if it is glass of that kind.
+void glass(Solid& to, Stuff stuff, const Front& front, const Hole& hole, float back);
 // A window in a hole: glass `back` metres behind the wall, a frame round it, and so many bars across and down.
 struct Sash {
     Stuff frame, glass;
@@ -16,6 +18,8 @@ struct Sash {
 void sash(Solid& to, const Front& front, const Hole& hole, const Sash& how);
 // A sill that stands out under a hole.
 void sill(Solid& to, Stuff stuff, const Front& front, const Hole& hole, float out = 0.14F, float high = 0.14F);
+// What rain has carried down the wall, from `top` so far down; or with a length below 0 what has splashed up from there.
+void streaks(Solid& to, const Front& front, float left, float right, float top, float down, float out = 0.012F);
 // From `left` to `right`, standing on `low`: a rail below, small turned posts, a rail above.
 void balustrade(Solid& to, Stuff stuff, const Front& front, float left, float right, float low, float high, float middle);
 // Round, with a foot and a head. `front` stands at its foot.

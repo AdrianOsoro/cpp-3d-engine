@@ -51,7 +51,7 @@ void hall(Solid& to, const Land& land) {
             if (!open) {
                 const Hole hole{0.25F, step - 0.25F, 0.45F, high - 1.3F};
                 box(to, Stuff::base_stone, f, {0.25F, -1, -0.3F}, {step - 0.25F, 0.45F, 0}, kNoBottom | kNoSides);
-                sash(to, f, hole, {.frame = Stuff::green_iron, .glass = i % 2 == 0 ? Stuff::window_lit : Stuff::station_glass, .columns = 3, .rows = 2, .back = 0.25F});
+                sash(to, f, hole, {.frame = Stuff::green_iron, .glass = i % 2 == 0 ? Stuff::window : Stuff::station_glass, .columns = 3, .rows = 2, .back = 0.25F});
             }
         }
     };

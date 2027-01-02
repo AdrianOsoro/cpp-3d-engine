@@ -25,7 +25,7 @@ std::span<const NamedLook> named_looks();
 
 struct Options {
     Look look;
-    std::filesystem::path data, cut, picture, folder;  // neither a picture nor a folder for several: a window
+    std::filesystem::path data, cut, materials, people, cars, picture, folder;  // neither a picture nor a folder for several: a window
     int width = 1920, height = 1200;
     bool cut_anew = false, smooth = true, careful = false, count = false;
     int times = 0;  // so many pictures are timed

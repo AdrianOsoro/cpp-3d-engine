@@ -12,7 +12,8 @@ namespace street {
 
 namespace {
 
-constexpr std::array<NamedLook, 8> kLooks{{
+constexpr std::array<NamedLook, 9> kLooks{{
+    {"street", "the crossing as one sees it who stands there, towards the station", {.from = {12.5, 9.75, -32.5}, .to = {-21, 14.6, 8}, .degrees = 76, .hour = 9.0}},
     {"station", "the station with its dome from the crossing, in low sun", {.from = {13, 9.9, -26}, .to = {-17, 20, 14}, .degrees = 78, .hour = 8.2}},
     {"rain", "the same crossing wet after rain, as the lamps come on", {.from = {30, 9.8, -23}, .to = {-25, 17.5, 8}, .degrees = 72, .hour = 17.95, .wet = true}},
     {"above", "along Flinders Street to the west, from above", {.from = {96, 62, -4}, .to = {-60, 8, 22}, .degrees = 66, .hour = 15.5}},
@@ -62,8 +63,10 @@ std::string usage() {
         "  --plain                      not smoothed over time\n"
         "  --count, --times N           tells how much is drawn, and how long N pictures take\n"
         "  --data FOLDER --cut FILE     where the map lies, and the piece cut out of it; --cut-anew cuts it again\n"
+        "  --materials FOLDER           scanned surfaces, as smooth_street/materials/get.py fetches them\n"
+        "  --cars FOLDER                cars for the kerb, as scripts/prepare-cars.sh makes them ready\n"
         "  --careful                    with Vulkan's own checks\n"
-        "In the window: drag to look round, W A S D and the wheel to fly, E and Q up and down, Left and Right for the time of day, R for rain, 1 to 8 for these views:\n";
+        "In the window: drag to look round, W A S D and the wheel to fly, E and Q up and down, Left and Right for the time of day, R for rain, 1 to 9 for these views:\n";
     for (const NamedLook& look : kLooks) {
         out += std::format("  {:<12} {}\n", look.name, look.what);
     }
@@ -71,7 +74,7 @@ std::string usage() {
 }
 
 std::optional<Options> options_of(std::span<char* const> words, const std::filesystem::path& project) {
-    Options out{.look = kLooks[0].look, .data = project / "data", .cut = project / "build/smooth-street/melbourne.cut", .picture = {}, .folder = {}};
+    Options out{.look = kLooks[0].look, .data = project / "data", .cut = project / "build/smooth-street/melbourne.cut", .materials = project / "build/smooth-street/materials", .people = project / "engine/tools/lab/people", .cars = project / "build/smooth-street/cars", .picture = {}, .folder = {}};
     for (std::size_t i = 0; i < words.size(); ++i) {
         const std::string_view word = words[i];
         const auto next = [&]() -> std::string_view {
@@ -113,6 +116,10 @@ std::optional<Options> options_of(std::span<char* const> words, const std::files
             out.count = true;
         } else if (word == "--times") {
             out.times = static_cast<int>(number_in(next(), 1, 100000));
+        } else if (word == "--cars") {
+            out.cars = next();
+        } else if (word == "--materials") {
+            out.materials = next();
         } else if (word == "--data") {
             out.data = next();
         } else if (word == "--cut") {

@@ -2,6 +2,7 @@
 
 #include <format>
 
+#include "engine/tools/smooth_street/road_things.hpp"
 #include "engine/tools/smooth_street/station.hpp"
 
 namespace street {
@@ -27,24 +28,30 @@ void light_station(Town& to) {
 
 }  // namespace
 
-Town build_town(const MapCut& cut) {
+Town build_town(const MapCut& cut, const Scans* scans) {
     Town out;
     const Land land(cut);
-    int number = 0;
-    for (Solid& piece : land.meshes()) {
-        out.built.push_back({.name = std::format("ground {}", ++number), .solid = std::move(piece), .casts = false});
+    for (Ground& piece : land.meshes()) {
+        out.built.push_back({.name = std::format("ground {}", piece.tile), .solid = std::move(piece.solid), .casts = false, .tile = piece.tile});
     }
-    out.built.push_back({.name = "far ground", .solid = land.far(), .casts = false});
-    out.built.push_back({.name = "road marks", .solid = road_marks(land), .casts = false});
-    build_plain_houses(out, cut, land);
+    if (scans != nullptr) {
+        out.ground = paint_ground(land, *scans);
+    }
+    const auto painted = [&](Point at) { return !out.ground.empty() && tile_at(at) >= 0 && is_painted(tile_at(at)); };
+    out.built.push_back({.name = "road marks", .solid = road_marks(land, painted), .casts = false});
+    build_road_things(out, land);
+    build_plain_houses(out, cut, land), build_outskirts(out, cut, land);
     Built station{.name = "station", .solid = {}};
     build_entrance(station.solid), build_domes(station.solid), build_long_front(station.solid, land), build_sheds(station.solid, land);
     out.built.push_back(std::move(station));
     build_cathedral(out), build_corner_house(out), build_square(out, cut, land), build_bridge(out);
-    build_tramway(out, land), build_bollards(out, cut, land);
+    build_tramway(out, land), build_trams(out, land), build_bollards(out, cut, land);
+    build_furniture(out, cut, land), build_trees(out, cut, land), build_parking(out, land);
     light_station(out);
+    constexpr int kPeople = 150;
+    out.people = find_passers(out, cut, land, kPeople);
     // The Yarra: one flat piece at its usual height, which the banks and all that is higher hide where it does not belong.
-    constexpr double kWest = -1600, kEast = 1600, kNorth = 60, kSouth = 300;
+    constexpr double kWest = kOuterWest, kEast = kOuterEast, kNorth = 20, kSouth = kOuterSouth;
     const Vec3 corner = spot(kWest, kNorth, kRiverHigh);
     out.river.push_back({.corner = engine::Place{} + corner, .along = spot(kWest, kSouth, kRiverHigh) - corner, .across = spot(kEast, kNorth, kRiverHigh) - corner});
     return out;

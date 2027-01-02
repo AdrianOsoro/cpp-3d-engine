@@ -56,7 +56,7 @@ struct MapCut {
     friend bool operator==(const MapCut&, const MapCut&) = default;
 };
 
-inline constexpr double kCutWest = -460, kCutEast = 460, kCutNorth = -420, kCutSouth = 380;  // what reaches into here is kept
+inline constexpr double kCutWest = -1000, kCutEast = 950, kCutNorth = -900, kCutSouth = 900;  // what reaches into here is kept
 
 // Throws std::runtime_error, with the name of the file, if it is none of these or damaged.
 MapCut load_cut(const std::filesystem::path& file);

@@ -32,6 +32,12 @@ enum class Cover : std::uint8_t {
     stained,    // coloured glass in lead
     dial,       // the face of a clock: once
     boards,     // the station's yellow boards: once
+    streaks,    // what rain has carried down a wall, as a veil that lies over it: from its top to its foot once
+    iron,       // a cover of cast iron
+    rooms,      // these four are in rooms.cpp
+    offices,
+    shops,
+    facade,
     count
 };
 inline constexpr std::size_t kCovers = static_cast<std::size_t>(Cover::count);

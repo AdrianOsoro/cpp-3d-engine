@@ -47,12 +47,12 @@ View view_of(const Look& look, int width, int height) {
 void tell_numbers(const CardRenderer& renderer, const StreetShow& shown) {
     const Counts& all = shown.counts();
     const CardNumbers& last = renderer.numbers(ViewId{});
-    std::println("kept: {} meshes, {} triangles; shown: {} instances, {} triangles, {} lamps", all.meshes, all.triangles_kept, all.instances, all.triangles_shown, all.lamps);
+    std::println("kept: {} meshes, {} triangles; shown: {} instances, {} triangles, {} lamps, {} people", all.meshes, all.triangles_kept, all.instances, all.triangles_shown, all.lamps, all.people);
     std::println("the last picture: {} triangles in {} calls ({} commands), {} triangles for depth, {} in shadows; {} MB of meshes", last.triangles, last.calls, last.commands, last.depth_triangles, last.shadow_triangles, last.mesh_bytes / 1'000'000);
 }
 
 // The eye walks a little from picture to picture, as in a game; each waits for the card, so this is the whole time of a picture and not only the processor's.
-void time_pictures(CardRenderer& renderer, const StreetShow& shown, const Options& options) {
+void time_pictures(CardRenderer& renderer, StreetShow& shown, const Options& options) {
     Snapshot snapshot;
     std::vector<double> took;
     constexpr int kFirst = 20;
@@ -61,7 +61,8 @@ void time_pictures(CardRenderer& renderer, const StreetShow& shown, const Option
         Look look = options.look;
         look.from.x += 0.002 * i;
         snapshot.clear();
-        shown.fill(snapshot);
+        snapshot.seconds = i / 60.0;
+        shown.fill(snapshot, snapshot.seconds);
         const View view = view_of(look, options.width, options.height);
         renderer.draw(snapshot, {&view, 1});
         static_cast<void>(renderer.rgb(view.id));
@@ -123,7 +124,7 @@ void open_window(Card& card, CardRenderer& renderer, StreetShow& shown, const Op
         }
         snapshot.clear();
         snapshot.seconds = since.milliseconds() / 1000;
-        shown.fill(snapshot);
+        shown.fill(snapshot, snapshot.seconds);
         look.from = eye.at, look.to = eye.at + eye.ahead() * 10;
         const View view = view_of(look, std::min(window.width(), kMostTextureEdge), std::min(window.height(), kMostTextureEdge));
         renderer.draw(snapshot, {&view, 1});
@@ -133,7 +134,12 @@ void open_window(Card& card, CardRenderer& renderer, StreetShow& shown, const Op
 
 int run(const Options& options) {
     const Stopwatch watch;
-    const Town town = build_town(cut_for(options));
+    const MapCut cut = cut_for(options);
+    const Scans scans(options.materials);
+    if (scans.empty()) {
+        std::println("no scanned surfaces in {}: smooth_street/materials/get.py fetches them", options.materials.string());
+    }
+    const Town town = build_town(cut, &scans);
     const double built = watch.milliseconds();
     std::string why;
     const bool windowed = options.picture.empty() && options.folder.empty();
@@ -144,7 +150,8 @@ int run(const Options& options) {
     }
     keep_driver_loaded();
     CardRenderer renderer(*card);
-    StreetShow shown(renderer, town);
+    renderer.draw_clouds(true);
+    StreetShow shown(renderer, town, scans, options.people, options.cars);
     shown.set(options.look.hour, options.look.wet);
     if (options.count) {
         std::println("built in {:.0f} ms, with pictures and on the card after {:.0f} ms", built, watch.milliseconds());
