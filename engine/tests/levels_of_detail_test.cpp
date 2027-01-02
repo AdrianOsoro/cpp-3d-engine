@@ -8,6 +8,8 @@
 #include <print>
 #include <span>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "engine/base/jobs.hpp"
@@ -28,6 +30,45 @@ ShapeModel model_of(const made_car::Car& car) {
         out.parts.push_back({.shape = part.shape, .material = static_cast<std::uint32_t>(out.parts.size())});
     }
     return out;
+}
+
+// How much of a closed shape stays closed: glass that opens from one level to the next would change its tint.
+void test_closed_levels(const ShapeModel& car, Jobs& jobs) {
+    Shape walls = ball(48);
+    const auto many = static_cast<std::uint32_t>(walls.corners.size());
+    for (std::uint32_t i = 0; i < many; ++i) {
+        ShapeCorner inner = walls.corners[i];
+        inner.at = inner.at * 0.95F, inner.normal = inner.normal * -1;
+        walls.corners.push_back(inner);
+    }
+    for (std::size_t i = 0, all = walls.triangles.size(); i < all; i += 3) {
+        walls.triangles.insert(walls.triangles.end(), {many + walls.triangles[i], many + walls.triangles[i + 2], many + walls.triangles[i + 1]});
+    }
+    std::vector<std::pair<std::string, Shape>> shapes{{"a ball", ball(64)}, {"a round box", rounded_box({1, 0.5F, 2}, 0.2F, 12)}, {"a slab", rounded_box({1, 1, 0.01F}, 0.004F, 12)}, {"a ring", ring(1, 0.2F, 96, 32)}, {"a ball with two walls", walls}, {"a capsule", capsule(0.3F, 1, 48)}};
+    for (std::size_t i = 0; i < car.parts.size(); ++i) {
+        shapes.emplace_back("part " + std::to_string(i) + " of the car", car.parts[i].shape);
+    }
+    std::size_t levels = 0, open = 0;
+    for (const auto& [name, shape] : shapes) {
+        if (!is_closed(shape.corners, shape.triangles)) {
+            std::println("{} is open", name);
+            CHECK(name.ends_with("car"));
+            continue;
+        }
+        Shape torn = shape;
+        torn.triangles.resize(torn.triangles.size() - 3);
+        CHECK(!is_closed(torn.corners, torn.triangles) || is_closed(shape.corners, std::span(shape.triangles).last(3)));
+        const PartOfThing part{.shape = &shape, .shine = 1.5F, .keeps_order = true};
+        const ShapeLevels made = levels_of({&part, 1}, &jobs)[0];
+        std::size_t here = 0;
+        for (const ShapeLevel& level : made.levels) {
+            here += level.count > 0 && !is_closed(shape.corners, std::span(made.triangles).subspan(level.first, level.count)) ? 1U : 0U;
+        }
+        std::println("{}, closed: {} of its {} levels are open", name, here, made.levels.size());
+        levels += made.levels.size(), open += here;
+    }
+    std::println("{} levels of closed shapes, {} of them open", levels, open);
+    CHECK(levels > 20 && open == 0);
 }
 
 void test_shine() {
@@ -178,5 +219,6 @@ int main() {
     test_choice();
     test_order(model);
     test_order_of_levels(model, jobs);
+    test_closed_levels(model, jobs);
     std::println("levels of detail: all good");
 }

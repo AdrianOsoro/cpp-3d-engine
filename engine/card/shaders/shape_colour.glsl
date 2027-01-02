@@ -1,7 +1,12 @@
 // The surface of shapes. Their light follows the smooth normal; their shadow the flat triangle itself, because that is what the shadow map
 // holds, and a round thing would else darken itself in stripes.
 // Used by shape.frag, shape_moves.frag and those with holes, which define BOTH_SIDES. Needs `frame`.
+#define VARNISH
+#ifdef PANE
+#include "glass.glsl"
+#else
 #include "light.glsl"
+#endif
 #include "relief.glsl"
 layout(set = 2, binding = 8) uniform sampler2DArray pictures;  // the card has turned them into light already
 
@@ -41,21 +46,27 @@ float with_relief(inout vec3 upright, float rough) {
     return lean(upright, right, down, texture(reliefs, vec3(on_image, layer)), rough);
 }
 
+// Called before light_from(), which meets the lamps.
+void lay_varnish(vec3 upright) {
+    under_varnish = true;
+    varnish = vec4(upright, max(bent(over.z, bend(upright)), 1e-3) * frame.sky_light[1].w);
+}
+
 // Clear varnish over a surface, as on a car: it mirrors sharply by itself, and what it mirrors does not reach the paint below. It is smooth where the
 // paint has bumps.
 vec3 varnished(vec3 below, vec3 upright, vec3 side) {
     const vec3 to_eye = -normalize(from_eye);
     const float across = max(dot(upright, to_eye), 1e-4), bends = bend(upright), rough = bent(over.z, bends);
     vec3 mirrored, inside;
-    back_from_around(vec3(0.0), vec2(over.z, 0.0), sqrt(min(across * across + bends, 1.0)), mirrored, inside);  // the bend turns a part of the pixel towards the eye
+    back_from_around(vec3(0.0), vec2(over.z, 0.0), mirrored_at_once(over.z, sqrt(min(across * across + bends, 1.0))), mirrored, inside);  // the bend turns a part of the pixel towards the eye
     const vec3 bounced = upright * (2.0 * across) - to_eye;
     vec4 found = mirrored_in_picture(from_eye, side, bounced, rough * rough);
     found = shared_by_four(vec4(without_glitter(found.rgb) * found.a, found.a), rough * rough * smoothstep(0.15, 0.45, across));
     const vec3 seen = mix(mirrored_here(from_eye, bounced, rough) * arrived.x + frame.cells_glow.rgb * arrived.y, vec3(0.0), found.a) + found.rgb;
-    const vec3 sun = frame.sun_light.rgb * back_from_sun(vec3(0.0), vec2(rough, 0.0), upright, to_eye, frame.to_sun.xyz) * sunlit;
+    const vec3 sun = frame.sun_light.rgb * back_from_sun(vec3(0.0), vec2(rough, 0.0), mirrored_at_once(rough, across), upright, to_eye, frame.to_sun.xyz) * sunlit;
     const vec3 left = below * (1.0 - over.y * mirrored);
     from_around *= 1.0 - over.y * mirrored;
-    return left + over.y * (seen * mirrored + sun);
+    return left + over.y * (seen * mirrored + sun + lamps_on_varnish);
 }
 
 vec4 colour_of_shape() {
@@ -68,7 +79,9 @@ vec4 colour_of_shape() {
     vec3 leaning = upright_side();
     const float even = bent(surface.w, bend(leaning)), rough = with_relief(leaning, even);
     const vec3 colour = surface.rgb * texture(pictures, vec3(on_image, layer)).rgb;
-    under_varnish = over.y > 0.0;
+    if (over.y > 0.0) {
+        lay_varnish(upright_side());
+    }
     vec3 light = light_from(colour, vec2(rough, own.w), leaning, flat_side, from_eye, 1.0, true, shines);
     if (over.w > 0.0 && over.x > 0.0) {  // a leaf: what shines on its back comes out in front in its own colour
         const vec3 behind = -upright_side();
@@ -85,19 +98,18 @@ vec4 colour_of_shape() {
     return vec4(light, note_beside(light, from_eye));
 }
 
-// The card mixes: this times a, and what lies behind times 1 - a. What is mirrored must not grow fainter by that, so it is divided by a before.
+#ifdef PANE
 vec4 colour_of_glass() {
     vec3 flat_side = normalize(cross(dFdx(from_eye), dFdy(from_eye)));
     flat_side *= dot(flat_side, from_eye) > 0.0 ? -1.0 : 1.0;
     vec3 leaning = normalize(normal);
-    const float even = bent(surface.w, bend(leaning)), rough = with_relief(leaning, even), across = max(dot(leaning, -normalize(from_eye)), 1e-4);
+    const float even = bent(surface.w, bend(leaning)), rough = with_relief(leaning, even);
     const vec4 picture = texture(pictures, vec3(on_image, layer));
-    const vec3 colour = surface.rgb * picture.rgb;
     const float clear = 1.0 - (1.0 - over.x) * picture.a;
-    vec3 mirrored, inside;
-    back_from_around(vec3(1.0), vec2(rough, 0.0), across, mirrored, inside);
-    // Of the light that gets in, `clear` goes on, and the rest comes back in the colour of the glass.
-    const float passes = clear * inside.x, a = max(1.0 - passes, 1.0 / 64.0);
-    const vec3 light = light_from(colour * (1.0 - clear), vec2(rough, own.w), leaning, flat_side, from_eye, 1.0, true, own.rgb * frame.sun_light.w);
-    return vec4(hazy(light / a, from_eye), a);
+    const vec2 look = vec2(rough, own.w);
+    const vec4 at_once = mirrored_by_pane(look, leaning, from_eye);
+    const float hidden = hidden_by_pane(clear, look, at_once);
+    const vec3 light = light_from(surface.rgb * picture.rgb, look, at_once, leaning, flat_side, from_eye, 1.0, true, own.rgb * frame.sun_light.w);
+    return through_pane(light, hidden, from_eye);
 }
+#endif

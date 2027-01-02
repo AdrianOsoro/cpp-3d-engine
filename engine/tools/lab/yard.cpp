@@ -12,7 +12,8 @@ using namespace engine;
 namespace {
 
 std::vector<Material> materials() {  // in the order of Kind, in linear light
-    return {{}, {0.17F, 0.19F, 0.2F}, {0.05F, 0.055F, 0.065F}, {0.42F, 0.3F, 0.16F}, {0.42F, 0.3F, 0.16F}, {0.45F, 0.2F, 0.05F}, {0.6F, 0.07F, 0.05F}, {0.75F, 0.5F, 0.05F}, {0.05F, 0.2F, 0.6F}, {.red = 1, .green = 0.75F, .blue = 0.45F, .glows = true}};
+    return {{}, {0.17F, 0.19F, 0.2F}, {0.05F, 0.055F, 0.065F}, {0.42F, 0.3F, 0.16F}, {0.42F, 0.3F, 0.16F}, {0.45F, 0.2F, 0.05F}, {0.6F, 0.07F, 0.05F}, {0.75F, 0.5F, 0.05F}, {0.05F, 0.2F, 0.6F}, {.red = 1, .green = 0.75F, .blue = 0.45F, .glows = true},
+            {.red = 0.3F, .green = 0.75F, .blue = 0.5F, .opacity = 0.2F, .rough = 0.02F}, {0.55F, 0.55F, 0.53F}};
 }
 
 std::vector<Look> all_looks() {
@@ -25,6 +26,7 @@ std::vector<Look> all_looks() {
     looks[Yard::stairs].boxes = {{{0, 0, 0}, {16, 8, 16}}, {{8, 8, 0}, {16, 16, 16}}};
     looks[Yard::ladder].boxes = {{{14, 0, 0}, {16, 16, 16}}};
     looks[Yard::lamp].light = 14;
+    looks[Yard::glass].layer = Layer::see_through;
     return looks;
 }
 

@@ -118,6 +118,20 @@ void test_place(Card& card) {
     }
 }
 
+// An eye that looks straight along an axis, over a level floor: each look and its mirror image then stay in one column of the picture. It has to find as much as
+// one that is turned by a hundredth of a degree.
+void test_along_an_axis(Card& card) {
+    Scene scene(card);
+    for (const Place eye : {Place{0, 0.6, 5}, {5, 0.6, 0}, {0, 0.45, -4}}) {
+        const Camera level = Camera::looking(eye, {0, eye.y, 0}, 60, kWidth, kHeight), beside = Camera::looking(eye, {0, eye.y - 0.0001745 * std::hypot(eye.x, eye.z), 0}, 60, kWidth, kHeight);
+        const Counted straight = count(scene.look(level, true), level, 0.08), turned = count(scene.look(beside, true), beside, 0.08);
+        std::println("along an axis from {}, {}, {}: {} of {} do not show the ball, {} of {} show it wrongly; a hundredth of a degree beside {} of {}", eye.x, eye.y, eye.z, straight.missed, straight.inside, straight.wrong, straight.outside, turned.missed, turned.inside);
+        CHECK(straight.inside > 1000 && turned.inside > 1000);
+        CHECK(std::abs(static_cast<double>(straight.missed) / straight.inside - static_cast<double>(turned.missed) / turned.inside) < 0.005);
+        CHECK(straight.wrong * 300 < straight.outside);
+    }
+}
+
 // The light comes from the picture before, which another camera has seen. If that were forgotten the image would trail behind.
 void test_moving_eye(Card& card) {
     Scene scene(card);
@@ -218,6 +232,7 @@ int main() {
     }
     keep_driver_loaded();
     test_place(*card);
+    test_along_an_axis(*card);
     test_moving_eye(*card);
     test_rest(*card);
     test_straight_edges(*card);
