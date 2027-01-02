@@ -49,8 +49,7 @@ public:
 
     // One picture for each view, all of the same moment. Each ViewId may be there once; a view that cannot be drawn (can_draw()) is left out, and the log
     // tells. The snapshot is the caller's again as soon as this returns. What it holds and this renderer cannot draw is never passed over in silence: a part
-    // that it does not take (Snapshot::must_take()) is a std::invalid_argument, and of what a view asks for in vain the log tells (can_draw()).
-    // CardRenderer does not ask must_take() yet: it has to, as soon as there is a CellStore on the card whose meshes a part can name.
+    // that it does not take (Snapshot::must_take()) is a std::invalid_argument, and of what a view asks for in vain the log tells (tell_unmet()).
     virtual void draw(const Snapshot& snapshot, std::span<const View> views) = 0;
     // Gives back what the pictures of this view have left behind. If it is drawn again, it begins anew.
     virtual void forget_view(ViewId view) = 0;

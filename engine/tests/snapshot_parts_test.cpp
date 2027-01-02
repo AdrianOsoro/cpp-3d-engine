@@ -281,11 +281,14 @@ void test_views_say_what_they_miss() {
         return all.str();
     };
     const std::string nothing = told([&] {
-        CHECK(can_draw(good) && can_draw(cut, {.cut = true}) && can_draw(rests, {.passed = true}) && !can_draw(back, {.passed = true}));
+        CHECK(can_draw(good) && can_draw(cut) && can_draw(rests) && !can_draw(back));  // only asked, so nothing is told
+        tell_unmet({&good, 1}, {});
+        tell_unmet({&cut, 1}, {.cut = true});
+        tell_unmet({&rests, 1}, {.passed = true});
     });
     CHECK(!nothing.contains("should be true"));
-    CHECK(told([&] { CHECK(can_draw(cut, {.passed = true})); }).contains("skills.cut"));  // the picture is made all the same
-    CHECK(told([&] { CHECK(can_draw(rests, {.cut = true})); }).contains("skills.passed"));
+    CHECK(told([&] { tell_unmet({&cut, 1}, {.passed = true}); }).contains("skills.cut"));
+    CHECK(told([&] { PlainRenderer().draw({}, {&rests, 1}); }).contains("skills.passed"));
     std::filesystem::remove_all(folder);
 }
 

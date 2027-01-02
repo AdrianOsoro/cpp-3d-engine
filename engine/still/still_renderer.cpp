@@ -132,9 +132,10 @@ void StillRenderer::fill(World& world, const Snapshot& snapshot, Place eye, std:
 
 void StillRenderer::draw(const Snapshot& snapshot, std::span<const View> views) {
     snapshot.must_take({});
+    tell_unmet(views, {.cut = true, .passed = true});  // each picture stands by itself, and its eye has had all the time it needs
     const Daylight& day = snapshot.day ? *snapshot.day : afternoon();
     for (const View& view : views) {
-        if (!can_draw(view, {.cut = true, .passed = true})) {  // each picture stands by itself, and its eye has had all the time it needs
+        if (!can_draw(view)) {
             log_warning(kLog, "a view cannot be drawn: it has no size or looks nowhere");
             continue;
         }

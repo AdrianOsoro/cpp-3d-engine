@@ -39,6 +39,7 @@ public:
     void use_patterns(const Patterns& patterns) override { sorts += patterns.images.size(); }
     void draw(const Snapshot& snapshot, std::span<const View> views) override {
         snapshot.must_take(takes);
+        tell_unmet(views, {});
         seconds = snapshot.seconds;
         for (const MeshId mesh : snapshot.meshes()) {
             drawn += meshes_.find(mesh) == nullptr ? 0 : views.size();
