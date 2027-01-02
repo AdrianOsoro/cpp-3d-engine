@@ -237,7 +237,7 @@ void test_through_crates() {
             crates.push_back(world.add({.solid = {.half = {0.3f, 0.3f, 0.3f}}, .where = {{2, 0.3 + i / 3 * 0.6, (i % 3 - 1) * 0.62 + 0.0062 * (k - 50)}, {}}, .density = 60}));
         }
         Walker w({-4, 0.01, 0});
-        double top = 0;
+        double top = 0, up = 0;
         int air = 0, most = 0;
         for (int i = 0; i < 600; ++i) {
             w.step(world, {.velocity = {i > 60 && w.feet().x < 10 ? 2.2f : 0, 0, 0}}, kStep);
@@ -247,16 +247,18 @@ void test_through_crates() {
                 for (const BodyId id : crates) {
                     pushed = std::max(pushed, static_cast<double>(std::hypot(world.velocity(id).x, world.velocity(id).z)));
                 }
-                top = std::max(top, w.feet().y), most = std::max(most, air), fastest = std::max(fastest, static_cast<double>(w.velocity().y));
+                top = std::max(top, w.feet().y), most = std::max(most, air), up = std::max(up, static_cast<double>(w.velocity().y));
             }
         }
         CHECK(w.feet().x > 9);
+        CHECK(most <= 1 + 60 * (up + std::sqrt(up * up + 2 * 9.81 * top)) / 9.81);  // as long as it falls from there: a crate has rolled away from under it
+        fastest = std::max(fastest, up);
         tops.push_back(top), airs.push_back(most);
     }
     std::ranges::sort(tops), std::ranges::sort(airs);
     const auto fell = std::ranges::count_if(airs, [](int a) { return a > 0; });
     std::println("through nine crates, {} times: feet up to {:.3f} m, half of the times {:.3f}; in the air {} times, {} steps at most; upwards at most {:.2f} m/s; a crate at most {:.2f} m/s", tops.size(), tops.back(), tops[tops.size() / 2], fell, airs.back(), fastest, pushed);
-    CHECK(tops.back() < 0.9 && fell <= 5 && airs.back() <= 20 && fastest < 1 && pushed < 5);
+    CHECK(tops.back() < 0.9 && fell <= 5 && fastest < 1 && pushed < 5);
 }
 
 // On a sledge that glides it rides along, and walks on it as on the ground. A ball that rolls at it is stopped and does not go through.
