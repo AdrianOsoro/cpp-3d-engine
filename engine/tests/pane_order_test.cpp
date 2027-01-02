@@ -3,6 +3,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <iterator>
 #include <print>
 #include <vector>
 
@@ -273,9 +274,8 @@ void test_runs() {
     CHECK(order.empty() && order.order().empty());
 }
 
-// As many as a large city has in view: glass in 10,000 places, a lake, and 200 things. The best of some runs: others work on this computer too.
-void test_quick() {
-    Dice dice;
+// As many as a large city has in view: glass in 10,000 places, a lake, and things that each have a box. The best of some runs: others work on this computer too.
+std::vector<std::vector<Pane>> city(Dice& dice) {
     std::vector<std::pair<float, std::vector<Pane>>> sections;
     for (std::uint32_t n = 0; n < 2000; ++n) {
         const Vec3 corner{static_cast<float>(dice.next(60)) * 8 - 240, static_cast<float>(dice.next(8)) * 8 - 20, static_cast<float>(dice.next(60)) * 8 - 240};
@@ -288,30 +288,70 @@ void test_quick() {
         sections.emplace_back(dot(corner, corner), panes);
     }
     std::ranges::sort(sections, std::greater{}, [](const auto& one) { return one.first; });
+    std::vector<std::vector<Pane>> out;
+    for (auto& [far, panes] : sections) {
+        out.push_back(std::move(panes));
+    }
+    return out;
+}
+
+void test_quick(std::uint32_t many, double most) {
+    Dice dice;
+    const std::vector<std::vector<Pane>> sections = city(dice);
     std::vector<Pane> things;
-    for (std::uint32_t i = 0; i < 200; ++i) {
-        things.push_back(ball({static_cast<float>(dice.next(400)) - 200, 0, static_cast<float>(dice.next(400)) - 200}, 2, PaneKind::shape));
+    for (std::uint32_t i = 0; i < many; ++i) {
+        things.push_back(ball({static_cast<float>(dice.next(4000)) / 10 - 200, static_cast<float>(dice.next(20)), static_cast<float>(dice.next(4000)) / 10 - 200}, 2, PaneKind::shape));
     }
     std::ranges::sort(things, std::greater{}, [](const Pane& one) { return dot(one.low + one.high, one.low + one.high); });
+    std::vector<Placement> boxes;
+    std::ranges::transform(things, std::back_inserter(boxes), box_of);
     PaneOrder order;
     double best = 1e9;
     for (int run = 0; run < 20; ++run) {
         auto again = sections;
         const auto from = std::chrono::steady_clock::now();
         order.clear();
-        for (auto& [far, panes] : again) {
+        for (std::vector<Pane>& panes : again) {
             order.sort_section(panes);
             order.add_section(panes);
         }
         order.add_surface({.low = {-240, -6, -240}, .high = {240, -6, 240}, .kind = PaneKind::water_surface});
-        std::ranges::for_each(things, [&](const Pane& thing) { order.add_thing(thing); });
+        for (std::size_t i = 0; i < things.size(); ++i) {
+            order.add_thing(things[i], boxes[i]);
+        }
         CHECK(order.order().size() > 200);
         best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count());
     }
-    std::println("10,000 panes of cells, a lake and 200 things are in order after {:.2f} ms", best);
+    std::println("10,000 panes of cells, a lake and {} things are in order after {:.2f} ms", many, best);
 #ifdef NDEBUG
-    CHECK(best < 5);  // several times what it takes, for the computer may be busy; if each were asked about each it would be hundreds
+    CHECK(best < most);  // several times what it takes, for the computer may be busy
 #endif
+}
+
+// Pools of all sizes on all floors, and water that falls: all together may ask no more than so much for a picture.
+void test_pools() {
+    Dice dice;
+    std::size_t most = 0;
+    for (int world = 0; world < 5; ++world) {
+        PaneOrder order;
+        for (std::vector<Pane>& panes : city(dice)) {
+            order.sort_section(panes);
+            order.add_section(panes);
+        }
+        for (std::uint32_t i = 0; i < 200; ++i) {
+            Three low{}, high{};
+            const std::size_t flat = dice.next(4) == 0 ? 2 * dice.next(2) : 1;
+            for (std::size_t k = 0; k < 3; ++k) {
+                low[k] = (k == 1 ? -20.0F : -240.0F) + static_cast<float>(dice.next(k == 1 ? 60 : 440)) + 0.05F;
+                high[k] = k == flat ? low[k] : low[k] + static_cast<float>(2 + dice.next(k == 1 ? 20 : 200));
+            }
+            order.add_surface({.low = vec(low), .high = vec(high), .kind = PaneKind::water_surface, .first = 2 * i});
+        }
+        most = std::max(most, order.asked());
+        CHECK(order.order().size() > 10'000);
+    }
+    std::println("200 pools among 10,000 panes: {} questions in a picture at most", most);
+    CHECK(most > 0 && most <= 100'000);
 }
 
 }  // namespace
@@ -322,5 +362,7 @@ int main() {
     test_lake();
     test_in_each_other();
     test_looks();
-    test_quick();
+    test_pools();
+    test_quick(200, 5);
+    test_quick(2000, 50);
 }

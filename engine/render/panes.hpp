@@ -54,6 +54,7 @@ public:
     void add_thing(const Pane& pane, const Placement& into = kHoldsNothing);  // a model or a shape; those of each kind from far to near
     std::span<const Pane> order();                                            // from far to near. What follows one another in the list of its kind is one
     bool empty() const { return boxes_.empty() && things_.empty(); }
+    std::size_t asked() const { return asked_; }  // since clear(): how often add_surface() asked of two panes whether one may hide the other, beside one question for each
 
 private:
     struct Placed {
@@ -66,9 +67,20 @@ private:
         bool round_eye() const { return deep % 2 == 1; }
     };
     void sort_things();
-    std::vector<Pane> boxes_, all_, late_, groups_;
+    std::vector<Pane> boxes_, all_, late_, groups_, large_;
     std::vector<Placed> things_;
+    struct At {  // the middle of a thing, along one axis
+        float along;
+        std::uint32_t thing;
+    };
+    struct Plane {  // of a flat box: across which axis it lies, and where. 3: it is not flat
+        std::uint32_t axis;
+        float at;
+    };
+    std::vector<Plane> planes_;  // of boxes_
     std::vector<std::size_t> holders_;
+    std::vector<At> along_;
+    std::size_t asked_ = 0;
 };
 
 }  // namespace engine
