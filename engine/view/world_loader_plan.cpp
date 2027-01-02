@@ -108,7 +108,7 @@ void WorldLoader::let_go() {
         drop(column);
         return !column.under_way;
     });
-    std::erase_if(regions_, [&](auto& entry) {
+    const std::size_t gone = std::erase_if(regions_, [&](auto& entry) {
         RegionSlot& slot = entry.second;
         if (slot.settling || !slot.stale.empty()) {
             return false;
@@ -123,6 +123,7 @@ void WorldLoader::let_go() {
         }
         return slot.needed == kLevels && !slot.busy();
     });
+    tree_is_old_ = tree_is_old_ || gone > 0;
 }
 
 }  // namespace engine

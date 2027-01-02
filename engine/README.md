@@ -85,6 +85,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `material` (what a surface is made of), `surface` (how much light a rough, smooth or metal surface throws back), `sun_view` (what the sun sees: where its shadow maps lie and when each is drawn anew), `water` (what a game says of its waters, and their waves), `puff` (smoke, fire and sparks), `blast` (how an explosion looks), `soft_look` (a fine surface over what bends), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games; nine files, and `world_loader_parts.hpp` says what each does), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
 | `render/` | What a picture shows, for games of any kind; of `view/` it uses only headers without cells. `snapshot`: all things, lamps, smoke and water of one moment, copied out of the game, with places in the world as doubles. `order`: in which order they are drawn, whichever way they were added. `from_eye`: from the world to what the card needs. `surface_material`, `view` (one look at a snapshot), `ids`, and `renderer`, the interface that the card fulfils (`card/card_renderer`). |
 | `scene/` | `scene`: things in a file that people can read, each with an id, a name and a model that stay the same from file to file, and from there into a `Snapshot`. It knows no renderer and no glTF: what the path of a model means it asks the game. |
+| `still/` | True pictures, slowly and without a graphics card: `trace` follows light from the eye through the scene, `scatter` says what a surface does with it (`tiny_mirrors`: how the rough ones mirror), `sources` picks one of many lamps, `beyond` is sun, sky and air, `world` a scene as triangles, `film` turns light into a picture. `still_renderer` takes the same snapshots as the card's; in `cells/`, `still_painter` is told what a painter is told. |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. It is `painter` and `window` together with the meshes of cells; who draws without cells includes those two. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. `stick`: what a push of a gamepad's stick means. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
@@ -136,6 +137,8 @@ What a program can link, each with all that it needs:
 | `engine_render` | `render` and what of `view` knows no cells, on `engine_core` alone: what a picture shows |
 | `engine_card_core` | `CardRenderer`, on those and SDL: the graphics card for games without cells (`engine_card_alone_test`) |
 | `engine_scene` | `scene`, on `engine_core` and `engine_render`: things in files, and from there into a picture |
+| `engine_still_core` | `still` without `still/cells`, on `engine_render`: true pictures of snapshots, without a graphics card |
+| `engine_still_cells` | `StillPainter`, on that and `engine`: the same for worlds of cells |
 | `engine` | all the rest that needs no graphics card: cells, and what is to be drawn |
 | `engine_card`, `engine_app` | the graphics card with the window, and the whole frame round a game |
 
@@ -239,6 +242,21 @@ from elsewhere that you may use is made ready by `scripts/prepare-cars.sh`.
 **The people of the lab** are made by `scripts/build-people.sh` (`scripts/people/`: `folk.py` says who they are; `layers.py` lets no shirt poke through a
 jacket; `movements.py` carries a recorded walk over to each body). They come from MakeHuman's bodies, clothes and hair, which are in the public domain, and
 stand, walk and run as a real person was recorded: `tools/lab/people/CREDITS.md`. Each has 14 000 to 18 000 triangles and takes 1.4 to 2 MB.
+
+## True pictures, slowly
+
+```bash
+cmake --build build --target engine_still
+build/engine/engine_still --scene "Material balls" --steps 2 --paths 256 --picture out.png
+build/engine/engine_still --model chair.glb --paths 256 --picture chair.png
+```
+
+`still/` gets the same scene as the card and follows light through it until the picture is right, in seconds or minutes: for stills as in a film, and as the measure of what the
+card draws in milliseconds. Nothing in it is set by hand. Four times as many paths leave half the grain; the same seed gives the same bytes with any number of threads.
+It names at the end what is not in the picture. `tests/still_surface_test` and `tests/still_light_test` hold it against sums on paper: white things in even light cannot be seen,
+a closed room in the sun is dark, 1,000 candela make 250 lux at 2 m, a glowing ball makes pi L (r / d)^2.
+
+Lamps reach without end there, as in nature, and all throw shadows; `--lamps end` ends them at `Lamp::reach` as the card does. `--light out.pfm` writes the light itself, for comparing.
 
 ## From a cell to a pixel
 
@@ -1200,6 +1218,9 @@ with the 67 % it chose.
 
 ## Known limits
 
+- True pictures (`still/`) show no smoke, no clouds, no water, no glow round lamps and no patterns on cells yet, and behind a body of glass lies a plain shadow where light would be
+  bundled. What mirrors after a dull surface counts as a little rough, or single points of the sun would take hours to even out (`Rules::soft_spots`). About one ray in a million slips through
+  between two triangles of a round room.
 - Glass is sorted from far to near by sections, not by single panes: within one section a pane may be tinted in the wrong order. And each kind is sorted by itself: first
   the glass of the land, then that of models of boxes, then that of shapes, whichever is nearer.
 - SDL_GPU gives a program no clock on the card, so the times above include the way there and back. `tools/card_clock.cpp` measures without it.

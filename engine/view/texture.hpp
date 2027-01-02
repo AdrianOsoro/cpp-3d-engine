@@ -21,7 +21,7 @@ void must_fit(int width, int height, std::size_t bytes);
 // The image itself, then half as wide and high each time (rounded down, never less than 1), down to a single point. They are mixed as light,
 // not as screen colours: black and white side by side are 188 from far away, as for the eye, and not 128, which would be far too dark.
 // If a side is odd, each new point still takes its fair share of all old ones that it covers.
-std::vector<Image> with_smaller_ones(const Image& image);
+std::vector<Image> with_smaller_ones(Image image);
 
 std::array<float, 3> mean_light(const Image& image);  // red, green and blue of all of it together, as light
 

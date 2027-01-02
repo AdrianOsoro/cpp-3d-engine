@@ -8,13 +8,14 @@
 #include "engine/base/maths.hpp"
 #include "engine/view/halved.hpp"
 #include "engine/view/texture.hpp"
+#include "engine/view/to_byte.hpp"
 
 namespace engine {
 
 namespace {
 
 constexpr float kLargest = 255;
-std::uint8_t byte_of(float share) { return static_cast<std::uint8_t>(std::lround(std::clamp(share, 0.0F, 1.0F) * kLargest)); }
+std::uint8_t byte_of(float share) { return nearest_byte(std::clamp(share, 0.0F, 1.0F) * kLargest); }
 std::uint8_t byte_of_part(float part) { return byte_of(part * 0.5F + 0.5F); }  // from -1 to 1
 float part_of(std::uint8_t byte) { return static_cast<float>(byte) / kLargest * 2 - 1; }
 
