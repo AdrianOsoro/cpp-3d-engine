@@ -1,5 +1,5 @@
 // The light that spreads from cell to cell (voxel/cell_light.hpp) for the land that a WorldLoader holds, in a box that goes with the eye.
-// It is worked out in errands, and the painter gets it in small portions: no frame waits for it.
+// It is worked out in errands, and the painter gets it in small portions, larger ones until it has had everything once: no frame waits for it.
 //
 //   loader.update(eye, velocity);
 //   light.update(eye);
@@ -56,6 +56,7 @@ private:
     LandLightRules rules_;
     std::shared_ptr<Work> work_;
     bool under_way_ = false, settled_ = false;
+    bool fills_ = true;  // until all the land was there once, and the painter had its light
     int top_ = 0, bottom_ = 0;            // of all land seen so far, in sections
     int high_ = 0;                        // of the box
     Int3 low_{}, shown_low_{};            // of the box that was asked for last, and of the one that the painter has

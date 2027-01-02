@@ -22,6 +22,7 @@ namespace {
 constexpr double kStays = 24;               // metres that the eye may go from the middle before the box follows
 constexpr std::size_t kFew = 27;            // so many sections are a change that someone waits to see
 constexpr std::size_t kPortion = 32;       // about so many sections that have come into the box are worked out at once, or a change would wait for all
+constexpr std::size_t kMoreAtStart = 4;     // times as many sections in a frame. The first box has up to 1,024 of them, and all that follows waits for it
 constexpr Int3 kNowhere{1 << 20, 0, 1 << 20};  // a box so far away that it lights nothing here
 }  // namespace
 
@@ -154,7 +155,8 @@ bool LandLight::take_result() {
 // What has entered the box lies at its edge, where nobody looks at it yet, and what has left it lay there. So the box may stay where it was
 // until the painter has everything, and then it moves at once.
 void LandLight::hand_on() {
-    const std::size_t count = work_->changed.size(), next = std::min(handed_on_ + rules_.sections_a_frame, count);
+    const std::size_t most = rules_.sections_a_frame * (fills_ ? kMoreAtStart : 1);
+    const std::size_t count = work_->changed.size(), next = std::min(handed_on_ + most, count);
     const bool all = next == count;
     if (handed_on_ == count && shown_low_ == low_) {
         return;
@@ -177,6 +179,7 @@ bool LandLight::same_land() const {
 }
 
 void LandLight::update(Place eye) {
+    fills_ = fills_ && !(settled_ && loader_.state().all_there());  // as WorldLoader::take_meshes()
     settled_ = false;
     if (!take_result()) {
         return;
