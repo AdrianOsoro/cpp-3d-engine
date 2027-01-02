@@ -215,6 +215,7 @@ private:
         const Kept* shape;
         ShapeHandle handle;
         std::uint32_t first, things;
+        std::uint32_t in_view;  // so many of them, the first ones, are in the picture
         bool only_shadow, no_shadow, clear, holed;
         TextureHandle textures, reliefs;
         std::uint32_t layer;
@@ -239,7 +240,7 @@ private:
     void list();  // what is shown, from groups_
     bool bends(const Kept& shape, const ShapeRun& group);
     bool list_bending(const Kept& shape, const ShapeRun& group, Shown shown);
-    // The first draws `things` of a group's from `from` on, the second those that are `wanted`, a call for each run of them.
+    // The first draws `things` of a group's from `from` on, the second those of its first `things` that are `wanted`, a call for each run of them, the third what the eye sees.
     enum class Reads : std::uint8_t { plain, maps };  // what the corners' program in use asks for: with maps it has MAPPED, see shape.glsl
     struct LevelsWithin {  // of the things of a group, in a map that allows so much
         const Kept& shape;
@@ -259,14 +260,16 @@ private:
     };
     Drawn draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, Bound& bound, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things, std::uint32_t level) const;
     template <typename LevelOf>
-    Drawn draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, Bound& bound, const Shown& shown, Vec3 shift, const Wanted& wanted, const LevelOf& level_of) const;
+    Drawn draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, Bound& bound, const Shown& shown, Vec3 shift, std::uint32_t things, const Wanted& wanted, const LevelOf& level_of) const;
+    Drawn draw_seen(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Reads reads, Bound& bound, const Shown& shown) const;
     // In shapes_levels.cpp:
     void begin_levels();
-    void choose_levels(const Kept& shape, const ShapeRun& group, bool known, bool bent);
+    std::uint32_t choose_levels(const Kept& shape, const ShapeRun& group, bool known, bool bent);
     LevelsWithin levels_within(const Kept& shape, std::uint32_t first, const Allowed& allowed) const { return {.shape = shape, .wholes = wholes_.data() + first, .allowed = allowed, .full = !shape.has_levels() || allowed_pixels_ <= 0}; }
     auto levels_of_eye(std::uint32_t first) const {
         return [levels = levels_.data() + first](std::uint32_t thing) -> std::uint32_t { return levels[thing]; };
     }
+    static Caster ball_of(const Kept& shape, const Placement& at) { return {.middle = at.put(shape.around.middle), .radius = shape.around.radius * largest(at)}; }
     bool seen(const Caster& ball) const;
     bool is_body(const PlacedPane& pane) const;
 
@@ -290,6 +293,7 @@ private:
     struct Picked {
         Whole whole;
         std::uint8_t level = 0;
+        bool hidden = false;
         std::uint32_t thing = 0;
     };
     std::vector<Picked> picked_;

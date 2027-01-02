@@ -4,6 +4,7 @@
 #include <cmath>
 #include <numeric>
 #include <span>
+#include <tuple>
 #include <utility>
 
 #include "engine/card/shapes.hpp"
@@ -105,20 +106,41 @@ void ShapesInView::begin_levels() {
     metres_for_each_ = height_ > 0 ? allowed_pixels_ * 2 * camera_.half_height / height_ : 0;
 }
 
-// Things of the same level go in one call, so they are put one after another. `bent`: each goes alone, and its corners lie in the order in which the things came.
-void ShapesInView::choose_levels(const Kept& shape, const ShapeRun& group, bool known, bool bent) {
+// What the eye sees comes first, and of that what has the same level one after another: so each level is one call, wherever the things stand and in whatever order they
+// came. Only what is seen needs a level for the eye. `bent`: each goes alone, and its corners lie in the order in which the things came. Returns how many are seen;
+// of what bends, nothing, for list_bending() looks at each.
+std::uint32_t ShapesInView::choose_levels(const Kept& shape, const ShapeRun& group, bool known, bool bent) {
     const std::size_t first = order_.size(), many = group.things.size();
     order_.resize(first + many), levels_.resize(first + many, 0), wholes_.resize(first + many);
     std::iota(order_.begin() + static_cast<std::ptrdiff_t>(first), order_.end(), 0U);
+    const auto in_picture = [&](std::uint32_t i) { return !group.only_shadow && (bent || seen(ball_of(shape, group.things[i].at))); };
     if (!shape.has_levels() || allowed_pixels_ <= 0) {
-        return;
+        if (bent) {
+            return 0;
+        }
+        std::uint32_t front = 0;
+        picked_.clear();
+        for (std::uint32_t i = 0; i < many; ++i) {
+            if (in_picture(i)) {
+                order_[first + front++] = i;
+            } else {
+                picked_.push_back({.whole = {}, .level = 0, .thing = i});
+            }
+        }
+        std::ranges::transform(picked_, order_.begin() + static_cast<std::ptrdiff_t>(first + front), &Picked::thing);
+        return front;
     }
     const Modelled box{.middle = shape.middle, .half = shape.half};
     const std::size_t each = group.bones.size() / many;
     picked_.resize(many);
+    std::uint32_t sum = 0;
     for (std::uint32_t i = 0; i < many; ++i) {
         Picked& one = picked_[i];
-        one = {.whole = box_of(group.things[i].at, bent ? bent_by(group.bones.subspan(i * each, each), box) : box), .level = 0, .thing = i};
+        one = {.whole = box_of(group.things[i].at, bent ? bent_by(group.bones.subspan(i * each, each), box) : box), .level = 0, .hidden = !in_picture(i), .thing = i};
+        if (one.hidden) {
+            continue;
+        }
+        ++sum;
         const Chosen key{.who = known ? group.who[i] : 0, .kind = group.kind_of(i), .level = 0};
         const auto was = known ? std::ranges::lower_bound(chosen_before_, key) : chosen_before_.end();
         const std::uint32_t before = was != chosen_before_.end() && was->who == key.who && was->kind == key.kind ? was->level : 0;
@@ -128,11 +150,12 @@ void ShapesInView::choose_levels(const Kept& shape, const ShapeRun& group, bool 
         }
     }
     if (!bent) {
-        std::ranges::sort(picked_, {}, [](const Picked& one) { return std::pair(one.level, one.thing); });  // not stable_sort(), which asks the heap for room
+        std::ranges::sort(picked_, {}, [](const Picked& one) { return std::tuple(one.hidden, one.level, one.thing); });  // not stable_sort(), which asks the heap for room
     }
     for (std::size_t i = 0; i < many; ++i) {
         order_[first + i] = picked_[i].thing, levels_[first + i] = picked_[i].level, wholes_[first + i] = picked_[i].whole;
     }
+    return bent ? 0 : sum;
 }
 
 std::uint32_t ShapesInView::LevelsWithin::operator()(std::uint32_t thing) const {
