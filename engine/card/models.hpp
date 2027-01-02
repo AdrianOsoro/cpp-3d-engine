@@ -34,8 +34,7 @@ public:
     struct Kept {
         CardBuffer buffer;  // see model.vert
         std::uint32_t boxes = 0, parts = 0, colours = 0, variants = 0;
-        std::uint32_t clear_part = 0;  // the first with glass on it
-        Caster glass{{}, -1};          // all of its glass; the radius is -1 if there is none
+        std::vector<std::pair<std::uint32_t, Caster>> glass;  // the parts that have some, and a ball round that of each
         std::vector<Caster> around;  // each part, as the model has it
     };
     const Kept* find(ModelHandle model) const { return kept_.find(model); }
@@ -55,7 +54,7 @@ public:
 
     // For each picture, in this order. The world's FrameUniform is the first uniform of both stages, and what light.glsl reads is bound.
     // `before`: the picture before has to do with this one, see OldPlaces.
-    void send(SDL_GPUCommandBuffer* buffer, bool before);
+    void send(SDL_GPUCommandBuffer* buffer, const Camera& camera, bool before);
     void draw_solid(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);   // while edges are smoothed over time only those that stand still
     void draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);  // and here the others. The third uniform is that of moved.glsl
     std::span<const PlacedPane> panes() const { return panes_; }  // those with glass, from far to near

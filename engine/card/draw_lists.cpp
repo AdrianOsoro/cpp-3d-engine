@@ -141,6 +141,9 @@ void CardParts::add_panes(CardView& view, const Camera& camera) {
             view.panes.add_thing({.low = panes[i].middle - round, .high = panes[i].middle + round, .kind = kind, .first = i});
         }
     };
+    if (view.framed) {
+        view.panes.add_thing({.low = view.framed->low - camera.eye, .high = view.framed->high - camera.eye, .kind = PaneKind::outline});
+    }
     add(view.models.panes(), PaneKind::model);
     add(view.shapes.panes(), PaneKind::shape);
 }

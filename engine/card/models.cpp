@@ -71,7 +71,7 @@ ModelHandle Models::keep(const BoxModel& model) {
         words.push_back(word({m.rough, m.metal, 0}, 0));
     }
     Kept kept{.buffer = {}, .boxes = static_cast<std::uint32_t>(model.boxes.size()), .parts = static_cast<std::uint32_t>(model.parts.size()), .colours = static_cast<std::uint32_t>(model.colours),
-              .variants = static_cast<std::uint32_t>(model.variants), .around = {}};
+              .variants = static_cast<std::uint32_t>(model.variants), .glass = {}, .around = {}};
     // A ball round those boxes of a part that are `wanted`, or -1 if there are none.
     const auto ball = [&](std::size_t part, const auto& wanted) {
         Vec3 low{1e30F, 1e30F, 1e30F}, high = low * -1;
@@ -97,9 +97,8 @@ ModelHandle Models::keep(const BoxModel& model) {
     };
     for (std::uint32_t part = 0; part < kept.parts; ++part) {
         kept.around.push_back(ball(part, [](const ModelBox&) { return true; }));
-        if (kept.glass.radius < 0) {
-            kept.glass = ball(part, clear);
-            kept.clear_part = part;
+        if (const Caster glass = ball(part, clear); glass.radius >= 0) {
+            kept.glass.emplace_back(part, glass);
         }
     }
     if (kept.boxes > 0) {
@@ -122,7 +121,7 @@ std::uint64_t ModelsInView::content() const {
     return sum;
 }
 
-void ModelsInView::send(SDL_GPUCommandBuffer* buffer, bool before) {
+void ModelsInView::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, bool before) {
     old_.begin(before);
     shown_.clear();
     panes_.clear();
@@ -168,9 +167,19 @@ void ModelsInView::send(SDL_GPUCommandBuffer* buffer, bool before) {
             const std::uint32_t variant = group.variants[i] % shown.model->variants;
             std::memcpy(to + variants_from + (shown.first_thing + i) * sizeof(variant), &variant, sizeof(variant));
         }
-        for (std::uint32_t i = 0; shown.model->glass.radius >= 0 && !shown.only_shadow && i < shown.things; ++i) {
-            const Vec3 middle = group.placements[std::size_t{i} * shown.model->parts + shown.model->clear_part].put(shown.model->glass.middle);
-            panes_.push_back({dot(middle, middle), static_cast<std::uint32_t>(g), i, middle, shown.model->glass.radius});
+        for (std::uint32_t i = 0; !shown.model->glass.empty() && !shown.only_shadow && i < shown.things; ++i) {
+            // All its glass is drawn at once, so its place is the middle of all: a bus has windows at both ends.
+            Vec3 low{1e30F, 1e30F, 1e30F}, high = low * -1;
+            for (const auto& [part, glass] : shown.model->glass) {
+                const Vec3 at = group.placements[std::size_t{i} * shown.model->parts + part].put(glass.middle);
+                low = {std::min(low.x, at.x - glass.radius), std::min(low.y, at.y - glass.radius), std::min(low.z, at.z - glass.radius)};
+                high = {std::max(high.x, at.x + glass.radius), std::max(high.y, at.y + glass.radius), std::max(high.z, at.z + glass.radius)};
+            }
+            const Vec3 middle = (low + high) * 0.5F, half = (high - low) * 0.5F;
+            const float radius = std::max({half.x, half.y, half.z}), far = 0.01F * std::sqrt(dot(middle, middle));  // the picture may be shifted by a part of a pixel
+            if (camera.sees(low - Vec3{far, far, far}, high + Vec3{far, far, far})) {
+                panes_.push_back({dot(middle, middle), static_cast<std::uint32_t>(g), i, middle, radius});
+            }
         }
     }
     SDL_UnmapGPUTransferBuffer(device_, way_.get());

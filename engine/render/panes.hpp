@@ -14,7 +14,7 @@
 
 namespace engine {
 
-enum class PaneKind : std::uint8_t { glass_of_cells, water_of_cells, water_surface, model, shape };
+enum class PaneKind : std::uint8_t { glass_of_cells, water_of_cells, water_surface, model, shape, outline };
 
 struct PlacedPane {  // a thing with glass on it, in the list of its kind: `thing` of the group `shown`
     float distance;  // squared
@@ -26,7 +26,7 @@ struct PlacedPane {  // a thing with glass on it, in the list of its kind: `thin
 struct Pane {
     Vec3 low, high;  // a box round it, from the eye
     PaneKind kind = PaneKind::glass_of_cells;
-    bool is_thing() const { return kind == PaneKind::model || kind == PaneKind::shape; }
+    bool is_thing() const { return kind >= PaneKind::model; }
     std::uint32_t block = 0;             // only of cells: which buffer they lie in
     std::uint32_t first = 0, count = 1;  // in the list of its kind
 };
@@ -36,7 +36,7 @@ bool may_hide(const Pane& front, const Pane& behind);  // false as well if neith
 class PaneOrder {  // kept from picture to picture, for its memory
 public:
     void clear();
-    static void sort_section(std::span<Pane> panes);  // glass and water of one section of cells, from far to near
+    void sort_section(std::span<Pane> panes);  // glass and water of one section of cells, from far to near. At most 64
     void add_section(std::span<const Pane> panes);  // so sorted. The sections come from far to near
     void add_surface(const Pane& pane);           // after all sections
     void add_thing(const Pane& pane);             // a model or a shape; those of each kind from far to near
@@ -49,7 +49,7 @@ private:
         float distance;
         std::size_t after;  // so many of boxes_
     };
-    std::vector<Pane> boxes_, all_;
+    std::vector<Pane> boxes_, all_, late_, groups_;
     std::vector<Placed> things_;
 };
 

@@ -86,7 +86,7 @@ void CardParts::bind_world(const CardView& view, SDL_GPURenderPass* pass) const 
     probes->bind(pass, 11);
 }
 
-bool CardParts::any_after_solid(const CardView& view) const { return !view.panes.empty() || view.framed || !view.line_ends.empty(); }
+bool CardParts::any_after_solid(const CardView& view) const { return !view.panes.empty() || !view.line_ends.empty(); }
 
 void CardParts::draw_after_solid(CardView& view, WorldPass& to, Frames& frames, const Camera& camera) {
     draw_panes(view, to, frames, camera);
@@ -309,12 +309,10 @@ void CardParts::draw_panes(CardView& view, WorldPass& to, Frames& frames, const 
     const std::span<const Pane> panes = view.panes.order();
     const auto is_water = [](const Pane& pane) { return pane.kind == PaneKind::water_of_cells || pane.kind == PaneKind::water_surface; };
     const auto first_glass = static_cast<std::uint32_t>(view.numbers.commands - view.waters.commands().size() - view.glass_commands.size());
-    // Lines are mixed with what lies behind them too, but water hides them and glass does not: so they come after the last water.
+    // Debug lines are mixed with what lies behind them too, but water hides them and glass does not: so they all come after the last water, and those behind
+    // glass that stands behind water are not tinted by it. The outline has its own place.
     const auto lines_at = static_cast<std::size_t>(std::ranges::find_if(panes.rbegin(), panes.rend(), is_water).base() - panes.begin());
     const auto draw_lines = [&] {
-        if (view.framed) {
-            draw_outline(view, to.buffer, to.pass, camera);
-        }
         if (!view.line_ends.empty()) {
             draw_debug(view, to.pass);
         }
@@ -338,7 +336,9 @@ void CardParts::draw_panes(CardView& view, WorldPass& to, Frames& frames, const 
                 SDL_BindGPUGraphicsPipeline(to.pass, programs.glass.get());
             }
         }
-        if (is_water(one)) {
+        if (one.kind == PaneKind::outline) {
+            draw_outline(view, to.buffer, to.pass, camera);
+        } else if (is_water(one)) {
             const NamedWork work(to.buffer, "water");
             view.numbers.calls += view.waters.draw(to.buffer, to.pass, *this, view, camera.eye, one);
         } else if (one.kind == PaneKind::glass_of_cells) {

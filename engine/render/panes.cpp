@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <functional>
 
 namespace engine {
@@ -18,14 +19,14 @@ float distance(const Pane& pane) {
 }
 
 // Some plane across an axis has all of `behind` on its far side, and `front` and the eye on the other. Then no look at `front` meets `behind` first.
+// Asked a hundred thousand times for a picture, so without a branch.
 bool lies_behind(const Pane& behind, const Pane& front) {
-    const Three low = three(behind.low), high = three(behind.high), front_low = three(front.low), front_high = three(front.high);
-    for (std::size_t i = 0; i < 3; ++i) {
-        if ((high[i] <= 0 && high[i] <= front_low[i]) || (low[i] >= 0 && low[i] >= front_high[i])) {
-            return true;
-        }
-    }
-    return false;
+    const auto along = [](float low, float high, float front_low, float front_high) { return static_cast<int>(high <= std::min(front_low, 0.0F)) | static_cast<int>(low >= std::max(front_high, 0.0F)); };
+    return (along(behind.low.x, behind.high.x, front.low.x, front.high.x) | along(behind.low.y, behind.high.y, front.low.y, front.high.y) | along(behind.low.z, behind.high.z, front.low.z, front.high.z)) != 0;
+}
+
+Pane round(const Pane& a, const Pane& b) {
+    return {.low = {std::min(a.low.x, b.low.x), std::min(a.low.y, b.low.y), std::min(a.low.z, b.low.z)}, .high = {std::max(a.high.x, b.high.x), std::max(a.high.y, b.high.y), std::max(a.high.z, b.high.z)}};
 }
 
 // A thing is on the eye's side of a flat pane, or on the other, however far its middle is from the pane's edges. 0: that pane is not flat.
@@ -58,21 +59,60 @@ void PaneOrder::clear() {
 }
 
 void PaneOrder::sort_section(std::span<Pane> panes) {
-    for (std::size_t i = 0; i + 1 < panes.size(); ++i) {
-        const std::span<Pane> left = panes.subspan(i);
-        // Next comes one that hides none of the others. If there is none they go round in a ring, and any will do.
-        const auto next = std::ranges::find_if(left, [&](const Pane& one) { return std::ranges::none_of(left, [&](const Pane& other) { return &other != &one && may_hide(one, other); }); });
-        if (next != left.end()) {
-            std::rotate(left.begin(), next, next + 1);
+    constexpr std::size_t kMost = 64;  // bits. The glass of a section lies in 24 groups at most, and then there is its water
+    panes = panes.first(std::min(panes.size(), kMost));
+    std::array<std::uint64_t, kMost> hides{};  // of each, which others it may hide
+    for (std::size_t i = 0; i < panes.size(); ++i) {
+        for (std::size_t k = 0; k < i; ++k) {  // as may_hide(), for both ways at once
+            const bool is_behind = lies_behind(panes[i], panes[k]), is_before = lies_behind(panes[k], panes[i]);
+            const bool nearer = is_behind == is_before && distance(panes[i]) < distance(panes[k]);
+            hides[i] |= std::uint64_t{!is_behind && (is_before || nearer)} << k;
+            hides[k] |= std::uint64_t{!is_before && (is_behind || !nearer)} << i;
         }
+    }
+    late_.assign(panes.begin(), panes.end());  // as they were told
+    std::uint64_t left = panes.empty() ? 0 : ~std::uint64_t{0} >> (kMost - panes.size());
+    for (Pane& place : panes) {
+        // Next comes one that hides none of the others. If there is none they go round in a ring, and any will do.
+        std::size_t next = static_cast<std::size_t>(std::countr_zero(left));
+        for (std::uint64_t rest = left; rest != 0; rest &= rest - 1) {
+            if (const auto one = static_cast<std::size_t>(std::countr_zero(rest)); (hides[one] & left) == 0) {
+                next = one;
+                break;
+            }
+        }
+        place = late_[next];
+        left &= ~(std::uint64_t{1} << next);
     }
 }
 
 void PaneOrder::add_section(std::span<const Pane> panes) { boxes_.insert(boxes_.end(), panes.begin(), panes.end()); }
 
+// What it may hide comes before it. Whatever stands among that and may hide the surface comes after it, and then so does all that may hide one of those.
 void PaneOrder::add_surface(const Pane& pane) {
-    const auto last = std::ranges::find_if(boxes_.rbegin(), boxes_.rend(), [&](const Pane& one) { return may_hide(pane, one); });
-    boxes_.insert(last.base(), pane);
+    const auto last = std::ranges::find_if(boxes_.rbegin(), boxes_.rend(), [&](const Pane& one) { return may_hide(pane, one); }).base();
+    late_.clear();
+    Pane all;  // round late_
+    std::size_t questions = 100'000;  // a part of a millisecond. After that some far panes may be tinted in the wrong order
+    const auto hides_late = [&](const Pane& one) {
+        if (late_.empty() || lies_behind(one, all)) {
+            return false;
+        }
+        const std::size_t asked = std::min(questions, late_.size());
+        questions -= asked;
+        return std::ranges::any_of(std::span(late_).first(asked), [&](const Pane& late) { return may_hide(one, late); });
+    };
+    auto stays = boxes_.begin();
+    for (auto one = boxes_.begin(); one != last; ++one) {
+        if (!may_hide(pane, *one) && (may_hide(*one, pane) || hides_late(*one))) {
+            all = late_.empty() ? *one : round(all, *one);
+            late_.push_back(*one);
+        } else {
+            *stays++ = *one;
+        }
+    }
+    std::ranges::copy(late_, stays);
+    boxes_.insert(stays, pane);
 }
 
 void PaneOrder::add_thing(const Pane& pane) { things_.push_back({pane, distance(pane), 0}); }
@@ -87,15 +127,38 @@ std::span<const Pane> PaneOrder::order() {
             all_.push_back(pane);
         }
     };
+    // Neighbours in the list are mostly neighbours in the world. So whole groups of them are passed at once, where a box round them says enough.
+    constexpr std::size_t kGroup = 16;
+    groups_.clear();
+    for (std::size_t i = 0; !things_.empty() && i < boxes_.size(); ++i) {
+        if (i % kGroup == 0) {
+            groups_.push_back(boxes_[i]);
+        } else {
+            groups_.back() = round(groups_.back(), boxes_[i]);
+        }
+    }
     std::size_t latest = 0;
     for (Placed& thing : things_) {
         thing.after = boxes_.size();  // the last box that it may hide
-        while (thing.after > 0 && !may_hide(thing.pane, boxes_[thing.after - 1])) {
-            --thing.after;
+        while (thing.after > 0) {
+            const std::size_t group = (thing.after - 1) / kGroup;
+            if ((thing.after % kGroup == 0 || thing.after == boxes_.size()) && lies_behind(thing.pane, groups_[group])) {
+                thing.after = group * kGroup;
+            } else if (!may_hide(thing.pane, boxes_[thing.after - 1])) {
+                --thing.after;
+            } else {
+                break;
+            }
         }
         // And after all things farther away, unless a box that may hide it stands between.
-        while (thing.after < latest && !may_hide(boxes_[thing.after], thing.pane)) {
-            ++thing.after;
+        while (thing.after < latest) {
+            if (thing.after % kGroup == 0 && thing.after + kGroup <= latest && lies_behind(groups_[thing.after / kGroup], thing.pane)) {
+                thing.after += kGroup;
+            } else if (!may_hide(boxes_[thing.after], thing.pane)) {
+                ++thing.after;
+            } else {
+                break;
+            }
         }
         latest = std::max(latest, thing.after);
     }

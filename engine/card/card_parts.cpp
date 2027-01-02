@@ -72,7 +72,7 @@ void CardParts::draw(CardView& view, const Camera& camera, std::span<const DrawI
         flush(buffer);
         send_lists(view, buffer);
         const bool before = view.smoother && view.smoother->old_camera() != nullptr;
-        view.models.send(buffer, before);
+        view.models.send(buffer, camera, before);
         view.shapes.send(buffer, camera, before);
         add_panes(view, camera);
         view.numbers.things_stiff = view.shapes.stiff();
