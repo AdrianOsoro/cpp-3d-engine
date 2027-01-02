@@ -17,7 +17,9 @@ constexpr float kCreptBy = 0.01f;      // metres in that time: who goes farther 
 constexpr float kCarried = 0.5f;       // of its weight
 constexpr float kBalanced = 0.025f;    // metres a second squared that are left of lift and weight: a boat is within a millimetre of where it floats at rest
 constexpr float kHangs = 0.1f;         // so much slower has to be what only hangs
-constexpr float kCreeps = 0.0005f;     // metres or radians a second: a spring that is slower has done its work
+constexpr float kGains = 0.001f;       // metres a second: by so much it may be faster in the second half of that time than in the first. Who lies on a slope of 1 : 2500 without friction is
+constexpr float kFull = 0.99f;         // of its strength: a motor or a brake that gives so much has no more
+constexpr float kCreeps = 0.0005f;     // metres or radians a second: a spring or a motor that is slower has done its work
 }  // namespace
 
 // In order of their slots: the solver's result depends on the order in which it takes them.
@@ -33,7 +35,8 @@ void World::is_gone(std::uint32_t slot) {
 void World::wake(BodyId id) {
     const std::uint32_t slot = bodies_[id.slot].lead;
     wake_group(slot);
-    bodies_[slot].still = 0;
+    Body& b = bodies_[slot];
+    b.still = 0, b.rests = b.where, b.since = 0, b.half = 0;
 }
 
 void World::wake_group(std::uint32_t slot) {
@@ -45,7 +48,8 @@ void World::wake_group(std::uint32_t slot) {
         if (one.group != group) {
             return false;
         }
-        bodies_[one.slot].asleep = false, bodies_[one.slot].still = 0;
+        Body& b = bodies_[one.slot];
+        b.asleep = false, b.still = 0, b.rests = b.where, b.since = 0, b.half = 0;
         awake_.push_back(one.slot);
         return true;
     });
@@ -119,17 +123,23 @@ void World::note_places() {
 }
 
 // Who is slow is not at rest yet: a ball at the top of its flight is slow as well, and a stone in empty space. Something has to hold an island.
-void World::find_holds() {
+void World::find_holds(float seconds) {
     held_.assign(bodies_.size(), Held::by_nothing);
     restless_.assign(bodies_.size(), 0);
-    const auto hold = [&](std::uint32_t slot, Held by) {
-        Held& is = held_[island(slot)];
-        is = std::max(is, by);
-    };
+    lifted_.assign(bodies_.size(), {});
+    for (const std::uint32_t i : moving_) {
+        const Body& b = bodies_[i];
+        Lifted& all = lifted_[island(i)];
+        all.by = all.by + b.rises * (1 / b.per_kilo), all.goes = all.goes + b.velocity * (1 / b.per_kilo), all.mass += 1 / b.per_kilo;
+    }
     const auto stands = [&](std::uint32_t slot) { return bodies_[slot].per_kilo == 0; };
     for (const Contact& c : contacts_) {
-        if (stands(c.a) != stands(c.b) && std::any_of(c.point.begin(), c.point.begin() + c.count, [](const Contact::Point& p) { return p.push > 0; })) {
-            hold(stands(c.a) ? c.b : c.a, Held::by_contacts);
+        if (stands(c.a) == stands(c.b) || !active(stands(c.a) ? c.b : c.a)) {
+            continue;
+        }
+        Lifted& all = lifted_[island(stands(c.a) ? c.b : c.a)];
+        for (const Contact::Point& p : std::span(c.point).first(static_cast<std::size_t>(c.count))) {
+            all.stands = all.stands + p.given * ((stands(c.a) ? 1 : -1) / seconds), all.touches = all.touches || p.push > 0;
         }
     }
     for (const std::uint32_t i : joint_order_) {
@@ -137,70 +147,81 @@ void World::find_holds() {
         if (!j.alive) {
             continue;  // it has just broken
         }
-        const bool brakes = j.motor.strength > 0 && j.motor.speed == 0, drives = j.motor.strength > 0 && j.motor.speed != 0;
         const std::uint32_t moves = stands(j.a) ? j.b : j.a;
+        const bool turns = j.kind == JointKind::ball, brakes = j.motor.strength > 0 && j.motor.speed == 0, drives = j.motor.strength > 0 && j.motor.speed != 0;
+        const bool does_all = brakes || drives ? (turns ? length(j.twist) : std::abs(j.drive)) > kFull * j.motor.strength * j.part : false;
         if (stands(j.a) || stands(j.b)) {
-            hold(moves, brakes ? Held::by_contacts : Held::by_joints);  // friction in a joint is as good as friction on a floor
+            Held& is = held_[island(moves)];
+            is = std::max(is, brakes && !does_all ? Held::by_contacts : Held::by_joints);  // a brake that could do more holds as well as friction on a floor
         }
+        const bool hardly = j.kind != JointKind::ball && j.kind != JointKind::weld && std::abs(speed_along(bodies_[j.a], bodies_[j.b], j.ready.free)) < kCreeps;
         const bool at_end = j.motor.speed > 0 ? j.measure >= j.high : j.measure <= j.low;
-        const bool springs = j.spring.hertz > 0 && std::abs(speed_along(bodies_[j.a], bodies_[j.b], j.ready.free)) > kCreeps;
-        if ((drives && !at_end) || springs) {
+        if ((drives && !at_end && !(does_all && hardly)) || (j.spring.hertz > 0 && !hardly)) {  // a motor that does all it can and gets nowhere is stopped
             restless_[island(moves)] = 1;
         }
     }
-    if (alone_.empty()) {
-        return;
-    }
-    // Water, a wind or a net hold as well as a floor does, if they carry at least half of the weight: what bobs or is pressed on is never quite balanced. But
-    // nothing rubs there, and whoever sleeps at the end of a bob lies too high for ever. So they fall asleep in a step in which lift and weight come to
-    // nothing and they hardly rise or sink: a bob passes the right height as well, but fast.
-    lifted_.assign(bodies_.size(), {});
+    // A floor holds if it bears half of the weight, or water, a wind or a net if they do or both together: what bobs or is pressed on is never quite balanced. Who
+    // only leans on a wall is not held by it. In water nothing rubs, and whoever sleeps at the end of a bob lies too high for ever. So they fall asleep in a step
+    // in which lift and weight come to nothing and they hardly rise or sink: a bob passes the right height as well, but fast.
+    const Vec3 g = rules_.gravity;
     for (const std::uint32_t i : moving_) {
-        const Body& b = bodies_[i];
-        Lifted& all = lifted_[island(i)];
-        all.by = all.by + b.rises * (1 / b.per_kilo), all.goes = all.goes + b.velocity * (1 / b.per_kilo), all.mass += 1 / b.per_kilo;
-    }
-    for (const std::uint32_t i : moving_) {
-        if (i != island(i) || held_[i] != Held::by_nothing) {
+        if (i != island(i)) {
             continue;
         }
-        const Vec3 rises = lifted_[i].by * (1 / lifted_[i].mass), g = rules_.gravity;
-        if (dot(rises, g) < -kCarried * dot(g, g)) {
+        const Lifted& all = lifted_[i];
+        const Vec3 stands_by = all.stands * (1 / all.mass), rises = all.by * (1 / all.mass) + stands_by;
+        const float enough = -kCarried * dot(g, g);
+        if (all.touches && dot(stands_by, g) <= enough) {
+            held_[i] = Held::by_contacts;
+        } else if (held_[i] == Held::by_nothing && g != Vec3{} && dot(rises, g) < enough) {
             held_[i] = Held::by_forces;
             const Vec3 up = g * (-1 / length(g));  // a breeze may push it aside meanwhile
-            const float left = std::abs(dot(rises + g, up)), climbs = std::abs(dot(lifted_[i].goes, up)) / lifted_[i].mass;
+            const float left = std::abs(dot(rises + g, up)), climbs = std::abs(dot(all.goes, up)) / all.mass;
             restless_[i] = restless_[i] != 0 || left > kBalanced || climbs > kHangs * kStill ? 1 : 0;
         }
     }
 }
 
 bool World::lies_still(const Body& b, Held held) const {
-    const float fast = length(b.velocity) + length(b.spin) * b.reach, slow = kStill * std::sqrt(size_of(b));
-    const Quat by = back(b.rests.turn) * b.where.turn;
-    const float turned = b.solid.shape == Shape::ball ? 0 : 2 * length(Vec3{by.x, by.y, by.z});  // a ball that spins where it lies goes nowhere
-    const float gone = length(b.where.at - b.rests.at) + turned * b.reach;
+    const float fast = length(b.velocity) + length(b.spin) * b.reach, faster = std::sqrt(size_of(b)), slow = kStill * faster;
     const bool jointed = b.family != UINT32_MAX;
+    const Quat by = back(b.rests.turn) * b.where.turn;
+    const float turned = b.solid.shape == Shape::ball && !jointed ? 0 : 2 * length(Vec3{by.x, by.y, by.z});  // a ball that spins where it lies goes nowhere
+    const float gone = length(b.where.at - b.rests.at) + turned * b.reach;
+    // Slow as it is, it may be about to go: down a gentle slope, or back from the end of a swing. The way in each half is compared, and not the speed at two moments:
+    // in a pile everyone trembles by some millimetres a second and gets nowhere.
+    float gains = 0;
+    if (b.since >= kStillFor && b.half > 0 && b.since > b.half) {
+        const float early = 1 / b.half, late = 1 / (b.since - b.half);
+        const Quat one = b.halfway.turn * back(b.rests.turn), two = b.where.turn * back(b.halfway.turn);
+        const auto spun = [](const Quat& q) { return Vec3{q.x, q.y, q.z} * (q.w < 0 ? -2.0f : 2.0f); };
+        gains = length((b.where.at - b.halfway.at) * late - (b.halfway.at - b.rests.at) * early);
+        gains += b.solid.shape == Shape::ball && !jointed ? 0 : length(spun(two) * late - spun(one) * early) * b.reach;
+    }
     switch (held) {
         case Held::by_nothing: return fast == 0;
-        case Held::by_joints: return fast < slow * kHangs && gone < kCreptBy * size_of(b);  // or a pendulum with a small swing would stop
+        case Held::by_joints: return fast < slow * kHangs && gains < kGains * kHangs * faster && gone < kCreptBy * size_of(b);  // or a pendulum with a small swing would stop
         case Held::by_forces: return fast < slow || (jointed && gone < kTrembles);  // what a breeze drives over a lake so slowly may stop
         case Held::by_contacts: break;
     }
     // Slow, or going nowhere: where a joint wants one thing and an edge another, a hand may tremble for ever.
-    return (fast < slow && gone < std::max(kCreptBy * size_of(b), kRoundedOff * b.reach)) || (jointed && gone < kTrembles);
+    return (fast < slow && gains < kGains * faster && gone < std::max(kCreptBy * size_of(b), kRoundedOff * b.reach)) || (jointed && gone < kTrembles);
 }
 
 void World::fall_asleep(float seconds) {
     if (rules_.exact || !rules_.sleep) {
         return;
     }
-    find_holds();
+    find_holds(seconds);
     for (const std::uint32_t i : moving_) {
         Body& b = bodies_[i];
         const std::uint32_t root = island(i);
         b.since += seconds;
+        if (b.half == 0 && b.since >= kStillFor / 2) {
+            b.halfway = b.where, b.half = b.since;
+        }
         if (const bool still = b.sleeps && lies_still(b, held_[root]); !still || b.since >= kStillFor) {
-            b.still = still ? b.still + seconds : 0, b.rests = b.where, b.since = 0;  // anew, or whoever waits for others creeps too far in the end
+            b.still = still ? b.still + seconds : 0, b.rests = b.where, b.since = 0, b.half = 0;  // anew, or whoever waits for others creeps too far in the end
         } else {
             b.still += seconds;
         }

@@ -1001,17 +1001,19 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   lengths go with it, speeds with its root. So a heap a 64th as large, or 64 times, ends the same to the last bit if its steps are an 8th or 8 times as long
   (`engine_rigid_sizes_test`). `Rules::finest` and `coarsest` are the ends of that, 2 mm and 4 m thick. What no scale can do is make up for long steps: small things fall and rock
   faster, so ten dice of 1 cm press each other together by nearly three of their edges at 60 steps a second, and by a 20th of one at 600. What
-  hangs on joints keeps the scale of a metre, for which the numbers of the joints were chosen: with contacts of its own scale seven times as many piles of people tore somebody apart. The same test found that a grain which flies at a floor could leave it with a hundred million times its energy.
+  hangs on joints keeps the scale of a metre, for which the numbers of the joints were chosen: with contacts of its own scale seven times as many piles of people tore somebody apart. The same test found that a grain which flies at a floor could leave it with a hundred million times its energy. That is mended for loose bodies; small things on joints may still gain some.
 - **The physics is held against the world outside.** `engine_measured_motion_test` and `engine_measured_grip_test` write a table: what was measured or follows exactly, its
   source, and what comes out with 60, 240 and 960 steps a second. At 240 a block slides and a ball rolls down a slope to 0.3 %, a top goes round to 0.1 %, a brick that rocks
   strikes the floor to 0.1 %, and stones of a metre fall as fast as the exact solution says to 1 %. What is not yet right is marked as known, with the reason, in the
   `.cmake` files beside them: the widest swings of a pendulum, tyres other than a summer tyre, and strips of cloth that hold against bending.
 - **Sleep takes no motion away.** Whoever was slower than 5 cm a second for half a second used to be stopped, and so was a ball at the top of its flight on a small moon, a stone
-  that drifts through empty space and a gate that opens slowly. Now an island has to be held by something: it lies on what never moves, hangs on it, or a force carries it as water does. Nobody in it may have gone
-  farther than 1 cm in that time (times its size, see above), no motor in it may still want to turn and no spring be on its way, and what only hangs has to be ten times slower.
+  that drifts through empty space and a gate that opens slowly. Now an island has to be held by something: what never moves bears at least half of its weight, it hangs on that, or a force carries it as water does. Who only leans on a wall is not held.
+  Nobody in it may have gone farther than 1 cm in that time (times its size, see above), nor be faster by a millimetre a second in its second half than in the first: so a block that
+  starts to slide at 0.02 m/s2 goes on, and only one on a slope gentler than 1 : 2500 without friction is stopped. No spring in it may be on its way and no motor still get on; a motor that pushes
+  against a stone with all it has may sleep. What only hangs has to be ten times slower.
   What water or a wind carries may be on its way at up to 5 cm a second as before, but sleeps only where it floats at rest, to a millimetre, and not at the end of a bob.
   What nothing holds sleeps only if it stands still altogether (`engine_rigid_sleep_test`). `Setup::sleeps = false` keeps one body awake and `Rules::sleep = false` all. A pendulum
-  whose swing is almost gone still stops; `World::report()` counts the joules.
+  whose swing is almost gone still stops, if it is never faster than 5 mm a second; `World::report()` counts the joules.
 - **A force wakes what sleeps, but not for ever.** `World::carry` on a sleeping body used to do nothing, and said so only in a comment. Now it wakes the body, and
   one that its friction holds falls asleep again after half a second. From then on the same force in every step, to 0.1 m/s2, lets it sleep: what changes less would
   not keep it awake either. Pools, cars and nets leave sleepers alone, so they push with `World::carry_awake`, which is not compared: else a crate afloat in a
