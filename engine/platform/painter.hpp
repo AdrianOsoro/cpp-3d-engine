@@ -2,8 +2,10 @@
 // This header brings nothing of engine/voxel along, so that a game without cells can draw too. See screen.hpp.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -83,14 +85,17 @@ public:
     // and their down is y, or z on floors. A painter that cannot draw them shows the plain colour.
     virtual void use_patterns(const Patterns&) {}
     // The same for whoever has made their smaller ones beside the frames, so that no frame waits for that.
+    // Throws std::invalid_argument if one has not even its largest.
     virtual void use_ready_patterns(const PatternLevels& all) {
+        const auto largest = [](const auto& levels) {
+            if (levels.empty()) {
+                throw std::invalid_argument("a pattern without a picture");
+            }
+            return levels.front();
+        };
         Patterns patterns;
-        for (const std::vector<Image>& levels : all.images) {
-            patterns.images.push_back(levels.front());
-        }
-        for (const std::vector<Relief>& levels : all.reliefs) {
-            patterns.reliefs.push_back(levels.front());
-        }
+        std::ranges::transform(all.images, std::back_inserter(patterns.images), largest);
+        std::ranges::transform(all.reliefs, std::back_inserter(patterns.reliefs), largest);
         use_patterns(patterns);  // one that has no use for the smaller ones
     }
     virtual MeshHandle keep(const Mesh& mesh) = 0;

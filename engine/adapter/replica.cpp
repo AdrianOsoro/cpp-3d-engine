@@ -307,11 +307,10 @@ std::vector<engine::Look> Appearance::looks_of(std::span<const std::string> name
 }
 
 // Stones of a centimetre and a half, as in the roads of Melbourne; and the same ones under a coat of paint.
-engine::Patterns RegionFolder::patterns() {
+engine::Patterns RegionFolder::patterns(engine::Jobs& jobs) {
     constexpr std::array<engine::Grain, 2> kGrains{{{.stones = 270, .uneven = 0.35F, .gaps = 0.4F, .spots = 0.12F}, {.stones = 270, .uneven = 0.12F, .gaps = 0.3F, .spots = 0.15F}}};
     constexpr std::array kCoverings{engine::make_bricks, engine::make_stones, engine::make_planks, engine::make_concrete, engine::make_plaster};
     std::array<engine::Patterns, kGrains.size() + kCoverings.size()> each;
-    engine::Jobs jobs;  // of its own, for this once: the first picture waits for it
     jobs.for_each(each.size(), [&](std::size_t i) {
         if (i < kGrains.size()) {
             engine::add_level(each[i], engine::make_grain(kGrains[i]));

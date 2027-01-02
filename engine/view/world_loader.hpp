@@ -52,7 +52,7 @@ public:
     virtual std::vector<Look> looks_of(std::span<const std::string> names) = 0;
     virtual std::vector<Material> materials() = 0;
     virtual std::vector<Water> waters() { return {}; }  // what Material::water means
-    virtual Patterns patterns() { return {}; }  // what Material::pattern means. Asked for only once, while other threads ask for anything else
+    virtual Patterns patterns(Jobs&) { return {}; }  // what Material::pattern means, made by these threads. Asked for only once, while others ask for anything else
     // What each name is to a body that walks into it. Everything is an obstacle if the game does not say otherwise.
     virtual std::vector<Feel> feels_of(std::span<const std::string> names) { return std::vector<Feel>(names.size(), Feel::solid); }
     // Names that cells with these names may get in play, such as the open door for a closed one. They get their numbers and
@@ -70,7 +70,7 @@ struct LoadRules {
     double ahead = 6;          // seconds: what will be needed so soon is loaded now
     double spare = 48;         // metres more in every direction, for turning round
     std::size_t memory = 1'000'000'000;    // bytes of cells and meshes together. Detail gives way when they would not fit
-    std::size_t upload_a_frame = 1'000'000;  // bytes of meshes handed to the painter in one frame, or one mesh if larger
+    std::size_t upload_a_frame = 1'000'000;  // bytes of meshes handed to the painter in one frame, or one mesh if larger.
     std::size_t errands = 0;                 // how many go on at once; 0 means two for each thread
 };
 

@@ -199,6 +199,27 @@ void test_sight() {
         }
     }
     CHECK(seen > 1000 && seen < 199000);
+    // Boxes that end exactly on a plane are seen, and those a hair beyond it are not. With a view of a right angle both ways the numbers
+    // are whole, so that nothing is rounded.
+    for (const Vec3 forward : {Vec3{0, 0, -1}, Vec3{0, 0, 1}, Vec3{1, 0, 0}, Vec3{-1, 0, 0}}) {
+        Camera camera;
+        camera.forward = forward;
+        camera.right = cross(forward, {0, 1, 0});
+        camera.nearest = 0.5F;
+        const Sight sight(camera);
+        // Places in the picture: to the right, up, and away from the eye. The box round them reaches half a metre each way.
+        const auto both = [&](float right, float up, float away) {
+            const Vec3 middle = camera.right * right + camera.up * up + forward * away, half{0.5F, 0.5F, 0.5F};
+            const bool answer = camera.sees(middle - half, middle + half);
+            CHECK(sight.sees(middle - half, middle + half) == answer);
+            return answer;
+        };
+        CHECK(both(0, 0, 0) && !both(0, 0, -1e-6F));  // the nearest
+        for (const float side : {-1.0F, 1.0F}) {
+            CHECK(both(11 * side, 0, 10) && !both(11.000001F * side, 0, 10));
+            CHECK(both(0, 11 * side, 10) && !both(0, 11.000001F * side, 10));
+        }
+    }
 }
 
 // A plain day that stays as it is when the engine's own becomes prettier or later: these tests are about shapes, and their numbers fit

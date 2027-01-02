@@ -68,6 +68,9 @@ std::vector<Relief> with_smaller_ones(Relief relief) {
 
 PatternLevels with_smaller_ones(Patterns patterns, Jobs& jobs) {
     const std::size_t images = patterns.images.size();
+    if (!patterns.reliefs.empty() && patterns.reliefs.size() != images) {
+        throw std::invalid_argument("patterns need a relief each, or none at all");
+    }
     PatternLevels out{std::vector<std::vector<Image>>(images), std::vector<std::vector<Relief>>(patterns.reliefs.size())};
     jobs.for_each(images + patterns.reliefs.size(), [&](std::size_t i) {
         if (i < images) {

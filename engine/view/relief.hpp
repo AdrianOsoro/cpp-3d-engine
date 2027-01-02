@@ -40,6 +40,7 @@ struct PatternLevels {
     std::vector<std::vector<Image>> images;
     std::vector<std::vector<Relief>> reliefs;
 };
+// Throws std::invalid_argument if there are reliefs, but not one for each picture.
 PatternLevels with_smaller_ones(Patterns patterns, Jobs& jobs);
 
 }  // namespace engine

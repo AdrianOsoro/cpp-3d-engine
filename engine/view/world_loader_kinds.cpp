@@ -10,6 +10,14 @@
 
 namespace engine {
 
+namespace {
+
+// Each works on one pattern and holds some 20 MB for it, for a moment and beside LoadRules::memory: with four the peak is 160 MB for the patterns
+// of the city, of which 74 stay until the painter has them. With all sixteen of a processor it was 280, and hardly sooner.
+constexpr unsigned kPatternThreads = 4;
+
+}  // namespace
+
 // Looks and all else for the names that have none yet, unless the first `needed` have theirs. Holds up whoever calls it; kinds_mutex must be held.
 std::shared_ptr<const WorldLoader::Kinds> WorldLoader::make_kinds(Shared& shared, WorldSource& source, std::size_t needed) {
     std::shared_ptr<const Kinds> kinds;
@@ -83,10 +91,8 @@ void WorldLoader::make_patterns(Shared& shared, WorldSource& source) {
     auto patterns = std::make_shared<PatternLevels>();
     std::string problem;
     try {
-        if (Patterns made = source.patterns(); !made.images.empty()) {
-            Jobs jobs;  // of its own: nobody else waits for anything as long as this
-            *patterns = with_smaller_ones(std::move(made), jobs);
-        }
+        Jobs jobs(kPatternThreads);  // of its own: nobody else waits for anything as long as this
+        *patterns = with_smaller_ones(source.patterns(jobs), jobs);
     } catch (const std::exception& error) {
         problem = std::string("no patterns on what is drawn: ") + error.what();
     }
