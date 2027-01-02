@@ -180,6 +180,7 @@ private:
     bool is_among_vehicles(const Passerby& walker) const;
     Pose next_pose(const Passerby& walker, bool is_new) const;
     bool runs_into_a_vehicle(const Passerby& walker, const Pose& next) const;
+    bool holds_up_a_vehicle(const Passerby& walker) const;
     void walk_on(Passerby& walker);
     void order_walker(Passerby& walker, bool is_new);
     void spawn_walkers(const Watcher& watcher);

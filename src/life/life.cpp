@@ -1029,6 +1029,15 @@ Body Life::walking_body(const Passerby& w, double along, double size) const {
     return body;
 }
 
+// Does one stand right before them that may need the place where they are?
+bool Life::holds_up_a_vehicle(const Passerby& w) const {
+    const Body me{w.pose.at, w.pose.along_x, w.pose.along_z, 0, kWalkerSize, kWalkerSize};
+    return network_.is_real() && std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
+        const Bodies b = traffic_.bodies(v);
+        return v.speed <= 0 && distance(b.vehicle.middle, me.middle) < 20 && (touch(b.vehicle, me, kStopsBefore) || (b.trailer && touch(*b.trailer, me, kStopsBefore)));
+    });
+}
+
 void Life::advance(Passerby& w) {
     const Walkway& way = walkways_.all()[static_cast<std::size_t>(w.way)];
     const auto stand = [&] { w.waited += kStepSeconds; };
@@ -1058,11 +1067,7 @@ void Life::advance(Passerby& w) {
         if (!may_go) {
             stand();
             // A bus that turns here may need the place where they stand, and wait for them as they for it.
-            if (network_.is_real() && w.waited > kGivesUp && std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
-                    const Bodies b = traffic_.bodies(v);
-                    const Body me{w.pose.at, w.pose.along_x, w.pose.along_z, 0, kWalkerSize, kWalkerSize};
-                    return v.speed <= 0 && distance(b.vehicle.middle, me.middle) < 20 && (touch(b.vehicle, me, kStopsBefore) || (b.trailer && touch(*b.trailer, me, kStopsBefore)));
-                })) {
+            if (w.waited > kGivesUp && holds_up_a_vehicle(w)) {
                 w.waits_for = -1;
                 w.direction = -w.direction;
                 w.waited = 0;
@@ -1080,6 +1085,10 @@ void Life::advance(Passerby& w) {
     const double next = w.along + w.direction * pace * kStepSeconds;
     if (is_shut(w.way, w.along, next)) {
         stand();
+        if (w.waited > kGivesUp && holds_up_a_vehicle(w)) {  // which may stand between the gates, and then they never shut
+            w.direction = -w.direction;
+            w.waited = 0;
+        }
         return;
     }
     if (way.crossing || network_.is_real() || w.setting != Setting::city) {
