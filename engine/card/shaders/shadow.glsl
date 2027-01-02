@@ -136,10 +136,6 @@ vec2 lit_in_map(sampler2DArray maps, int i, vec3 at, vec2 steep, vec2 next, bool
     }
     return vec2(lit, known);
 }
-float lit_in_map(sampler2DArray maps, int i, vec3 at, vec2 steep, vec2 next, bool one_face) {  // as if the sun were a point
-    vec2 none = vec2(0.0);
-    return lit_in_map(maps, i, at, steep, next, one_face, Cone(vec2(0.0), 1.0, 1e9), none).x;
-}
 
 // Where a point lies on the plan of map `i`, counted from the eye.
 vec3 on_plan(int i, vec3 from_eye) { return vec3(dot(from_eye, sun_right[i].xyz), dot(from_eye, sun_up[i].xyz), dot(from_eye, sun_away[i].xyz)); }
@@ -228,11 +224,33 @@ vec3 hidden_by_far(sampler2DArray maps, int i, vec3 at, vec2 steep, bool one_fac
 #endif
 
 #ifdef SHADOW_BLOCKS_AT
-// How much of the sun's disc is seen past what is far and what is close by. `about`: a bit for each map, from `i` on, in whose blocks something far is.
-float lit_by_disc(sampler2DArray maps, int i, int last, vec3 from_eye, vec2 steep, vec2 next_steep, bool of_model, Cone cone, int about) {
-    const float metres = texel_of(maps, i), turned = sun_wide.y > 0.0 ? 6.2831853 * fract(grain(gl_FragCoord.xy) + sun_wide.y) : 0.0;
-    vec2 far = vec2(0.0);
-    const vec2 close = lit_in_map(maps, i, on_plan(i, from_eye) + sun_shift[i].xyz, steep, next_steep, of_model, cone, far);
+// Whether something is about that is far: a bit for each map, from `i` on, in whose blocks it is. kOpen: nothing at all is nearer to the sun there, not even something
+// low. kCovered: everything there is far before the point.
+//
+// What is so high that half a block of one map does not reach to the rim of its ellipse is asked of the next map. So each has to answer only for some heights, and
+// the face on which the point lies, which is higher to one side, does not count as something high.
+const int kOpen = -1, kCovered = -2;
+int anything_far(sampler2DArray maps, int i, int last, vec3 from_eye, Cone cone) {
+    const float block = block_of(maps);
+    float from = cone.far;
+    int about = 0;
+    bool open = false;
+    vec2 before = vec2(0.0);
+    for (int k = 0; i + k <= last; ++k) {
+        const vec2 found = before_in_blocks(maps, i + k, on_plan(i + k, from_eye) + sun_shift[i + k].xyz);
+        open = open || (k == 0 && found.x < 0.0);
+        if (found.x > from) {
+            about |= 1 << k;
+            before = found;
+        }
+        from = max(from, 0.5 * block * texel_of(maps, i + k) / (sun_wide.x * cone.whole));
+    }
+    return before.y > cone.far ? kCovered : about == 0 && open ? kOpen : about;
+}
+
+// How much of the sun's disc is seen past what is far and what is close by. `close`: what lit_in_map() says, and `far` too.
+float lit_by_disc(sampler2DArray maps, int i, int last, vec3 from_eye, vec2 steep, bool of_model, Cone cone, int about, vec2 close, vec2 far) {
+    const float turned = sun_wide.y > 0.0 ? 6.2831853 * fract(grain(gl_FragCoord.xy) + sun_wide.y) : 0.0;
     for (int k = 0; i + k <= last; ++k) {
         if ((about >> k & 1) != 0) {
             const bool wider = k == 0 && i < last;  // what is only just far is found in the 4 x 4 texels of the next map round the point
@@ -245,14 +263,14 @@ float lit_by_disc(sampler2DArray maps, int i, int last, vec3 from_eye, vec2 stee
     }
     const float high = far.x / far.y, half_wide = high * sun_wide.x * cone.whole;
     int best = i;
-    float texel = metres;
-    while (best < last && half_wide > kWidest * texel) {
-        texel = texel_of(maps, ++best);
+    while (best < last && half_wide > kWidest * texel_of(maps, best)) {
+        ++best;
     }
-    vec3 hidden = hidden_by_far(maps, best, on_plan(best, from_eye) + sun_shift[best].xyz, steep, of_model, cone, high, turned);
-    const float to_wider = best < last ? smoothstep(0.8 * kWidest, kWidest, half_wide / texel) : 0.0;
-    if (to_wider > 0.0) {
-        hidden = mix(hidden, hidden_by_far(maps, best + 1, on_plan(best + 1, from_eye) + sun_shift[best + 1].xyz, steep, of_model, cone, high, turned), to_wider);
+    // Near the end of what one map is good for, it fades into the next.
+    const float to_wider = best < last ? smoothstep(0.8 * kWidest, kWidest, half_wide / texel_of(maps, best)) : 0.0;
+    vec3 hidden = vec3(0.0);
+    for (int k = 0; k < (to_wider > 0.0 ? 2 : 1); ++k) {
+        hidden += (k == 0 ? 1.0 - to_wider : to_wider) * hidden_by_far(maps, best + k, on_plan(best + k, from_eye) + sun_shift[best + k].xyz, steep, of_model, cone, high, turned);
     }
     // Under something far a map does not show what is close by. There it is taken to be as it is beside it, or the sun would shine into a house at the
     // edge of a tower's shadow. What lies nearest to the point counts most.
@@ -263,82 +281,58 @@ float lit_by_disc(sampler2DArray maps, int i, int last, vec3 from_eye, vec2 stee
 
 // How much of the sun map `i` lets through, and the wider ones after it up to `last`, which are asked about what is far.
 float lit_through(sampler2DArray maps, int i, int last, vec3 from_eye, vec3 normal, vec3 next, bool of_model) {
-    const vec2 steep = steepness(i, normal, of_model), next_steep = steepness(i, next, of_model);
-    const vec3 here = on_plan(i, from_eye) + sun_shift[i].xyz;
+    const vec2 steep = steepness(i, normal, of_model);
+    Cone cone = Cone(vec2(0.0), 1.0, 1e9);  // nothing is far
 #ifdef SHADOW_BLOCKS_AT
+    int about = 0;
     if (sun_wide.x > 0.0) {
-        // What is so high that half a block of one map does not reach to the rim of its ellipse is asked of the next map. So each has to answer only for some
-        // heights, and the face on which the point lies, which is higher to one side, does not count as something high.
-        const Cone cone = cone_of(i, texel_of(maps, i));
-        const float block = block_of(maps);
-        float from = cone.far;
-        int about = 0;
-        vec2 before = vec2(0.0);
-        for (int k = 0; i + k <= last; ++k) {
-            const vec2 found = before_in_blocks(maps, i + k, k == 0 ? here : on_plan(i + k, from_eye) + sun_shift[i + k].xyz);
-            if (k == 0 && found.x < 0.0) {
-                about = -1;  // nothing is nearer to the sun there, not even something low
-            }
-            if (found.x > from) {
-                about = max(about, 0) | 1 << k;
-                before = found;
-            }
-            from = max(from, 0.5 * block * texel_of(maps, i + k) / (sun_wide.x * cone.whole));
-        }
+        cone = cone_of(i, texel_of(maps, i));
+        about = anything_far(maps, i, last, from_eye, cone);
         if (about < 0) {
-            return 1.0;
-        }
-        if (before.y > cone.far) {
-            return 0.0;  // everything there is far before the point
-        }
-        if (about > 0) {
-            return lit_by_disc(maps, i, last, from_eye, steep, next_steep, of_model, cone, about);
+            return about == kOpen ? 1.0 : 0.0;
         }
     }
 #endif
-    return lit_in_map(maps, i, here, steep, next_steep, of_model);
+    vec2 far = vec2(0.0);
+    const vec2 close = lit_in_map(maps, i, on_plan(i, from_eye) + sun_shift[i].xyz, steep, steepness(i, next, of_model), of_model, cone, far);
+#ifdef SHADOW_BLOCKS_AT
+    if (about != 0) {
+        return lit_by_disc(maps, i, last, from_eye, steep, of_model, cone, about, close, far);
+    }
+#endif
+    return close.x;
 }
-
-float lit_by_land(int i, vec3 from_eye, vec3 normal, vec3 next, bool of_model) { return lit_through(sun_maps, i, int(sun_reach.w) - 1, from_eye, normal, next, of_model); }
 
 // `m`: which of the moving maps. Nearly everywhere nothing that moves is near, and nothing has to be looked up.
-float lit_by_moving(int m, vec3 here, vec3 from_eye, vec3 normal, vec3 next, bool of_model) {
-    const vec4 area = moving_area[m];
-    if (any(lessThan(here.xy, area.xy)) || any(greaterThan(here.xy, area.zw))) {
-        return 1.0;
-    }
-    return lit_through(moving_maps, kLandMaps + m, kLandMaps + kMovingMaps - 1, from_eye, normal, next, of_model);
-}
+bool may_be_moving(int m, vec3 here) { return all(greaterThanEqual(here.xy, moving_area[m].xy)) && all(lessThanEqual(here.xy, moving_area[m].zw)); }
 
 // Both go from the finest map to the widest, take the first one that reaches the point, and let it fade into the next one near its rim.
-// Further away than all maps reach nothing lies in a shadow.
+// Further away than all maps reach nothing lies in a shadow. They ask in a loop and not in two places, for the card's programs would double with it.
 float land_lets_through(vec3 from_eye, vec3 normal, vec3 next, bool of_model) {
-    const int maps = int(sun_reach.w);
-    for (int i = 0; i < maps; ++i) {
+    const int last = int(sun_reach.w) - 1;
+    float lit = 0.0, left = 1.0;  // `left`: how much is still to be said
+    for (int i = 0; i <= last && left > 0.0; ++i) {
         const float out_there = out_on(i, on_plan(i, from_eye));
-        if (out_there < sun_reach.y) {
-            const float lit = lit_by_land(i, from_eye, normal, next, of_model), to_next = smoothstep(sun_reach.x, sun_reach.y, out_there);
-            if (to_next == 0.0) {
-                return lit;
-            }
-            return mix(lit, i + 1 < maps ? lit_by_land(i + 1, from_eye, normal, next, of_model) : 1.0, to_next);
+        if (out_there < sun_reach.y || left < 1.0) {
+            const float to_next = left < 1.0 ? 0.0 : smoothstep(sun_reach.x, sun_reach.y, out_there);
+            lit += (left - to_next) * lit_through(sun_maps, i, last, from_eye, normal, next, of_model);
+            left = to_next;
         }
     }
-    return 1.0;
+    return lit + left;
 }
 float moving_lets_through(vec3 from_eye, vec3 normal, vec3 next, bool of_model) {
     const vec3 here = on_plan(kLandMaps, from_eye);  // all of them keep to the sun as it stands now
-    for (int m = 0; m < kMovingMaps; ++m) {
+    float lit = 0.0, left = 1.0;
+    for (int m = 0; m < kMovingMaps && left > 0.0; ++m) {
         const float out_there = out_on(kLandMaps + m, here);
-        if (out_there < sun_reach.y) {
-            const float lit = lit_by_moving(m, here, from_eye, normal, next, of_model), to_next = smoothstep(sun_reach.x, sun_reach.y, out_there);
-            if (to_next == 0.0) {
-                return lit;
-            }
-            return mix(lit, m + 1 < kMovingMaps ? lit_by_moving(m + 1, here, from_eye, normal, next, of_model) : 1.0, to_next);
+        if (out_there < sun_reach.y || left < 1.0) {
+            const float to_next = left < 1.0 ? 0.0 : smoothstep(sun_reach.x, sun_reach.y, out_there);
+            lit += (left - to_next) * (may_be_moving(m, here) ? lit_through(moving_maps, kLandMaps + m, kLandMaps + kMovingMaps - 1, from_eye, normal, next, of_model) : 1.0);
+            left = to_next;
         }
     }
-    return 1.0;
+    return lit + left;
 }
 
 // `normal`: of the flat face itself. `round`: of what it only is a part of. The face bends to `round` here, and so about as far again to the next one.
