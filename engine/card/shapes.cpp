@@ -103,7 +103,7 @@ void ShapesInView::list() {
         const std::size_t first = casters_.size();
         choose_levels(*shape, group, known, bent);
         Shown shown{.shape = shape, .handle = group.shape, .first = static_cast<std::uint32_t>(first), .things = static_cast<std::uint32_t>(group.things.size()), .only_shadow = group.only_shadow, .no_shadow = group.no_shadow, .clear = group.clear, .holed = group.holed,
-                          .textures = group.textures, .reliefs = group.reliefs, .layer = layer, .maps = group.maps, .moves = all_.programs().moving && known, .surrounds = group.surrounds, .stays = group.stays != 0 && !bent};
+                          .textures = group.textures, .reliefs = group.reliefs, .layer = layer, .maps = group.maps, .moves = all_.programs().moving && known, .surrounds = group.surrounds, .stays = group.stays != 0 && !bent, .placed = group.things};
         if (bent && list_bending(*shape, group, shown)) {
             continue;
         }
@@ -122,11 +122,12 @@ void ShapesInView::list() {
         for (std::uint32_t thing = 0; shown_[i].clear && !shown_[i].only_shadow && thing < shown_[i].things; ++thing) {
             const Caster& ball = casters_[shown_[i].first + thing];
             if (seen(ball)) {
-                panes_.push_back({dot(ball.middle, ball.middle), i, thing});
+                const Kept& shape = *shown_[i].shape;  // what bends has no box: it says only how it lies at rest
+                panes_.push_back({dot(ball.middle, ball.middle), i, thing, ball.middle, ball.radius, shape.skin.corners ? kHoldsNothing : into_box(shown_[i].placed[order_[shown_[i].first + thing]].at, shape.low, shape.high)});
             }
         }
     }
-    std::ranges::sort(panes_, {}, [](const Pane& pane) { return std::tuple(-pane.distance, pane.shown, pane.thing); });  // as they came where they are equally far. stable_sort() would ask the heap for room
+    std::ranges::sort(panes_, {}, [](const PlacedPane& pane) { return std::tuple(-pane.distance, pane.shown, pane.thing); });  // as they came where they are equally far. stable_sort() would ask the heap for room
 }
 
 // Every view asks for what its own last picture showed, however many others have been drawn since, and however often the shape has changed.
@@ -181,6 +182,9 @@ void ShapesInView::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, bool
     all_.begin();
     for (const ShapeRun& group : groups_) {
         all_.send_changes(buffer, group.shape);
+        if (group.clear) {
+            all_.look_whether_closed(group.shape);
+        }
     }
     skins_.begin(before);
     begin_levels();
@@ -344,13 +348,18 @@ void ShapesInView::draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pas
 void ShapesInView::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) { draw_all(buffer, pass, false); }
 void ShapesInView::draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) { draw_all(buffer, pass, true); }
 
-void ShapesInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
-    if (panes_.empty()) {
-        return;
-    }
+// A body of glass counts once where a look goes into it: its front stands for both sides. Only who is in the glass itself sees no front of it. Of what bends nothing but a ball round it is known.
+bool ShapesInView::is_body(const PlacedPane& pane) const {
+    const Shown& shown = shown_[pane.shown];
+    const Kept& shape = *shown.shape;
+    const bool within = shape.skin.corners ? dot(pane.middle, pane.middle) < pane.radius * pane.radius : holds(pane.into, {});
+    return shape.is_closed(levels_[shown.first + pane.thing]) && !shown.maps->fades && !(shape.solid && within);
+}
+
+void ShapesInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::size_t first, std::size_t count) {
     const NamedWork work(buffer, "shapes of glass");
     const CardPipeline* bound = nullptr;
-    const auto draw_one = [&](const Pane& pane, const CardPipeline& with, Reads reads) {
+    const auto draw_one = [&](const PlacedPane& pane, const CardPipeline& with, Reads reads) {
         if (std::exchange(bound, &with) != &with) {
             SDL_BindGPUGraphicsPipeline(pass, with.get());
             bind_things(pass, reads);
@@ -359,13 +368,13 @@ void ShapesInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* p
         const Drawn drawn = draw_run(buffer, pass, reads, shown_[pane.shown], {}, pane.thing, 1, levels_[shown_[pane.shown].first + pane.thing]);
         triangles_ += drawn.triangles, calls_ += drawn.calls;
     };
-    for (const Pane& pane : panes_) {
+    for (const PlacedPane& pane : std::span(panes_).subspan(first, count)) {
         const MapPictures* const maps = shown_[pane.shown].maps;
         if (maps == nullptr) {
             draw_one(pane, all_.programs().clear, Reads::plain);
             continue;
         }
-        if (maps->both_sides) {  // right for all that is not folded: what looks away lies behind what does not
+        if (maps->both_sides && !is_body(pane)) {  // right for all that is not folded: what looks away lies behind what does not
             draw_one(pane, all_.programs().mapped->clear_back, Reads::maps);
         }
         draw_one(pane, all_.programs().mapped->clear, Reads::maps);

@@ -26,6 +26,7 @@ set(steps_Eye_and_lamp 300)
 set(steps_Falling_boxes 600)
 set(steps_Falling_people 420)  # all lie but the one on the rope
 set(steps_Floating 905)  # all lies still, and the scene has checked how deep
+set(steps_Glass_house 100)  # the door stands open
 set(steps_Guards 3600)  # some were chased, somebody got away, and the scene has checked that nobody was chased unseen
 set(steps_Hills_and_a_bridge 900)
 set(steps_House_without_cells 60)
