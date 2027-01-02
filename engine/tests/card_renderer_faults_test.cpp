@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <limits>
 #include <memory>
 #include <print>
 #include <span>
@@ -225,11 +226,12 @@ constexpr int kStep = 7;  // all takes many times as long
 #else
 constexpr int kStep = 1;
 #endif
+constexpr int kHalf = 154, kEnd = std::numeric_limits<int>::max();  // about half of the calls of a picture with new views; an even number of steps, so that the news go on in turns
 
 // At every single call of a picture, in a game that goes on: all news turn to and fro between 0 and 1, and come with the picture that is called off. Either with
 // views that are there already, or with new ones (`anew`). Beside it plays another one that is told the same and is never refused anything.
-// It does not draw what was called off, so afterwards the two have drawn as many pictures, and the next ones have to be the same.
-void test_all(Card& card, bool smooth, bool anew) {
+// It does not draw what was called off, so afterwards the two have drawn as many pictures, and the next ones have to be the same. Of the calls those from `from` on, and before `to`.
+void test_all(Card& card, bool smooth, bool anew, int from = 0, int to = kEnd) {
     Street street(card, smooth, 2), twin(card, smooth, 2);
     const std::array<Street*, 2> both{&street, &twin};
     const auto in_both = [&](const auto& what) { std::ranges::for_each(both, [&](Street* one) { what(*one); }); };
@@ -246,7 +248,7 @@ void test_all(Card& card, bool smooth, bool anew) {
     if (anew) {  // without an eye, which for as long as the time stands still would keep to what it saw first, see below
         in_both([](Street& one) { std::ranges::for_each(one.both, [](View& view) { view.exposure.reset(); }); });
     }
-    for (int at = 0, n = 1, in_a_row = 0; in_a_row < 2; at += kStep, n = 1 - n) {  // one of the two may ask for more than the other
+    for (int at = from, n = 1, in_a_row = 0; in_a_row < 2 && at < to; at += kStep, n = 1 - n) {  // one of the two may ask for more than the other
         in_both([&](Street& one) {
             one.renderer.change(one.texture, Street::image(n));
             one.renderer.change(one.meshes[2], Street::flag(0.5F * static_cast<float>(n)).corners);
@@ -281,8 +283,8 @@ void test_all(Card& card, bool smooth, bool anew) {
             std::println(stderr, "{}, {} views: {} refused, call {}: picture {} is wrong afterwards", smooth ? "smoothed" : "plain", anew ? "new" : "old", last_refused, at, n);
         }
     }
-    std::println("all that there is, {}, {} views: {} pictures were called off, {} were wrong afterwards, {} only the first one of a new view", smooth ? "smoothed over time" : "not smoothed", anew ? "new" : "old", called_off, wrong, late);
-    CHECK(called_off > 100 / kStep && wrong == 0);
+    std::println("all that there is, {}, {} views, from call {} on: {} pictures were called off, {} were wrong afterwards, {} only the first one of a new view", smooth ? "smoothed over time" : "not smoothed", anew ? "new" : "old", from, called_off, wrong, late);
+    CHECK(wrong == 0 && (to == kEnd ? called_off > 100 / kStep : called_off == (to - from) / kStep));
 }
 
 // The same from the beginning, where a renderer also makes what it needs only once. Each game takes long, so not every call is refused here.
@@ -361,6 +363,6 @@ int main(int argc, char** argv) {
     }
     keep_driver_loaded();
     the_card = card.get();
-    static constexpr std::array<Part, 9> kParts{{{"few", [] { test(*the_card); }}, {"all", [] { test_all(*the_card, false, false); }}, {"all_new_views", [] { test_all(*the_card, false, true); }}, {"all_smoothed", [] { test_all(*the_card, true, false); }}, {"all_smoothed_new_views", [] { test_all(*the_card, true, true); }}, {"beginning", [] { test_beginning(*the_card, false); }}, {"beginning_smoothed", [] { test_beginning(*the_card, true); }}, {"first_smoothed", [] { test_first(*the_card); }}, {"old_light", [] { test_back_to_old_light(*the_card); }}}};
+    static constexpr std::array<Part, 11> kParts{{{"few", [] { test(*the_card); }}, {"all", [] { test_all(*the_card, false, false); }}, {"all_new_views_1", [] { test_all(*the_card, false, true, 0, kHalf); }}, {"all_new_views_2", [] { test_all(*the_card, false, true, kHalf); }}, {"all_smoothed", [] { test_all(*the_card, true, false); }}, {"all_smoothed_new_views_1", [] { test_all(*the_card, true, true, 0, kHalf); }}, {"all_smoothed_new_views_2", [] { test_all(*the_card, true, true, kHalf); }}, {"beginning", [] { test_beginning(*the_card, false); }}, {"beginning_smoothed", [] { test_beginning(*the_card, true); }}, {"first_smoothed", [] { test_first(*the_card); }}, {"old_light", [] { test_back_to_old_light(*the_card); }}}};
     run_parts(kParts, argc, argv);
 }

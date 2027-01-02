@@ -194,9 +194,18 @@ endif()
 # What all programs that draw have in common.
 get_property(on_card GLOBAL PROPERTY ENGINE_ON_CARD)
 add_library(engine_names_heard MODULE tests/names_heard.cpp)
-add_test(NAME engine_names_arrive COMMAND ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -DHEARD=$<TARGET_FILE:engine_names_heard> -DCARD=$<TARGET_FILE:engine_card_test>
-  "-DPROGRAMS=${on_card}" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
-set_tests_properties(engine_names_arrive PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+set(names_parts 5)
+set(hear_names ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -DHEARD=$<TARGET_FILE:engine_names_heard> -DCARD=$<TARGET_FILE:engine_card_test>
+  -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/names_arrive -DPARTS=${names_parts})
+set(name_tests engine_names_arrive)
+foreach(part RANGE 1 ${names_parts})
+  add_test(NAME engine_names_arrive_${part} COMMAND ${hear_names} "-DPROGRAMS=${on_card}" -DPART=${part} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
+  list(APPEND name_tests engine_names_arrive_${part})
+  set_tests_properties(engine_names_arrive_${part} PROPERTIES FIXTURES_SETUP engine_names_heard)
+endforeach()
+add_test(NAME engine_names_arrive COMMAND ${hear_names} "-DPROGRAMS=${on_card}" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
+set_tests_properties(engine_names_arrive PROPERTIES FIXTURES_REQUIRED engine_names_heard)
+set_tests_properties(${name_tests} PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 
 # The whole game by written lists. story: a new world, a stair, a door, saving, and all still there after a new start. trouble:
 # something goes wrong in the middle of the game, and nothing is lost. They need the regions that scripts/fly.sh makes, and a graphics card.

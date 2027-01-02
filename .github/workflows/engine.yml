@@ -68,8 +68,9 @@ jobs:
           path: /tmp/ccache
           key: compiled-${{ matrix.preset }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: compiled-${{ matrix.preset }}-
+      # For any PC, as what is given to others, and not for the processor that is in this machine: GitHub's differ, and what one has compiled another could not use.
       - name: Configure
-        run: cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        run: cmake --preset ${{ matrix.preset }} -DFOR_ANY_PC=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }} ${{ matrix.target && format('--target {0}', matrix.target) }}
       - name: How much was compiled before
@@ -103,9 +104,10 @@ jobs:
           path: /tmp/ccache
           key: compiled-renderer-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: compiled-renderer-
+      # For any PC: see the job `test`.
       - name: Configure
         run: |
-          cmake --preset release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --preset release -DFOR_ANY_PC=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --preset debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       # engine_lab and engine_card are named because without SDL3 or glslc there are no such targets: then this fails instead of building less.
       - name: Build
