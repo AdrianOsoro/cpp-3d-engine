@@ -2,6 +2,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <format>
 #include <memory>
@@ -13,6 +14,7 @@
 #include "engine/platform/bindings.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/fake_stage.hpp"
+#include "engine/tests/parts.hpp"
 #include "engine/tools/lab/lab.hpp"
 
 using namespace engine;
@@ -176,48 +178,50 @@ void test_words() {
     CHECK(seen[3].boxes == seen[0].boxes && seen[4].boxes == 0 && seen[5].boxes == seen[0].boxes);
 }
 
-// Every scene, two seconds and a half of each, in a file of its own, played again with more threads.
-void test_recording() {
+// Every scene, two seconds and a half of each, in a file of its own, played again with more threads. Three runs share them: this is every third, from `first` on.
+void test_recording(std::size_t first) {
     constexpr int kFrames = kWatched ? 40 : 150;
     const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("lab_keys_test_" + std::to_string(getpid()));
     std::filesystem::create_directories(folder);
     LoopRules rules{.title = "Lab", .actions = lab::kKeys, .record = folder / "lab.game"};
+    std::vector<std::size_t> chosen;
+    for (std::size_t scene = first; scene < lab::scenes().size(); scene += 3) {
+        chosen.push_back(scene);
+    }
+    // From the last to the first: 2 and soon after it 5 would be scene 25, but 5 and then 2 can only be two scenes.
+    std::ranges::reverse(chosen);
     std::vector<std::string> keys;
-    for (std::size_t scene = 0; scene < lab::scenes().size(); ++scene) {
-        keys.push_back(scene == 0 ? "" : std::format("scene {}", scene + 1));
+    for (const std::size_t scene : chosen) {
+        keys.push_back(std::format("scene {}", scene + 1));
         keys.insert(keys.end(), kFrames, "");
     }
     const std::vector<Seen> seen = play(keys, 1.0 / 60, rules);
     rules.record.clear();
-    for (std::size_t scene = 0; scene < lab::scenes().size(); ++scene) {
+    for (std::size_t i = 0; i < chosen.size(); ++i) {
         FakeStage stage;
         FakeClock clock;
         Jobs jobs(4);
         Errands errands(0);
         Loop loop(stage, clock, jobs, errands, rules);
         const lab::Options options;  // the first scene: the recording says which it was
-        std::unique_ptr<Seen> last;
+        std::unique_ptr<Seen> last;  // in the first file is what the lab opens with
         struct Watched final : lab::Lab {
-            Watched(Host& host, const lab::Options& chosen, std::unique_ptr<Seen>& to) : Lab(host, chosen), last(to) {}
+            Watched(Host& host, const lab::Options& wanted, std::unique_ptr<Seen>& to) : Lab(host, wanted), last(to) {}
             ~Watched() override { last = std::make_unique<Seen>(Seen{std::string(scene()), steps(), state()}); }
             std::unique_ptr<Seen>& last;
         };
-        CHECK(loop.replay([&](Host& host) { return std::make_unique<Watched>(host, options, last); }, folder / (scene == 0 ? "lab.game" : std::format("lab_{}.game", scene + 1))) == 0);
-        const Seen& then = seen[scene * (kFrames + 1) + kFrames];
-        CHECK(last->scene == then.scene && last->steps == then.steps && last->steps > kFrames * 4 / 5 && last->state == then.state);
+        CHECK(loop.replay([&](Host& host) { return std::make_unique<Watched>(host, options, last); }, folder / std::format("lab_{}.game", i + 2)) == 0);
+        const Seen& then = seen[i * (kFrames + 1) + kFrames];
+        std::println("{}: {} steps and {:016x} then, {} and {:016x} again", then.scene, then.steps, then.state, last->steps, last->state);
+        CHECK(last->scene == lab::scenes()[chosen[i]]->name && last->scene == then.scene && last->steps == then.steps && last->steps > kFrames * 4 / 5 && last->state == then.state);
     }
     std::filesystem::remove_all(folder);
 }
 
 }  // namespace
 
-int main() {
-    test_recording();
-    test_stand_still();
-    test_slow_motion();
-    test_again();
-    test_scenes();
-    test_take_part();
-    test_words();
+int main(int argc, char** argv) {
+    static constexpr std::array<Part, 9> kParts{{{"recording_1", [] { test_recording(0); }}, {"recording_2", [] { test_recording(1); }}, {"recording_3", [] { test_recording(2); }}, {"stand_still", test_stand_still}, {"slow_motion", test_slow_motion}, {"again", test_again}, {"scenes", test_scenes}, {"take_part", test_take_part}, {"words", test_words}}};
+    run_parts(kParts, argc, argv);
     std::println("the lab's keys: all good");
 }
