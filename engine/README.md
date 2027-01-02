@@ -738,8 +738,8 @@ scripts/fastest.sh ship     # build/ship, for any PC since about 2013
 ```
 
 builds the programs so that they write down what they do, plays the city, the lab and many things with them for some minutes, and builds them anew with
-what was learnt and with everything linked as one. Against the preset `release` the land is there 13 % sooner, and meshes, cloth and drawing many things
-take 4 to 9 % less. It costs a whole build, 11 minutes with three at once, so daily work stays with `release`. What was learnt lies in
+what was learnt and with everything linked as one. Against the preset `release` meshes, cloth and drawing many things take 4 to 9 % less, and the program is
+15 % smaller. It costs two builds and the playing, about half an hour with three at once, so daily work stays with `release`. What was learnt lies in
 `build/profile`; with `--again` it is used once more, which is good enough while the code changes a little.
 
 Results stay the same to the last bit, as in every other build. To show it there is `engine_fingerprint`, one number each for the cells, the meshes and the
