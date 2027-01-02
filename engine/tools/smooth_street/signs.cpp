@@ -33,7 +33,14 @@ constexpr std::array<Sign, 17> kSigns{{
     {"board", "MELBOURNE"},
 }};
 
+// What sells in a station, without the name of anybody.
+constexpr std::array<std::string_view, 12> kSmallShops{"COFFEE", "NEWSAGENT", "SUSHI", "FLOWERS", "DONUTS", "SHOE REPAIRS", "JUICE BAR", "KEYS CUT", "BAKERY", "BARBER", "PHONES", "NOODLES"};
+constexpr std::array<std::string_view, 6> kPosters{"OPERA", "FOOTY", "JAZZ", "CIRCUS", "ART", "COMEDY"};
+
 }  // namespace
+
+std::span<const std::string_view> small_shops() { return kSmallShops; }
+std::span<const std::string_view> posters() { return kPosters; }
 
 std::string_view sign(std::string_view key) {
     const auto found = std::ranges::find(kSigns, key, &Sign::key);

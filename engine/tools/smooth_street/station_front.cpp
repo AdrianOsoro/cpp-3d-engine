@@ -2,7 +2,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <utility>
 
+#include "engine/tools/smooth_street/fronts.hpp"
+#include "engine/tools/smooth_street/letters.hpp"
+#include "engine/tools/smooth_street/sight.hpp"
+#include "engine/tools/smooth_street/signs.hpp"
 #include "engine/tools/smooth_street/station.hpp"
 
 namespace street {
@@ -65,20 +71,50 @@ void tower(Solid& to, const Front& f, float wide) {
     slab(to, Stuff::render_plain, f, kPier, wide - kPier, kSecond + 4.4F, kSecond + 4.9F, 0.22F);
 }
 
-// Shops: a wall of glass between piers, set back, and a board over it.
-void shops(Solid& to, const Front& f, float wide, float foot, int bays, float pier) {
-    const float step = wide / static_cast<float>(bays), top = foot + 3.3F;
-    for (int i = 0; i < bays; ++i) {
-        const float x = static_cast<float>(i) * step, left = x + pier / 2, right = x + step - pier / 2;
-        const std::array<Hole, 1> hole{{{left, right, foot + 0.35F, top}}};
-        const Front low = f.moved(0, 0, 0);
-        // The wall about the hole is written out here, for its foot lies lower than where the front begins.
-        box(to, Stuff::base_stone, low, {x, foot - 0.8F, -0.6F}, {left, top, 0.05F}, kNoBack | kNoBottom | kNoTop);
-        box(to, Stuff::base_stone, low, {right, foot - 0.8F, -0.6F}, {x + step, top, 0.05F}, kNoBack | kNoBottom | kNoTop);
-        box(to, Stuff::base_stone, low, {left, foot - 0.8F, -0.6F}, {right, foot + 0.35F, -0.25F}, kNoBack | kNoBottom | kNoSides);
-        sash(to, low, hole[0], {.frame = Stuff::green_iron, .glass = i % 3 == 1 ? Stuff::window : Stuff::station_glass, .columns = 3, .rows = 1, .back = 0.5F});
-        slab(to, Stuff::render_plain, low, x, x + step, top, kFirst, 0.02F);
+// A poster in its case, its middle at the front's place. What it shows is made up.
+void poster(Solid& to, const Front& f, std::uint32_t seed) {
+    constexpr std::array<std::array<Stuff, 2>, 5> kPapers{{{Stuff::sign_red, Stuff::sign_white}, {Stuff::sign_blue, Stuff::sign_yellow}, {Stuff::sign_white, Stuff::black}, {Stuff::sign_yellow, Stuff::black}, {Stuff::sign_green, Stuff::sign_white}}};
+    const auto& [paper, ink] = kPapers[static_cast<std::size_t>(chance(seed, 60) * 4.99F)];
+    box(to, Stuff::dark_steel, f, {-0.36F, -0.52F, 0}, {0.36F, 0.52F, 0.05F}, kNoBack), box(to, paper, f, {-0.32F, -0.48F, 0.05F}, {0.32F, 0.48F, 0.053F}, kNoBack);
+    write(to, ink, f.moved(0, 0.26F, 0.053F), posters()[static_cast<std::size_t>(chance(seed, 61) * 0.999F * static_cast<float>(posters().size()))], 0.10F, 0.002F);
+    for (int i = 0; i < 3; ++i) {  // lines too small to read, and a shape above them
+        const float y = -0.40F + 0.06F * static_cast<float>(i);
+        box(to, ink, f, {-0.25F, y, 0.053F}, {0.25F - 0.3F * chance(seed + static_cast<std::uint32_t>(i), 62), y + 0.02F, 0.055F}, kNoBack);
     }
+    turned(to, ink, {.at = f(0.10F * (chance(seed, 63) - 0.5F), 0, 0.053F), .right = f.right, .up = f.out, .out = f.up * -1}, {{0.15F, 0}, {0.15F, 0.002F}, {0, 0.002F}}, 20);
+}
+
+// Shops between piers of bluestone, and over their veranda a row of low windows as high as the falling street leaves room for.
+void shops(Solid& to, const Front& f, float wide, float foot, int bays, float pier, std::uint32_t seed) {
+    constexpr float kShop = 3.35F;
+    const float step = wide / static_cast<float>(bays), over = foot + 4.1F;
+    FrontStyle how;
+    how.wall = Stuff::base_stone;
+    for (int i = 0; i < bays; ++i) {
+        const std::uint32_t own = seed * 31 + static_cast<std::uint32_t>(i);
+        const float x = static_cast<float>(i) * step, left = x + pier / 2, right = x + step - pier / 2;
+        for (const auto& [from, into] : {std::pair{x, left}, {right, x + step}}) {
+            box(to, Stuff::base_stone, f, {from, foot - 0.8F, -0.6F}, {into, foot + kShop, 0.05F}, kNoBack | kNoBottom);
+        }
+        box(to, Stuff::base_stone, f, {left, foot - 0.8F, -0.6F}, {right, foot + 0.02F, 0}, kNoBack | kNoBottom | kNoSides);
+        shop_front(to, f.moved(left, foot, 0), {.wide = right - left, .high = kShop + 0.3F, .name = small_shops()[static_cast<std::size_t>(chance(own, 64) * 0.999F * static_cast<float>(small_shops().size()))], .seed = own}, how);
+        if (chance(own, 65) < 0.7F) {
+            poster(to, f.moved(x + step, foot + 1.55F, 0.05F), own);
+        }
+        // The wall above, in courses, and a window in each bay.
+        const float room = kFirst - 0.25F - over, half = std::min((right - left) / 2, 1.5F), middle = x + step / 2;
+        const Front wall = f.moved(x, over - 0.75F, 0);
+        const Hole hole{middle - x - half, middle - x + half, 1.05F, 0.75F + std::min(room, 2.6F), std::min(0.45F, room * 0.3F)};
+        pierced(to, Stuff::render, Stuff::render_plain, wall, step, kFirst - over + 0.75F, std::array{hole}, 0.3F);
+        sash(to, wall, hole, {.frame = Stuff::green_iron, .glass = Stuff::station_glass, .columns = 4, .rows = room > 2 ? 2 : 1, .back = 0.28F});
+        arch_band(to, Stuff::render_plain, wall, hole, 0.22F, 0.10F, 5);
+        slab(to, Stuff::render, f, x - pier / 2, x + pier / 2, over - 0.2F, kFirst - 0.2F, 0.14F);
+        streaks(to, f, left, right, kFirst - 0.2F, 0.9F, 0.016F);
+        if (i % 2 == 0) {  // rain from the roof goes down here
+            bar(to, Stuff::green_iron, f(x + pier / 2 + 0.1F, kHigh - 0.8F, 0.11F), f(x + pier / 2 + 0.1F, over - 0.3F, 0.11F), 0.055F, 8);
+        }
+    }
+    slab(to, Stuff::render_plain, f, 0, wide, kFirst - 0.22F, kFirst + 0.12F, 0.22F);
 }
 
 // A roof over the footpath on brackets, as its outline was measured: as deep as the footpath but for a metre.
@@ -139,7 +175,7 @@ void build_long_front(Solid& to, const Land& land) {
             const Front own = f.moved(x, 0, 0);
             const Point middle = from + unit(into - from) * static_cast<double>(x + step / 2);
             const auto foot = static_cast<float>(land.height(middle - kAlongSwanston) - kStationLevel);
-            shops(to, own, step, foot, part.tower ? 1 : std::max(1, static_cast<int>(std::lround(step / 4.15F))), 0.9F);
+            shops(to, own, step, foot, part.tower ? 1 : std::max(1, static_cast<int>(std::lround(step / 4.15F))), 0.9F, static_cast<std::uint32_t>(-part.from * 10) + static_cast<std::uint32_t>(i));
             veranda(to, own, step, foot, static_cast<float>(part.v) + (part.from > -112 ? 2.0F : 3.0F));
         }
         crown(to, f, wide, part.tower);

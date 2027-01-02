@@ -74,15 +74,104 @@ Solid stud_tile() {
     }
     return out;
 }
-Solid fallen_leaves(std::uint32_t seed) {
+// In the gutter they lie close, as the wind leaves them; in the middle of the street one here and one there.
+Solid fallen_leaves(std::uint32_t seed, std::uint32_t many, float wide, float deep) {
     Solid out;
-    for (std::uint32_t i = 0; i < 44; ++i) {
+    for (std::uint32_t i = 0; i < many; ++i) {
         const auto lot = [&](std::uint32_t kind) { return chance(seed * 977 + i, kind); };
-        const float x = 1.6F * (lot(1) - 0.5F), z = 0.55F * lot(2) * lot(2), a = 6.28F * lot(3), half = 0.022F + 0.032F * lot(4), lift = 0.010F * lot(5);
+        const float x = wide * (lot(1) - 0.5F), z = deep * lot(2) * lot(2), a = 6.28F * lot(3), half = 0.022F + 0.032F * lot(4), lift = 0.010F * lot(5);
         const Vec3 along{std::cos(a) * half, lift, std::sin(a) * half}, side{-std::sin(a) * half * 0.62F, 0.003F, std::cos(a) * half * 0.62F}, at{x, 0.011F + lift, z};
         face(out, Stuff::dead_leaves, {at - along, at - along * 0.3F + side, at + along * 0.35F + side * 0.9F, at + along, at + along * 0.35F - side * 0.9F, at - along * 0.3F - side});
     }
     return out;
+}
+
+// Studs where one steps off the kerb to cross: two rows that follow it, tile by tile along a line that is everywhere as far from the road.
+void lay_studs(Stamp& studs, const Land& land) {
+    constexpr double kTile = 0.3, kWalks = 15.5, kWide = 1.6, kReach = 25;
+    const auto belongs = [&](Point place) {
+        const double u = std::abs(dot(place - kCrossing, kAlongFlinders)), v = std::abs(dot(place - kCrossing, kAlongSwanston));
+        return (std::abs(u - kWalks) < kWide || std::abs(v - kWalks) < kWide) && std::min(u, v) < kReach && land.under(place).stop > 1;
+    };
+    const auto away = [&](Point place) { return static_cast<double>(land.under(place).road); };
+    const auto uphill = [&](Point place) {  // away from the road
+        constexpr double kStep = 0.15;
+        const Point way{away(place + Point{kStep, 0}) - away(place - Point{kStep, 0}), away(place + Point{0, kStep}) - away(place - Point{0, kStep})};
+        return length(way) > 0.01 ? unit(way) : Point{};
+    };
+    for (const double row : {0.65, 0.95}) {
+        const auto onto_line = [&](Point place) {
+            for (int i = 0; i < 4; ++i) {
+                place = place + uphill(place) * (row - away(place));
+            }
+            return place;
+        };
+        std::vector<Point> laid;
+        const auto is_laid = [&](Point place) { return std::ranges::any_of(laid, [&](Point other) { return length(other - place) < kTile * 0.97; }); };
+        const auto lay = [&](Point place) {
+            const Point out = uphill(place);
+            if (length(out) < 0.5 || std::abs(away(place) - row) > 0.02 || !belongs(place) || is_laid(place)) {
+                return false;
+            }
+            laid.push_back(place);
+            studs.stands.push_back({.at = on(place, land.height(place)), .turn = static_cast<float>(std::atan2(-out.x, -out.z))});
+            return true;
+        };
+        for (double u = -kReach; u <= kReach; u += kTile) {
+            for (double v = -kReach; v <= kReach; v += kTile) {
+                const Point near_by = kCrossing + kAlongFlinders * u + kAlongSwanston * v;
+                if (std::abs(away(near_by) - row) > kTile || !belongs(near_by)) {
+                    continue;
+                }
+                const Point first = onto_line(near_by);
+                if (!lay(first)) {
+                    continue;
+                }
+                for (const double way : {-1.0, 1.0}) {
+                    for (Point at = first;;) {
+                        at = onto_line(at + right_of(uphill(at)) * (way * kTile));
+                        if (!lay(at)) {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// What people drop: a crumpled piece of paper, a cup that was trodden on, a flat receipt.
+Solid litter() {
+    Solid out;
+    const Front f{};
+    turned(out, Stuff::white_paint, f.moved(0.05F, 0.006F, 0.02F), {{0.012F, 0}, {0.034F, 0.012F}, {0.026F, 0.030F}, {0, 0.040F}}, 5, false);
+    turned(out, Stuff::dead_leaves, {.at = f(-0.14F, 0.036F, 0.05F), .right = {0, 0, 1}, .up = {1, 0, 0}, .out = {0, 1, 0}}, {{0, 0}, {0.026F, 0}, {0.035F, 0.095F}}, 9);
+    face(out, Stuff::white_paint, {{0.13F, 0.008F, -0.05F}, {0.13F, 0.009F, 0.04F}, {0.175F, 0.012F, 0.045F}, {0.175F, 0.008F, -0.045F}});
+    return out;
+}
+void drop_litter(Town& to, const Land& land) {
+    Stamp leaves{.name = "strewn leaves", .solid = fallen_leaves(9, 12, 4, 4), .stands = {}, .casts = false}, paper{.name = "litter", .solid = litter(), .stands = {}, .casts = false};
+    constexpr int kHalf = 24;
+    constexpr double kApart = 3.5;
+    for (int i = -kHalf; i <= kHalf; ++i) {
+        for (int j = -kHalf; j <= kHalf; ++j) {
+            const auto lot = [&](std::uint32_t kind) { return chance(static_cast<std::uint32_t>((i + kHalf) * 64 + j + kHalf), 740 + kind); };
+            const Point at = kCrossing + Point{(i + static_cast<double>(lot(0))) * kApart, (j + static_cast<double>(lot(1))) * kApart};
+            const Land::Under under = land.under(at);
+            const bool road = under.road < -0.4F, path = under.road > 0.6F && under.road < 6 && under.stop > 1 && std::abs(land.height(at) - land.level(at)) < 0.01;
+            if (!road && !path) {
+                continue;
+            }
+            const Vec3 place = on(at, road ? land.road_height(at) : land.height(at));
+            if (road && lot(2) < 0.45F) {
+                leaves.stands.push_back({.at = place, .turn = 6.28F * lot(3)});
+            }
+            if (lot(4) < (road ? 0.05F : 0.09F)) {
+                paper.stands.push_back({.at = place, .turn = 6.28F * lot(5), .size = 0.8F + 0.4F * lot(6)});
+            }
+        }
+    }
+    to.stamps.push_back(std::move(leaves)), to.stamps.push_back(std::move(paper));
 }
 
 }  // namespace
@@ -116,7 +205,7 @@ void build_road_things(Town& to, const Land& land) {
         studs{.name = "studs", .solid = stud_tile(), .stands = {}, .casts = false};
     std::array<Stamp, 3> leaves;
     for (std::uint32_t i = 0; i < 3; ++i) {
-        leaves[i] = {.name = "fallen leaves", .solid = fallen_leaves(i + 1), .stands = {}, .casts = false};
+        leaves[i] = {.name = "fallen leaves", .solid = fallen_leaves(i + 1, 44, 1.6F, 0.55F), .stands = {}, .casts = false};
     }
     for (const ShaftCover& one : covers_in(land)) {
         (one.round ? round : square).stands.push_back({.at = on(one.at, land.road_height(one.at)), .turn = kGridTurn});
@@ -163,21 +252,12 @@ void build_road_things(Town& to, const Land& land) {
             }
         }
     }
-    // Studs where one steps off the kerb to cross, in the net of the slabs.
-    constexpr double kTile = 0.3, kWalks = 15.5;
-    for (int i = -90; i <= 90; ++i) {
-        for (int j = -90; j <= 90; ++j) {
-            const double u = (i + 0.5) * kTile, v = (j + 0.5) * kTile;
-            const Point place = kCrossing + kAlongFlinders * u + kAlongSwanston * v;
-            const bool crosses = std::abs(std::abs(u) - kWalks) < 1.6 || std::abs(std::abs(v) - kWalks) < 1.6;
-            if (crosses && std::min(std::abs(u), std::abs(v)) < 25) {
-                const Land::Under under = land.under(place);
-                if (under.road > 0.5F && under.road < 1.1F && under.stop > 1) {
-                    studs.stands.push_back({.at = on(place, land.height(place)), .turn = kGridTurn});
-                }
-            }
-        }
-    }
+    lay_studs(studs, land), drop_litter(to, land);
+    // Farther than some steps away a tile of studs is a tile.
+    const engine::Shape& tile = studs.solid.of(Stuff::stud_yellow);
+    constexpr std::size_t kTileAlone = 30;  // corners of its triangles: a box without its bottom
+    constexpr float kStudHigh = 0.005F;
+    studs.levels[Stuff::stud_yellow] = {.triangles = {tile.triangles.begin(), tile.triangles.begin() + kTileAlone}, .levels = {{.first = 0, .count = kTileAlone, .error = kStudHigh, .seen = kStudHigh}}, .middle = {}, .half = {0.15F, 0.01F, 0.15F}};
     for (Stamp* const stamp : {&round, &square, &drains, &studs, leaves.data(), &leaves[1], &leaves[2]}) {
         to.stamps.push_back(std::move(*stamp));
     }
