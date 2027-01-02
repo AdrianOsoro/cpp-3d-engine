@@ -3,9 +3,12 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
+#include <iterator>
 #include <memory>
 #include <print>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "engine/card/card_renderer.hpp"
@@ -140,6 +143,22 @@ void test_change(Card& card) {
     CHECK(bytes() == first);
 }
 
+// Threads unpack what the card cannot read, and are gone with the next picture.
+void test_threads(Card& card) {
+    const auto threads = [] { return std::distance(std::filesystem::directory_iterator("/proc/self/task"), std::filesystem::directory_iterator()); };
+    CardRenderer renderer(card, 1);
+    const auto draw = [&] { renderer.draw(Snapshot{}, std::array{View{.camera = Camera::looking({0, 0, 3}, {0, 0, 0}, 40, kWide, kWide), .width = kWide, .height = kWide}}), renderer.rgb(ViewId{}); };
+    draw();
+    Jobs alone(1);
+    const PackedTexture relief = packed_texture(Relief{2, 2, {128, 128, 0, 255, 128, 128, 0, 255, 128, 128, 0, 255, 128, 128, 0, 255}}, alone);
+    const auto before = threads();
+    renderer.keep(relief), renderer.keep(relief);
+    const auto while_loading = threads();
+    draw();
+    std::println("threads: {} before, {} while pictures come, {} after", before, while_loading, threads());
+    CHECK(threads() == before && while_loading < before + 2 * static_cast<long>(std::max(1U, std::thread::hardware_concurrency())));
+}
+
 }  // namespace
 
 int main() {
@@ -152,5 +171,6 @@ int main() {
     keep_driver_loaded();
     test(*card);
     test_change(*card);
+    test_threads(*card);
     std::println("packed textures on the card: all good");
 }

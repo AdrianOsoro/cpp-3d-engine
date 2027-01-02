@@ -48,6 +48,7 @@ public:
     TextureHandle keep(const NumberImage& numbers);
     // As it is, if the card reads such blocks, and otherwise with four bytes for each point. A relief always so: its light is worked out from four numbers, which are two layers here.
     TextureHandle keep(const PackedTexture& packed);
+    void loaded() { unpacks_.reset(); }  // what came together is here: the threads that unpacked it may go
     void take_packed(bool wanted) { packed_ = wanted; }  // false: from now on as if the card could not. To compare the two
     // The same, with the smaller ones of each layer made already, see with_smaller_ones().
     TextureHandle keep(std::span<const std::vector<Image>> layers);
@@ -77,7 +78,7 @@ private:
     TextureHandle add(Kept&& made);
     bool change_to(TextureHandle textures, PictureKind kind, const auto& send);
     Kept sent_packed(const PackedTexture& packed);
-    std::unique_ptr<Jobs> unpacks_;  // from the first picture on that the card cannot read packed: a model brings many, and threads for each of them anew would cost more than they win
+    std::unique_ptr<Jobs> unpacks_;  // from the first picture that the card cannot read packed to the next picture that is drawn: a model brings many, and threads for each of them anew would cost more than they win
 
     SDL_GPUDevice* device_;
     static constexpr std::size_t kEdges = 3;  // PictureEdge
