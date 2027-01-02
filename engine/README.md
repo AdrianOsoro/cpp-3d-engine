@@ -830,7 +830,7 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   glass with two surfaces, also if its material asks for both sides; only an open sheet is drawn from both. Metal lets nothing through: clear metal hides what is behind it as far as it is metal.
 - **Lamps are mirrored as brightly as they are.** A single look that meets a small bright thing would leave a speck, so what it brings has an upper end: by day as bright as what is white in the sun, and when the sun has gone
   down four times what the eye still tells from white. Varnish mirrors each lamp that reaches it, and the picture of the surroundings is lit by the 16 lamps nearest to it, varnish there too. `mirror_lamps(false)`, or a tick
-  under "Light" in the lab, leaves all of that out. `engine_card_night_test` has the numbers.
+  under "Light" in the lab, takes the lamps out of varnish and surroundings; things that glow and stand in the picture are mirrored all the same. `engine_card_night_test` has the numbers.
 - **Smooth things mirror the clouds too, not water alone.** With the map of the clouds a small copy of it is made, in ever smaller sizes; the
   rougher a surface, the smaller the size it reads (`mirrored_from` in `shaders/surface.glsl`). Dull ones leave the clouds out: they are lit from
   half the sky at once, and that light knows no clouds. `engine_card_mirrored_clouds_test` holds a picture of a polished floor, upside down,
@@ -1201,7 +1201,8 @@ with the 67 % it chose.
 
 ## Known limits
 
-- Panes that cut through each other are tinted in the wrong order on one side of the cut, and so may a long pane that stands aslant beside another thing: models and shapes are sorted by their middle. Glass that looks
+- Panes that cut through each other are tinted in the wrong order on one side of the cut, and so may a long pane that stands aslant beside another thing: models and shapes that stand beside
+  each other are sorted by their middle. What lies in another thing is right, as far as the box round that one says so: near the rounded end of a glass dome the eye may count as inside. Glass that looks
   to one side and lies in more than four planes of one section is sorted as one. Smoke and sparks come after all panes.
   Debug lines come after the last water, so those behind a pane that stands behind water are not tinted by it. With glass all round, the order has been tried in a lab scene and in worlds of chance, not in a large city.
 - True pictures (`still/`) show no smoke, no clouds, no water, no glow round lamps and no patterns on cells yet, and behind a body of glass lies a plain shadow where light would be

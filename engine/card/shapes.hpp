@@ -66,7 +66,9 @@ public:
         Skins::Kept skin;  // only of a shape that bends with bones
         std::uint32_t count = 0;  // of indices
         Caster around{};
+        Vec3 low, high;       // the box round its corners
         bool closed = false;  // all round, see is_closed()
+        std::vector<std::uint32_t> triangles;  // only of what was closed when it was made: corners that move may open it
         // Only of a shape that changes:
         std::vector<Corners> older;  // where its corners lay. A view holds those of its last picture; the others are free for the next change
         CardTransfer way;
@@ -174,6 +176,7 @@ private:
         bool moves;  // they say who they are, and somebody wants to know
         bool surrounds;
         bool stays;
+        std::span<const PlacedShape> placed;
         bool throws_shadow() const { return !no_shadow && (!clear || (maps != nullptr && maps->fades)); }
         bool bends = false;                 // then its corners are those of skins_:
         std::uint32_t corners_at = 0;       // where they begin

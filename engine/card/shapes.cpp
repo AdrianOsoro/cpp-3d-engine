@@ -100,7 +100,7 @@ void ShapesInView::list() {
         const bool known = ENGINE_SHOULD(group.who.empty() || group.who.size() == group.things.size()) && !group.who.empty();
         const bool bent = bends(*shape, group);
         Shown shown{.shape = shape, .handle = group.shape, .first = static_cast<std::uint32_t>(casters_.size()), .things = static_cast<std::uint32_t>(group.things.size()), .only_shadow = group.only_shadow, .no_shadow = group.no_shadow, .clear = group.clear, .holed = group.holed,
-                          .textures = group.textures, .reliefs = group.reliefs, .layer = layer, .maps = group.maps, .moves = all_.programs().moving && known, .surrounds = group.surrounds, .stays = group.stays != 0 && !bent};
+                          .textures = group.textures, .reliefs = group.reliefs, .layer = layer, .maps = group.maps, .moves = all_.programs().moving && known, .surrounds = group.surrounds, .stays = group.stays != 0 && !bent, .placed = group.things};
         if (bent && list_bending(*shape, group, shown)) {
             continue;
         }
@@ -118,7 +118,8 @@ void ShapesInView::list() {
         for (std::uint32_t thing = 0; shown_[i].clear && !shown_[i].only_shadow && thing < shown_[i].things; ++thing) {
             const Caster& ball = casters_[shown_[i].first + thing];
             if (seen(ball)) {
-                panes_.push_back({dot(ball.middle, ball.middle), i, thing, ball.middle, ball.radius});
+                const Kept& shape = *shown_[i].shape;  // what bends has no box: it says only how it lies at rest
+                panes_.push_back({dot(ball.middle, ball.middle), i, thing, ball.middle, ball.radius, shape.skin.corners ? kHoldsNothing : into_box(shown_[i].placed[thing].at, shape.low, shape.high)});
             }
         }
     }
@@ -339,7 +340,9 @@ void ShapesInView::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* p
             draw_one(pane, all_.programs().clear, Reads::plain);
             continue;
         }
-        if (maps->both_sides && !shown_[pane.shown].shape->closed) {  // right for all that is not folded: what looks away lies behind what does not. A body counts once
+        // Right for all that is not folded: what looks away lies behind what does not. A body of glass seen from outside counts once: its front stands for both sides.
+        const bool body = shown_[pane.shown].shape->closed && !maps->fades && !holds(pane.into, {});
+        if (maps->both_sides && !body) {
             draw_one(pane, all_.programs().mapped->clear_back, Reads::maps);
         }
         draw_one(pane, all_.programs().mapped->clear, Reads::maps);

@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <vector>
 
 #include "engine/base/maths.hpp"
@@ -35,7 +36,7 @@ struct Shape {
 };
 // Throws std::invalid_argument if a triangle has a corner that is not there, a number is not finite, or its skin is not one.
 void must_fit(const Shape& shape);
-bool is_closed(const Shape& shape);  // no edge of it ends in the air
+bool is_closed(std::span<const ShapeCorner> corners, std::span<const std::uint32_t> triangles);  // no edge of it ends in the air
 
 struct Surface {
     float red = 1, green = 1, blue = 1;  // of linear light

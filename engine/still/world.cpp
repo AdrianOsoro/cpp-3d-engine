@@ -68,7 +68,7 @@ KeptMesh kept_mesh(Shape shape, std::vector<std::uint16_t> looks) {
     if (!looks.empty() && looks.size() != shape.triangles.size() / 3) {
         throw std::invalid_argument("a mesh has not as many looks as triangles");
     }
-    const bool closed = is_closed(shape);
+    const bool closed = is_closed(shape.corners, shape.triangles);
     return {.shape = std::move(shape), .looks = std::move(looks), .closed = closed};
 }
 

@@ -6,6 +6,7 @@
 #include <cstring>
 #include <iterator>
 #include <memory>
+#include <tuple>
 #include <utility>
 
 #include "engine/base/must.hpp"
@@ -14,18 +15,22 @@ namespace engine {
 
 namespace {
 
-Caster ball_round(std::span<const ShapeCorner> corners) {
-    Vec3 low = corners[0].at, high = low;
-    for (const ShapeCorner& corner : corners) {
-        low = {std::min(low.x, corner.at.x), std::min(low.y, corner.at.y), std::min(low.z, corner.at.z)};
-        high = {std::max(high.x, corner.at.x), std::max(high.y, corner.at.y), std::max(high.z, corner.at.z)};
-    }
+Caster ball_round(std::span<const ShapeCorner> corners, Vec3 low, Vec3 high) {
     Caster around{.middle = (low + high) * 0.5F, .radius = 0};
     for (const ShapeCorner& corner : corners) {
         const Vec3 way = corner.at - around.middle;
         around.radius = std::max(around.radius, std::sqrt(dot(way, way)));
     }
     return around;
+}
+
+std::pair<Vec3, Vec3> box_round(std::span<const ShapeCorner> corners) {
+    Vec3 low = corners[0].at, high = low;
+    for (const ShapeCorner& corner : corners) {
+        low = {std::min(low.x, corner.at.x), std::min(low.y, corner.at.y), std::min(low.z, corner.at.z)};
+        high = {std::max(high.x, corner.at.x), std::max(high.y, corner.at.y), std::max(high.z, corner.at.z)};
+    }
+    return {low, high};
 }
 
 }  // namespace
@@ -44,8 +49,12 @@ ShapeHandle Shapes::keep(const Shape& shape) {
         }
         kept.count = static_cast<std::uint32_t>(shape.triangles.size());
         kept.many = shape.corners.size();
-        kept.around = ball_round(shape.corners);
-        kept.closed = is_closed(shape);
+        std::tie(kept.low, kept.high) = box_round(shape.corners);
+        kept.around = ball_round(shape.corners, kept.low, kept.high);
+        kept.closed = is_closed(shape.corners, shape.triangles);
+        if (kept.closed && shape.skin.empty()) {
+            kept.triangles = shape.triangles;
+        }
     }
     return kept_.add(std::move(kept));
 }
@@ -59,7 +68,9 @@ void Shapes::change(ShapeHandle shape, std::span<const ShapeCorner> corners) {
         return;
     }
     kept->next.assign(corners.begin(), corners.end());
-    kept->around = ball_round(corners);
+    std::tie(kept->low, kept->high) = box_round(corners);
+    kept->around = ball_round(corners, kept->low, kept->high);
+    kept->closed = !kept->triangles.empty() && is_closed(corners, kept->triangles);
     ++kept->changes;
 }
 
