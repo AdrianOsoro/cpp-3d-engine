@@ -237,8 +237,8 @@ build/engine/engine_far_bench --drive 300                       # a street of ca
 build/engine/engine_far_bench --detail 0 --drive 300 car.shape  # of real ones, and without levels; --plain: and without packed pictures; --change FOLDER looks for jumps
 ```
 
-A street of 55 real cars of eight models at 5 to 150 metres, 1920 x 1200: 58 ms on the card instead of 120, 12 million triangles instead of 59, and 576 MB instead of 1163 with the packed pictures and the smaller corners, which save memory but no time
-that one can measure there. Most of the 58 is the light on surfaces with pictures.
+A street of 55 real cars of eight models at 5 to 150 metres, 1920 x 1200: 57 ms on the card instead of 121, 12 million triangles instead of 59, and 576 MB instead of 1163 with the packed pictures and the smaller corners, which save memory but no time
+that one can measure there. Most of the 57 is the light on surfaces with pictures.
 
 `clusters_of` makes small groups of triangles that could be left out one by one; nobody does that, for it would win little: of five real cars four are made with two sides everywhere, so that no group of them is ever turned away, and of the fifth 8 % are; out of sight is part of a car only when the eye is beside its door. `build/engine/engine_detail_bench car.glb` measures all of this, `--shine 1.5` asks for that, and `--save FOLDER` writes the levels for `engine_view_model`.
 

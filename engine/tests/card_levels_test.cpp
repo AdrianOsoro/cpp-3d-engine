@@ -41,10 +41,10 @@ const std::vector<ShapeLevels>& levels() {
 }
 
 struct Game {
-    explicit Game(Card& card, bool with_levels = true, bool with_bone = false) : renderer(card, 1) {
+    explicit Game(Card& card, bool with_levels = true, bool with_bones = false) : renderer(card, 1) {
         for (std::size_t i = 0; i < car().parts.size(); ++i) {
             Shape shape = car().parts[i].shape;
-            shape.skin.assign(with_bone ? shape.corners.size() : 0, SkinCorner{.bones = {0, 0, 0, 0}, .shares = {255, 0, 0, 0}});
+            shape.skin.assign(with_bones ? shape.corners.size() : 0, SkinCorner{.bones = {static_cast<std::uint8_t>(i % 2), 0, 0, 0}, .shares = {255, 0, 0, 0}});
             meshes.push_back(with_levels ? renderer.keep(shape, levels()[i]) : renderer.keep(shape));
             materials.push_back(renderer.keep(SurfaceMaterial{.surface = car().parts[i].surface}));
         }
@@ -230,15 +230,16 @@ void test_bending(Card& card) {
         Place at;
         Vec3 by;
         float size;
+        bool all = true;  // or only what follows the first bone, every other part
     };
-    for (const Case& one : {Case{"a bone brings it near", {0, 0, -40}, {0, 0, 33}, 1}, Case{"a bone takes it away", {0, 0, -7}, {0, 0, -33}, 1}, Case{"a bone makes it large", {0, 0, -60}, {}, 5}}) {
+    for (const Case& one : {Case{"a bone brings it near", {0, 0, -40}, {0, 0, 33}, 1}, Case{"a bone takes it away", {0, 0, -7}, {0, 0, -33}, 1}, Case{"a bone makes it large", {0, 0, -60}, {}, 5}, Case{"one of two bones brings its parts near", {0, 0, -40}, {0, 0, 33}, 1, false}}) {
         std::array<std::size_t, 2> seen{}, in_shadow{};
         for (const bool bends : {false, true}) {
             Game& game = bends ? bent : stiff;
             Snapshot snapshot = game.empty();
-            const std::array bone{moved(one.by, one.size)};
+            const std::array bones{moved(one.by, one.size), one.all ? moved(one.by, one.size) : Placement{}};
             if (bends) {
-                game.put(snapshot, one.at, 1, 0, bone);
+                game.put(snapshot, one.at, 1, 0, bones);
             } else {
                 for (std::uint32_t part = 0; part < game.meshes.size(); ++part) {
                     snapshot.add({.at = one.at + one.by, .size = {one.size, one.size, one.size}, .mesh = game.meshes[part], .material = game.materials[part], .id = InstanceId{1}, .part = part});
@@ -248,7 +249,8 @@ void test_bending(Card& card) {
             seen[bends ? 1 : 0] = game.numbers().triangles, in_shadow[bends ? 1 : 0] = game.numbers().shadow_triangles;
         }
         std::println("{}: {} triangles, and {} of a stiff one there; in maps of shadows {} and {}", one.what, seen[1], seen[0], in_shadow[1], in_shadow[0]);
-        CHECK(seen[1] == seen[0] && in_shadow[1] >= in_shadow[0] && in_shadow[1] <= 2 * in_shadow[0]);
+        CHECK(seen[1] == seen[0]);  // all parts have the level of the nearest, or a gap would open between two of them
+        CHECK(!one.all || (in_shadow[1] >= in_shadow[0] && in_shadow[1] <= 2 * in_shadow[0]));  // where half of it stays behind, that half lies in other maps
     }
 }
 
