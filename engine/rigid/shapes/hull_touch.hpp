@@ -6,7 +6,7 @@
 namespace engine::rigid {
 
 // As touch(). `a` is of any shape, `hull` is a hull.
-Touch touch_hull(const Solid& a, Quat turn_a, const Solid& hull, Quat turn, Vec3 offset, float reach, Fine fine = {});
+Touch touch_hull(const Solid& a, Quat turn_a, const Solid& hull, Quat turn, Vec3 offset, float reach, Fine fine = {}, LastSearch* known = nullptr);
 
 // What a box needs to be asked as a hull is made when it is first wanted, and takes memory. Whoever must not ask for any within a step calls this before.
 void ready_for_hulls();

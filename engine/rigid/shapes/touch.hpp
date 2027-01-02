@@ -10,6 +10,7 @@
 namespace engine::rigid {
 
 class Hull;
+struct LastSearch;
 
 enum class Shape : std::uint8_t { box, ball, capsule, hull };
 
@@ -50,6 +51,8 @@ Vec3 outside(const Solid& solid);
 float volume(const Solid& solid);
 
 // Points whose gap is below `reach`. `b` lies at `offset` from a.
-Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offset, float reach, Fine fine = {});
+// `known`: of two of which one is a hull and the other a hull or a box, what was found a step ago, and gets what is found now. Then it is much quicker, and of two
+// ways out that are nearly as good the one from before wins. It belongs to this pair in this order. See hull_known.hpp.
+Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offset, float reach, Fine fine = {}, LastSearch* known = nullptr);
 
 }  // namespace engine::rigid

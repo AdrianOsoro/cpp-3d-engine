@@ -154,7 +154,7 @@ std::vector<Transform> heap(Jobs* jobs, bool says) {
 
 void test_heap() {
     const std::vector<Transform> one = heap(nullptr, true);
-    Jobs jobs(4);
+    Jobs jobs(8);
     const std::vector<Transform> other = heap(&jobs, false);
     for (std::size_t i = 0; i < one.size(); ++i) {
         CHECK(one[i].at == other[i].at && one[i].turn == other[i].turn);
@@ -189,6 +189,39 @@ void test_stack() {
     }
     std::println("six flat stones on each other: {:.2f} mm aside and {:.2f} mm lower after 10 s, {} awake", 1000 * aside, 1000 * sinks, world.awake());
     CHECK(aside < 0.005 && sinks < 0.02 && world.awake() == 0);
+}
+
+// Three broken slabs on each other, no two corners alike, each lying on nine of them: they must not tip from one four to the next and creep.
+void test_slabs() {
+    Chance chance;
+    double creeps = 0;
+    for (int pile = 0; pile < (kWatched ? 3 : 12); ++pile) {
+        World world;
+        floor_of(world);
+        std::vector<BodyId> all;
+        std::vector<Place> began;
+        for (int i = 0; i < 3; ++i) {
+            std::vector<Vec3> p;
+            for (int k = 0; k < 9; ++k) {
+                const Vec3 side = turned(turn_about({0, 1, 0}, 0.6981317f * static_cast<float>(k)), {chance.some(0.75f, 1), 0, 0});
+                p.push_back({side.x, -0.15f, side.z * 0.7f}), p.push_back({side.x * 0.96f, 0.15f, side.z * 0.67f});
+            }
+            const auto hull = std::make_shared<const Hull>(p);
+            const Quat turn = turn_about({0, 1, 0}, 1.7f * static_cast<float>(i)) * back(hull->lies().turn);
+            began.push_back(Place{0, 0.15 + 0.3 * i, 0} + turned(turn, hull->lies().at) * -1);
+            all.push_back(world.add({.where = {began.back(), turn}, .density = 2600, .friction = 0.7f, .hull = hull}));
+        }
+        for (int i = 0; i < 300; ++i) {
+            world.step(kStep);
+        }
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            const Vec3 off = world.where(all[i]).at - began[i];
+            creeps = std::max(creeps, static_cast<double>(std::hypot(off.x, off.z)));
+        }
+        CHECK(world.awake() == 0);
+    }
+    std::println("piles of three broken slabs: all asleep after 5 s, and at most {:.2f} mm aside", 1000 * creeps);
+    CHECK(creeps < 0.002);
 }
 
 // At 100 m/s against a wall of 10 cm, which is a box or a hull itself, and against another stone. None is ever on the other side.
@@ -349,6 +382,7 @@ int main(int argc, char** argv) {
     test_passes_by();
     test_asked();
     test_stack();
+    test_slabs();
     test_fast();
     test_heap();
 }

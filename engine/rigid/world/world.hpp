@@ -25,6 +25,7 @@
 
 #include "engine/base/jobs.hpp"
 #include "engine/base/rotation.hpp"
+#include "engine/rigid/shapes/hull_known.hpp"
 #include "engine/rigid/world/box_row.hpp"
 #include "engine/rigid/world/box_tree.hpp"
 #include "engine/rigid/world/joint.hpp"
@@ -290,6 +291,11 @@ private:
         const Contact* first = nullptr;
         std::uint32_t count = 0;
         bool sleeps = false;  // it stays as it was
+        std::uint32_t known = UINT32_MAX;  // which of known_ is about this pair, if any
+    };
+    struct KnownPair {
+        std::uint64_t pair = 0;  // as in pairs_
+        LastSearch known;
     };
 
     const Body& lead(BodyId id) const { return bodies_[bodies_[id.slot].lead]; }
@@ -398,6 +404,7 @@ private:
     std::vector<Contact> contacts_, before_;
     std::vector<Bound> bounds_;                    // of the solids that are awake
     std::vector<std::uint64_t> pairs_;
+    std::vector<KnownPair> known_, known_before_;  // of the pairs of hulls that were near each other in the last step, in the order of pairs_
     std::vector<std::uint8_t> restless_;
     std::vector<Held> held_;
     std::vector<Lifted> lifted_;

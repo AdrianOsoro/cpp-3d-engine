@@ -107,6 +107,7 @@ bool World::remove(BodyId id) {
         bodies_[slot].ground.reset(), bodies_[slot].hull.reset();
         free_.push_back(slot);
     }
+    std::erase_if(known_, [&](const KnownPair& k) { return !bodies_[k.pair >> 32].alive || !bodies_[static_cast<std::uint32_t>(k.pair)].alive; });
     --alive_;
     return true;
 }

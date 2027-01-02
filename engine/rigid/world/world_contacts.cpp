@@ -225,6 +225,10 @@ void World::find_contacts(float seconds, Jobs* jobs) {
     touch_grounds(seconds, jobs);
     std::swap(contacts_, before_);
     contacts_.clear(), last_.clear();
+    std::swap(known_, known_before_);
+    known_.clear();
+    auto known_then = known_before_.cbegin();
+    const auto flat = [](const Body& b) { return !b.ground && (b.solid.shape == Shape::hull || b.solid.shape == Shape::box); };
     const auto key = [](const Contact& c) { return static_cast<std::uint64_t>(c.limb_a) << 32 | c.limb_b; };
     auto old = before_.cbegin();
     // Both lists are in order. Pairs that sleep are not looked at, but keep their contact for the day they wake up.
@@ -265,6 +269,12 @@ void World::find_contacts(float seconds, Jobs* jobs) {
             last.first = last.count == 0 ? &*old : last.first;
             ++last.count;
         }
+        if (const Body &a = bodies_[pair >> 32], &b = bodies_[static_cast<std::uint32_t>(pair)]; !rules_.exact && (a.hull || b.hull) && flat(a) && flat(b)) {
+            for (; known_then != known_before_.cend() && known_then->pair < pair; ++known_then) {
+            }
+            last.known = static_cast<std::uint32_t>(known_.size());
+            known_.push_back(known_then != known_before_.cend() && known_then->pair == pair ? *known_then : KnownPair{.pair = pair, .known = {}});
+        }
         const auto add_one = [&]() -> Contact& {
             Contact& c = contacts_.emplace_back();
             c.limb_a = static_cast<std::uint32_t>(pair >> 32), c.limb_b = static_cast<std::uint32_t>(pair);
@@ -290,7 +300,7 @@ void World::find_contacts(float seconds, Jobs* jobs) {
             return;
         }
         if (!a.ground && !b.ground) {
-            const Touch t = touch(a.solid, a.where.turn, b.solid, b.where.turn, b.where.at - a.where.at, look_ahead(a, b, seconds), c.fine);
+            const Touch t = touch(a.solid, a.where.turn, b.solid, b.where.turn, b.where.at - a.where.at, look_ahead(a, b, seconds), c.fine, last.known < known_.size() ? &known_[last.known].known : nullptr);
             write_down(c, t);
             if (t.count > 0 && flies_past(a, b, t, seconds, c.places)) {
                 c.count = 0;

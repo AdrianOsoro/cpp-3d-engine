@@ -230,10 +230,10 @@ Vec3 outside(const Solid& solid) {
     return h;
 }
 
-Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offset, float reach, Fine fine) {
+Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offset, float reach, Fine fine, LastSearch* known) {
     // Each pair is worked out one way round only: a box comes first, then a ball, a capsule and a hull.
     if (a.shape > b.shape) {
-        Touch t = touch(b, turn_b, a, turn_a, Vec3{} - offset, reach, fine);
+        Touch t = touch(b, turn_b, a, turn_a, Vec3{} - offset, reach, fine, known);
         t.away = Vec3{} - t.away;
         for (TouchPoint& p : t.point) {
             std::swap(p.on_a, p.on_b);
@@ -241,7 +241,7 @@ Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offse
         return t;
     }
     if (b.shape == Shape::hull) {
-        return touch_hull(a, turn_a, b, turn_b, offset, reach, fine);
+        return touch_hull(a, turn_a, b, turn_b, offset, reach, fine, known);
     }
     if (b.shape == Shape::capsule) {
         return touch_capsule(a, turn_a, b, turn_b, offset, reach, fine);
