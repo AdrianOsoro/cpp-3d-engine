@@ -25,6 +25,8 @@ constexpr float kFollows = 3;        // seconds, of that plane
 constexpr float kLags = 0.1f;        // its slope at most behind that of the water
 constexpr float kWakesLevel = 0.01f, kWakesFlow = 0.1f;  // metres, metres a second: so much more or less than when it fell asleep
 
+bool is_boxy(const Solid& solid) { return solid.shape == Shape::box || solid.shape == Shape::hull; }  // a hull as the box round it, for now
+
 Vec3 wide_of(const Solid& solid, Quat turn) {  // from the middle to the farthest point along x, y and z
     if (solid.shape == Shape::ball) {
         return {solid.half.x, solid.half.x, solid.half.x};
@@ -46,7 +48,7 @@ Line line_under(const Solid& solid, Quat home, float x, float z, Vec3 normal, fl
     const float surface = (level - normal.x * x - normal.z * z) / normal.y;
     float low = -1e6f, high = 1e6f;
     const Vec3 from = turned(home, {x, 0, z}), up = turned(home, {0, 1, 0});
-    if (solid.shape == Shape::box) {
+    if (is_boxy(solid)) {
         const auto between = [&](float at, float way, float half) {
             if (std::abs(way) < 1e-6f) {
                 if (std::abs(at) > half) {
@@ -241,7 +243,7 @@ void ShallowWater::act_on(World& world, const Lying& lies, float seconds) {
     const float own = mass / whole, both = std::min(1 / own, 2.0f);
     const Vec3 lift{harder.x * both, displaced * setup_.gravity - stiff * seconds * velocity.y, harder.z * both};
     const float speed = length(past), area = 4 * (wide.y * wide.z * std::abs(past.x) + wide.x * wide.z * std::abs(past.y) + wide.x * wide.y * std::abs(past.z)) / std::max(speed, 1e-6f);
-    const float against = solid.shape == Shape::box ? kAgainst : kAgainst / 2;
+    const float against = is_boxy(solid) ? kAgainst : kAgainst / 2;
     const float rate = std::min(area * against * setup_.density * share / 2 * speed / whole + kCalms * along / whole, 0.5f / seconds);
     const Vec3 drag = past * (-rate * whole);
     const float settles = std::min(stiff * seconds / whole + rate, 0.5f / seconds);

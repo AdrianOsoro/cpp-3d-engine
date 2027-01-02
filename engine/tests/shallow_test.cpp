@@ -4,9 +4,11 @@
 #include "engine/rigid/effects/shallow.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <memory>
 #include <numbers>
 #include <print>
 #include <stdexcept>
@@ -14,6 +16,7 @@
 #include <vector>
 
 #include "engine/base/jobs.hpp"
+#include "engine/rigid/shapes/hull.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 
@@ -269,6 +272,48 @@ void test_raft() {
     CHECK(high - low > 0.02 && high - low < 0.6);
 }
 
+// Two lakes: on one a raft is a box, on the other the hull of the same eight corners. Thrown in askew and pushed, they go the same way, and so does the water.
+void test_hull_as_box() {
+    const Vec3 half{1.5f, 0.3f, 1};
+    std::vector<Vec3> corners;
+    for (int i = 0; i < 8; ++i) {
+        corners.push_back({i % 2 == 0 ? -half.x : half.x, i / 2 % 2 == 0 ? -half.y : half.y, i / 4 == 0 ? -half.z : half.z});
+    }
+    const auto hull = std::make_shared<const Hull>(corners);
+    std::array<ShallowWater, 2> water{water_on({.corner = {-4, 0, -4}, .wide = 32, .deep = 32, .cell = 0.25f}, [](int, int) { return -2.0f; }), water_on({.corner = {-4, 0, -4}, .wide = 32, .deep = 32, .cell = 0.25f}, [](int, int) { return -2.0f; })};
+    std::array<World, 2> world;
+    std::array<BodyId, 2> raft;
+    const Quat leans = turn_about({0, 0, 1}, 0.2f);
+    for (const std::size_t k : {0U, 1U}) {
+        water[k].fill(0);
+        Setup s{.solid = {.half = half}, .where = {{0.1, 0.3, 0.05}, leans}, .velocity = {1.5f, 0, 0.5f}, .density = 400};
+        if (k == 1) {
+            s.hull = hull, s.where.turn = leans * back(hull->lies().turn);
+        }
+        raft[k] = world[k].add(s);
+    }
+    double apart = 0, levels = 0, most = 0;
+    float askew = 0;
+    for (int i = 0; i < 240; ++i) {
+        for (const std::size_t k : {0U, 1U}) {
+            water[k].act(world[k], kStep), world[k].step(kStep), water[k].step(kStep);
+        }
+        const Transform &a = world[0].where(raft[0]), &b = world[1].where(raft[1]);
+        apart = std::max(apart, static_cast<double>(length(b.at - a.at)));
+        for (const Vec3 axis : {Vec3{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}) {
+            askew = std::max(askew, length(turned(a.turn, axis) - turned(b.turn * hull->lies().turn, axis)));
+        }
+        for (int z = 0; z < 32; ++z) {
+            for (int x = 0; x < 32; ++x) {
+                levels = std::max(levels, static_cast<double>(std::abs(water[0].level(x, z) - water[1].level(x, z))));
+                most = std::max(most, static_cast<double>(std::abs(water[0].level(x, z))));
+            }
+        }
+    }
+    std::println("a raft as a box and as a hull: {:.2g} m apart after 4 s, turned apart by {:.2g}, and the water of waves up to {:.1f} cm differs by {:.2g} m", apart, askew, 100 * most, levels);
+    CHECK(apart < 0.005 && askew < 0.005f && levels < 0.002 && most > 0.05);
+}
+
 // Rafts side by side in the draught of a broken dam are thrown about, but none stands on its edge or sinks.
 void test_rafts_in_a_flood() {
     ShallowWater w = water_on({.corner = {}, .wide = 128, .deep = 64, .cell = 0.1f}, [](int x, int z) { return x == 50 && (z < 20 || z > 44) ? 3.0f : 0.0f; });
@@ -430,6 +475,7 @@ int main(int count, char** words) {
     test_dam();
     test_dam_on_wet();
     test_raft();
+    test_hull_as_box();
     test_rafts_in_a_flood();
     test_raft_pushes_water();
     test_refuses();
