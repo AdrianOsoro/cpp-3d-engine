@@ -12,6 +12,7 @@ namespace engine {
 namespace {
 
 constexpr std::uint64_t kLookAgain = 3600;  // frames until one looks again whether there is land where there was none
+constexpr std::size_t kMoreAtStart = 4;    // times as many bytes of meshes in a frame. More than that brings the land hardly sooner
 
 }  // namespace
 
@@ -94,9 +95,12 @@ void WorldLoader::take_region(NewRegion& fresh) {
 }
 
 void WorldLoader::take_meshes() {
-    // Handing a mesh to the painter takes time that the frame has to wait for, so only so much at once.
+    // Handing a mesh to the painter takes time that the frame has to wait for, so only so much at once. At first there are holes wherever one
+    // looks, and the errands stand still while much waits here: then it is more, until everything has been there once.
+    fills_ = fills_ && !(has_patterns_ && state_.all_there());
+    const std::size_t most = rules_.upload_a_frame * (fills_ ? kMoreAtStart : 1);
     std::size_t uploaded = take_remakes(), taken = 0;
-    for (; taken < arrived_.size() && (uploaded == 0 || uploaded + arrived_[taken].bytes <= rules_.upload_a_frame); ++taken) {
+    for (; taken < arrived_.size() && (uploaded == 0 || uploaded + arrived_[taken].bytes <= most); ++taken) {
         NewMeshes& fresh = arrived_[taken];
         changed_ = true;
         Column& column = columns_.at(fresh.key);

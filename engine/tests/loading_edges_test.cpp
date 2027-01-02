@@ -1,6 +1,7 @@
 // What loading does where nothing is: regions that are let go beyond the edge of the world, and patterns that do not fit together.
 #include <algorithm>
 #include <cstdlib>
+#include <print>
 #include <string>
 #include <vector>
 
@@ -22,12 +23,41 @@ public:
     Patterns patterns(Jobs&) override { return given; }
 };
 
+// Flat stone without an end.
+class Plain : public Nothing {
+public:
+    std::optional<Region> load(int x, int z) override {
+        Region region;
+        region.low = {x * 512, -32, z * 512};
+        region.high = {x * 512 + 512, 32, z * 512 + 512};
+        region.names = {"nothing", "stone"};
+        Cells stone;
+        stone.fill(1);
+        const Box3 box = region.box();
+        for (std::size_t i = 0; i < box.size(); ++i) {
+            region.sections.push_back(box.place(i).y < 0 ? PackedSection::pack(stone) : PackedSection());
+        }
+        return region;
+    }
+    std::vector<Look> looks_of(std::span<const std::string> names) override {
+        std::vector<Look> looks(names.size());
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            looks[i].empty = names[i] == "nothing";
+        }
+        return looks;
+    }
+};
+
 class Blind : public Painter {
 public:
     std::vector<Patterns> patterns;
+    std::size_t bytes = 0;  // of all meshes that came
     void use_materials(std::span<const Material>) override {}
     void use_patterns(const Patterns& now) override { patterns.push_back(now); }
-    MeshHandle keep(const Mesh&) override { return {}; }
+    MeshHandle keep(const Mesh& mesh) override {
+        bytes += mesh.vertices.size() * sizeof(Vertex) + mesh.shading.words().size_bytes() + sizeof(Mesh);  // as the loader counts them
+        return {};
+    }
     void forget(MeshHandle) override {}
     void draw(const Camera&, std::span<const DrawItem>) override {}
 };
@@ -62,6 +92,45 @@ void test_region_let_go() {
     loader.update(kFarAway, {});  // once: whatever arrives there later would have it looked at anew as well
     loader.choose(camera, items);
     CHECK(items.empty() && loader.state().gaps > 0);
+}
+
+// The most that the painter gets in one frame: at first, and then on the way to somewhere else.
+std::pair<std::size_t, std::size_t> most_in_a_frame(std::size_t upload) {
+    Plain world;
+    Blind painter;
+    Errands errands(0);
+    LoadRules rules = small_rules();
+    rules.upload_a_frame = upload;
+    rules.errands = 32;
+    WorldLoader loader(world, painter, errands, rules);
+    std::vector<DrawItem> seen;
+    const auto most = [&](Place eye) {
+        std::size_t out = 0;
+        for (int quiet = 0; quiet < 50;) {
+            const std::size_t before = painter.bytes;
+            loader.update(eye, {});
+            out = std::max(out, painter.bytes - before);
+            loader.choose(Camera::looking(eye, {eye.x + 100, 25, eye.z}, 80, 160, 90), seen);  // this also finds out what is missing
+            bool worked = false;
+            while (errands.run_one()) {
+                worked = true;
+            }
+            quiet = worked || !loader.state().all_there() ? 0 : quiet + 1;
+        }
+        return out;
+    };
+    const std::size_t at_first = most({100, 30, 100});
+    return {at_first, most({3000, 30, 100})};
+}
+
+// Until everything has been there once the painter gets more at once, and never again after that.
+void test_more_at_start() {
+    const auto [column, later_column] = most_in_a_frame(1);  // one at a time
+    CHECK(column > 0);
+    const std::size_t upload = 3 * std::max(column, later_column);
+    const auto [at_first, later] = most_in_a_frame(upload);
+    std::println("columns of {} and {} bytes; with {} a frame up to {} came at first and {} later", column, later_column, upload, at_first, later);
+    CHECK(later > later_column && later <= upload && at_first > 2 * later && at_first <= 4 * upload);
 }
 
 Image grey() { return {2, 2, std::vector<std::uint8_t>(16, 128)}; }
@@ -107,6 +176,7 @@ void test_largest_only() {
 
 int main() {
     test_region_let_go();
+    test_more_at_start();
     test_patterns_that_do_not_fit();
     test_largest_only();
 }

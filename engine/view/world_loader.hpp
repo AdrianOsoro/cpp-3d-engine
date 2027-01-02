@@ -70,7 +70,7 @@ struct LoadRules {
     double ahead = 6;          // seconds: what will be needed so soon is loaded now
     double spare = 48;         // metres more in every direction, for turning round
     std::size_t memory = 1'000'000'000;    // bytes of cells and meshes together. Detail gives way when they would not fit
-    std::size_t upload_a_frame = 1'000'000;  // bytes of meshes handed to the painter in one frame, or one mesh if larger.
+    std::size_t upload_a_frame = 1'000'000;  // bytes of meshes handed to the painter in one frame, or one mesh if larger. Four times that until everything has been there once
     std::size_t errands = 0;                 // how many go on at once; 0 means two for each thread
 };
 
@@ -422,6 +422,7 @@ private:
     std::size_t kinds_asked_for_ = 0;   // names
     std::shared_ptr<const Kinds> kinds_;
     bool has_patterns_ = false;  // the painter
+    bool fills_ = true;          // not everything has been there yet
 };
 
 }  // namespace engine
