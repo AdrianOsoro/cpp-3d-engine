@@ -295,7 +295,7 @@ std::vector<std::vector<Pane>> city(Dice& dice) {
     return out;
 }
 
-void test_quick(std::uint32_t many, double most) {
+void test_quick(std::uint32_t many, [[maybe_unused]] double most) {
     Dice dice;
     const std::vector<std::vector<Pane>> sections = city(dice);
     std::vector<Pane> things;
