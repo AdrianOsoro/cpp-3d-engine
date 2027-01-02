@@ -237,7 +237,7 @@ private:
         const float now = doubt(sees, many);
         const Plane* best = nullptr;
         float least = now - kWorthIt * all_doubt_;
-        for (const Plane& plane : deep < ProbeWalls::kMostCuts && now > 0 ? std::span<const Plane>(planes_) : std::span<const Plane>{}) {
+        for (const Plane& plane : deep < ProbeWalls::kMostCuts && cuts.size() < ProbeWalls::kMostInACube && now > 0 ? std::span<const Plane>(planes_) : std::span<const Plane>{}) {
             Counted before{}, behind = sees;
             int are_before = 0;
             for (const Asked& one : of) {
@@ -258,13 +258,30 @@ private:
             std::vector<Asked> evenly;
             std::ranges::copy_if(of, std::back_inserter(evenly), &Asked::evenly);
             const std::span<const Asked> by = evenly.empty() ? std::span<const Asked>(of) : evenly;
-            std::ranges::transform(sees_of(by), pieces.emplace_back().begin(), [&](int one) { const float part = static_cast<float>(one) / static_cast<float>(std::max<std::size_t>(by.size(), 1)); return part * part; });
-            return ~static_cast<std::int32_t>(pieces.size() - 1);
+            ProbeShares shares{};
+            std::ranges::transform(sees_of(by), shares.begin(), [&](int one) { const float part = static_cast<float>(one) / static_cast<float>(std::max<std::size_t>(by.size(), 1)); return part * part; });
+            bool whole = true;
+            for (std::uint32_t k = 0; k < 8; ++k) {
+                whole = whole && shares[k] == static_cast<float>(there_ >> k & 1);
+            }
+            if (whole) {
+                return ProbeWalls::kWhole;
+            }
+            const auto same = std::ranges::find(pieces, shares);
+            const auto number = static_cast<std::int32_t>(same - pieces.begin());
+            if (same == pieces.end()) {
+                pieces.push_back(shares);
+            }
+            return ~number;
         }
         const auto middle = std::stable_partition(of.begin(), of.end(), [&](const Asked& one) { return dot(one.at, best->normal) > best->far; });
         const auto first_part = static_cast<std::size_t>(middle - of.begin()), number = cuts.size();
         cuts.push_back({.normal = best->normal, .far = best->far});
         const std::int32_t before = make(of.first(first_part), deep + 1), behind = make(of.subspan(first_part), deep + 1);
+        if (before == behind && before < 0) {  // the same on both sides: no cut
+            cuts.pop_back();
+            return before;
+        }
         cuts[number].before = before, cuts[number].behind = behind;
         return static_cast<std::int32_t>(number);
     }
@@ -327,7 +344,7 @@ ProbeWalls::ProbeWalls(Vec3 low, Int3 counts, float apart, std::span<const Vec3>
         std::vector<Three> triangles(in[number].size());
         std::ranges::transform(in[number], triangles.begin(), [&](std::uint32_t which) { const auto [a, b, c] = in_steps(which); return Three{a - corner, b - corner, c - corner}; });
         Maker maker(space, there, triangles);
-        if (const std::optional<std::int32_t> root = maker.cut()) {
+        if (const std::optional<std::int32_t> root = maker.cut(); root && *root != kWhole) {
             cubes_[number] = *root;
             made[number] = std::move(maker);
         }
@@ -337,7 +354,7 @@ ProbeWalls::ProbeWalls(Vec3 low, Int3 counts, float apart, std::span<const Vec3>
             continue;
         }
         const auto cuts = static_cast<std::int32_t>(cuts_.size()), pieces = static_cast<std::int32_t>(pieces_.size());
-        const auto moved = [&](std::int32_t number) { return number >= 0 ? number + cuts : ~(~number + pieces); };
+        const auto moved = [&](std::int32_t number) { return number >= 0 ? number + cuts : number == kWhole ? kWhole : ~(~number + pieces); };
         cubes_[i] = moved(cubes_[i]);
         for (Cut cut : made[i]->cuts) {
             cut.before = moved(cut.before), cut.behind = moved(cut.behind);
@@ -349,14 +366,11 @@ ProbeWalls::ProbeWalls(Vec3 low, Int3 counts, float apart, std::span<const Vec3>
 
 const ProbeShares* ProbeWalls::shares(Int3 cube, Vec3 at) const {
     std::int32_t next = cubes_[(static_cast<std::size_t>(cube.y) * static_cast<std::size_t>(counts_.z) + static_cast<std::size_t>(cube.z)) * static_cast<std::size_t>(counts_.x) + static_cast<std::size_t>(cube.x)];
-    if (next == kWhole) {
-        return nullptr;
-    }
     while (next >= 0) {
         const Cut& cut = cuts_[static_cast<std::size_t>(next)];
         next = dot(at, cut.normal) > cut.far ? cut.before : cut.behind;
     }
-    return &pieces_[static_cast<std::size_t>(~next)];
+    return next == kWhole ? nullptr : &pieces_[static_cast<std::size_t>(~next)];
 }
 
 }  // namespace engine

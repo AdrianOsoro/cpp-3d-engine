@@ -29,9 +29,10 @@ using ProbeShares = std::array<float, 8>;
 class ProbeWalls {
 public:
     static constexpr float kOutside = 0.5F;  // of a step: so far beyond the outermost probes their cubes still know what they say, for the ground lies a little below the lowest
-    static constexpr int kMostCuts = 7;  // one after another
-    static constexpr std::int32_t kWhole = std::numeric_limits<std::int32_t>::min();  // a cube that nothing cuts: all its probes count
-    // A plane, and what lies before and behind it: another cut, or ~n for the piece n. In steps of the grid, from the cube's low corner.
+    static constexpr int kMostCuts = 7;                 // one after another
+    static constexpr std::size_t kMostInACube = 60;     // all in all
+    static constexpr std::int32_t kWhole = std::numeric_limits<std::int32_t>::min();  // a cube, or a piece of one, whose probes all count
+    // A plane, and what lies before and behind it: another cut, kWhole, or ~n for the piece n. In steps of the grid, from the cube's low corner.
     struct Cut {
         Vec3 normal;
         float far = 0;  // along `normal`
@@ -44,7 +45,7 @@ public:
     ProbeWalls(Vec3 low, Int3 counts, float apart, std::span<const Vec3> corners, const std::function<bool(std::size_t)>& alive, Jobs& jobs);
 
     bool empty() const { return cubes_.empty(); }
-    // `cube`: of its low corner. `at`: from there, in steps of the grid; it may lie outside by kOutside. Nullptr: it is whole.
+    // `cube`: of its low corner. `at`: from there, in steps of the grid; it may lie outside by kOutside. Nullptr: all its probes count.
     const ProbeShares* shares(Int3 cube, Vec3 at) const;
 
     // For a painter's own copy. For each cube kWhole, or a number as in Cut; x goes fastest, then z, then y, one less each way than there are probes.

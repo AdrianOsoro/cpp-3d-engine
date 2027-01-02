@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -50,6 +51,11 @@ struct LightProbes {
     const ProbeWalls* walls = nullptr;     // what stands between the probes of the fine grid; the coarse one is for what one sees from afar. None: nothing does
     std::size_t count() const { return probes.size() + wide_probes.size(); }
 };
+
+// The eight probes of a cube as they count for one piece of it, see ProbeWalls; without `shares` for all of it. What a probe says that is not seen from there, or
+// counts for nothing, is what the others say. A mean of their light, weighted by how near each is, divided by the mean of their `counts`, is the light in
+// that piece. With walls all round and no probe within them there is none. Nothing: none of the eight counts at all, and they know nothing.
+std::optional<std::array<Probe, 8>> as_seen(const ProbeBox& box, std::span<const Probe> probes, Int3 cube, const ProbeShares* shares);
 
 // The light from around on a dull face at a point: as shaders/probes.glsl.
 Vec3 light_on(const LightProbes& all, const Daylight& day, Place point, Vec3 normal);

@@ -5,93 +5,87 @@
 // the mean of that, is the mean of those that do.
 layout(set = 2, binding = PROBES_AT) uniform sampler2DArray probes;
 
-vec4 probes_on(int side, vec3 at, float high, float first) {
-    const vec2 size = vec2(textureSize(probes, 0).xy);
-    const float below = min(floor(at.y), high - 2.0), layer = first + float(side) * high + below;
-    const vec2 on_picture = (at.xz + 0.5) / size;
-    return mix(textureLod(probes, vec3(on_picture, layer), 0.0), textureLod(probes, vec3(on_picture, layer + 1.0), 0.0), at.y - below);
-}
+// Where a point lies in the stack: on a picture, and how far between that one and the next. `stride`: so many pictures further is the light from the next side.
+struct InStack {
+    vec2 at;
+    float first, stride, up;
+    float counts;  // how much of it does; for the rest there is what lies round that grid
+};
+// For a point: where it lies in both grids, and how much of the sky reaches it if neither knows.
+struct AmongProbes {
+    InStack fine, wide;
+    float open;
+};
 
-// The walls between probes (view/probe_walls.hpp) lie in the same stack behind the light of both grids, four numbers a point: for each cube of the fine grid where its
-// first cut is, then the cuts, two points each, then the pieces, two each, with how much each of the eight probes counts.
-vec4 of_walls(int number) {
-    const ivec2 size = textureSize(probes, 0).xy;
-    const int each = size.x * size.y, layer = 6 * int(frame.probes_size.y + frame.wide_size.y) + number / each, in_it = number % each;
-    return texelFetch(probes, ivec3(in_it % size.x, in_it / size.x, layer), 0);
+vec4 on_one_side(int side, InStack it) {
+    const float layer = it.first + float(side) * it.stride;
+    return mix(textureLod(probes, vec3(it.at, layer), 0.0), textureLod(probes, vec3(it.at, layer + 1.0), 0.0), it.up);
 }
-
-// The mean of those of the eight that see this point. `cube`, `at`: of the grid, and the point from its low corner. `near_by`: how near each of the eight is. w: 0 if
-// nothing cuts this cube.
-vec4 past_walls(vec3 cube, vec3 at, vec3 near_by, vec3 normal, vec3 size) {
-    const vec3 cubes = size - 1.0;
-    vec4 next = of_walls(int((cube.y * cubes.z + cube.z) * cubes.x + cube.x));
-    if (next.z == 0.0) {
-        return vec4(0.0);
-    }
-    for (int i = 0; i < 8 && next.x >= 0.0; ++i) {
-        const int number = int(next.x) * 1024 + int(next.y);
-        const vec4 plane = of_walls(number), to = of_walls(number + 1);
-        next.xy = dot(at, plane.xyz) > plane.w ? to.xy : to.zw;
-    }
-    const int piece = int(-next.x - 1.0) * 1024 + int(next.y);
-    const vec4 low = of_walls(piece), high = of_walls(piece + 1);
+vec3 on_face(vec3 normal, InStack it) {
     const vec3 share = normal * normal;
-    const ivec3 sides = ivec3(normal.x >= 0.0 ? 0 : 1, normal.y >= 0.0 ? 2 : 3, normal.z >= 0.0 ? 4 : 5);
-    vec4 sum = vec4(0.0);
-    for (int k = 0; k < 8; ++k) {
-        const ivec3 corner = ivec3(k & 1, k >> 1 & 1, k >> 2);
-        const float sees = k < 4 ? low[k] : high[k - 4];
-        if (sees == 0.0) {
-            continue;
-        }
-        const vec3 near_one = mix(1.0 - near_by, near_by, vec3(corner));
-        const float counts = max(near_one.x * near_one.y * near_one.z, 0.002) * sees;
-        const ivec3 probe = ivec3(cube) + corner;
-        for (int axis = 0; axis < 3; ++axis) {
-            if (share[axis] > 0.001) {
-                sum += texelFetch(probes, ivec3(probe.xz, int(float(sides[axis]) * size.y) + probe.y), 0) * (counts * share[axis]);
-            }
-        }
-    }
-    return vec4(sum.a == 0.0 ? vec3(0.0) : sum.rgb / sum.a, 1.0);
+    const vec4 found = on_one_side(normal.x >= 0.0 ? 0 : 1, it) * share.x + on_one_side(normal.y >= 0.0 ? 2 : 3, it) * share.y + on_one_side(normal.z >= 0.0 ? 4 : 5, it) * share.z;
+    return found.rgb / found.a;  // never 0: what has probes that count for nothing is read from a small grid
 }
 
-// From one grid. `low`, `grid`: as `frame` has them; `first`: of its pictures; `slowly`: there is another one round it. w: how much of it counts.
-vec4 from_grid(vec3 from_eye, vec3 side, vec3 normal, vec4 low, vec4 grid, float first, bool slowly) {
-    const vec3 size = grid.xyz, there = (from_eye - low.xyz) * low.w, at = there + side * 0.3, last = size - 1.0, beyond = max(-at, at - last);
-    const vec2 steps = slowly ? clamp(last.xz * 0.6, 1.0, 16.0) : vec2(1.0), holds = (0.5 + steps - beyond.xz) / steps;
-    const float inside = clamp(min(1.5 - beyond.y, min(holds.x, holds.y)), 0.0, 1.0);
-    if (inside == 0.0) {
-        return vec4(0.0);
+// In one grid. `low`, `size`: as `frame` has them; `first`: of its pictures; `cubes`: of those that say how each cube of eight probes is read; `slowly`: there is
+// another grid round it.
+// What they say is a place in the stack, and as the fourth number what lies there. 0: read the grid itself. 2: a small grid, two points each way, for this
+// cube or for one piece of it, because some of its probes count for nothing there. 3: no probe here knows anything. 1: walls cut
+// this cube (view/probe_walls.hpp), and there a tree begins, 16 points in a row. Each of them is a plane, longer than 1 by as much as it is far to the point
+// for what lies before it, with that for what lies behind it next; or the end, which is such a place again, with 1000 more.
+InStack in_grid(vec3 from_eye, vec3 side, vec4 low, vec3 grid, float first, float cubes, bool slowly) {
+    const vec3 there = (from_eye - low.xyz) * low.w, at = there + side * 0.3, last = grid - 1.0, beyond = max(-at, at - last), held = clamp(at, vec3(0.0), last);
+    const vec2 steps = slowly ? clamp(last.xz * 0.6, 1.0, 16.0) : vec2(1.0), holds = (0.5 + steps - beyond.xz) / steps, size = vec2(textureSize(probes, 0).xy);
+    const vec3 cube = min(floor(held), last - 1.0);
+    InStack it = InStack((held.xz + 0.5) / size, first + cube.y, grid.y, held.y - cube.y, clamp(min(1.5 - beyond.y, min(holds.x, holds.y)), 0.0, 1.0));
+    if (it.counts == 0.0) {
+        return it;
     }
-    const vec3 held = clamp(at, vec3(0.0), last), share = normal * normal;
-    if (grid.w != 0.0) {
-        const vec3 cube = min(floor(held), last - 1.0);
-        const vec3 asked = there + side * 0.015, outside = max(-asked, asked - last);
-        const vec4 past = past_walls(cube, asked - cube, held - cube, normal, size);
-        if (past.w != 0.0) {
-            return max(outside.x, max(outside.y, outside.z)) > 0.5 ? vec4(0.0) : vec4(past.rgb, inside);  // further out nobody has looked on which side of the wall it is
+    vec4 to = texelFetch(probes, ivec3(cube.xz, cubes + cube.y), 0);
+    const vec3 asked = there + side * 0.015;
+    if (to.w == 1.0) {
+        const ivec3 tree = ivec3(to.xyz);
+        to = texelFetch(probes, tree, 0);
+        for (int i = 0; i < 8 && to.w < 900.0; ++i) {
+            const int next = int(length(to.xyz) + 0.5) + (dot(asked - cube, to.xyz) > to.w ? 0 : 1);
+            to = texelFetch(probes, tree + ivec3(next & 15, next >> 4, 0), 0);
         }
+        to.w -= 1000.0;
     }
-    const vec4 found = probes_on(normal.x >= 0.0 ? 0 : 1, held, size.y, first) * share.x + probes_on(normal.y >= 0.0 ? 2 : 3, held, size.y, first) * share.y + probes_on(normal.z >= 0.0 ? 4 : 5, held, size.y, first) * share.z;
-    return found.a < 1.0 / 256.0 ? vec4(0.0) : vec4(found.rgb / found.a, inside);
+    if (to.w == 2.0) {
+        const vec3 outside = max(-asked, asked - last);
+        it.at = (to.xy + 0.5 + held.xz - cube.xz) / size, it.first = to.z, it.stride = 2.0;
+        it.counts *= step(max(outside.x, max(outside.y, outside.z)), 0.5);  // further out nobody has looked which side of a wall a point is on
+    } else if (to.w == 3.0) {
+        it.counts = 0.0;
+    }
+    return it;
 }
 
-// `side`: where the flat face itself looks. Its light is looked up a little before it, or probes behind it would count. `open`: how much of the sky reaches the
-// point, as the cells know it. That is for where there are no probes: they have seen for themselves what stands before the sky.
-vec3 light_around_on(vec3 from_eye, vec3 side, vec3 normal, float open) {
-    vec4 fine = vec4(0.0);
+// Once for each point, however many faces are then asked for. `side`: where the flat face itself looks. Its light is looked up a little before it, or probes behind
+// it would count. `open`: how much of the sky reaches the point, as the cells know it. That is for where there are no probes: they have seen for themselves what
+// stands before the sky.
+AmongProbes among_probes(vec3 from_eye, vec3 side, float open) {
+    AmongProbes place;
+    place.fine.counts = place.wide.counts = 0.0;
+    place.open = open;
+    const float cubes = 6.0 * (frame.probes_size.y + frame.wide_size.y);
     if (frame.probes_low.w != 0.0) {
-        fine = from_grid(from_eye, side, normal, frame.probes_low, frame.probes_size, 0.0, frame.wide_low.w != 0.0);
-        if (fine.w == 1.0) {
-            return fine.rgb;
+        place.fine = in_grid(from_eye, side, frame.probes_low, frame.probes_size.xyz, 0.0, cubes, frame.wide_low.w != 0.0);
+    }
+    if (place.fine.counts < 1.0 && frame.wide_low.w != 0.0) {
+        place.wide = in_grid(from_eye, side, frame.wide_low, frame.wide_size.xyz, 6.0 * frame.probes_size.y, cubes + frame.probes_size.y, true);
+    }
+    return place;
+}
+vec3 light_around_on(AmongProbes place, vec3 normal) {
+    vec3 light = vec3(0.0);
+    if (place.fine.counts < 1.0) {
+        light = sky_light_on(normal) * place.open;
+        if (place.wide.counts > 0.0) {
+            light = mix(light, on_face(normal, place.wide), place.wide.counts);
         }
     }
-    vec3 round = sky_light_on(normal) * open;
-    if (frame.wide_low.w != 0.0) {
-        const vec4 wide = from_grid(from_eye, side, normal, frame.wide_low, frame.wide_size, 6.0 * frame.probes_size.y, true);
-        round = mix(round, wide.rgb, wide.w);
-    }
-    return mix(round, fine.rgb, fine.w);
+    return place.fine.counts > 0.0 ? mix(light, on_face(normal, place.fine), place.fine.counts) : light;
 }
-vec3 light_around_on(vec3 from_eye, vec3 side, vec3 normal) { return light_around_on(from_eye, side, normal, 1.0); }
+vec3 light_around_on(vec3 from_eye, vec3 side, vec3 normal) { return light_around_on(among_probes(from_eye, side, 1.0), normal); }

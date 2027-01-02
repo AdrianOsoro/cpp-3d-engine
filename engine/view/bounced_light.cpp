@@ -13,7 +13,7 @@ constexpr float kFar = 1000;        // metres, and then there is only the sky
 constexpr float kOff = 0.002F;      // so far before a surface a ray to the sun begins, or it would meet that surface itself
 constexpr float kAside = 0.3F;      // of the way between two probes: so far before a surface its light is looked up, or probes behind it would count
 constexpr float kBeside = 0.015F;   // of the way between two probes: so far before a surface it is asked on which side of a wall that is
-constexpr float kAtLeast = 0.002F;  // a probe that is the only one to see a point counts, however far it is
+constexpr float kAtLeast = 0.02F;   // for so much what all probes say together counts, or the only one that sees a point would count for nothing if it is far
 constexpr float kHardlyAny = 0.002F; // of the brightest light there is: what comes after that nobody sees
 constexpr float kMostBehind = 0.1F; // if more of what a probe sees shows its back, the probe lies within something
 
@@ -21,6 +21,24 @@ Vec3 times(Vec3 a, Vec3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
 
 Vec3 on_side(const std::array<Vec3, 6>& light, Vec3 n) {  // as sky_light_on()
     return light[n.x >= 0 ? 0 : 1] * (n.x * n.x) + light[n.y >= 0 ? 2 : 3] * (n.y * n.y) + light[n.z >= 0 ? 4 : 5] * (n.z * n.z);
+}
+
+// Which of the eight of a cube count, and how much.
+struct Seen {
+    std::array<const Probe*, 8> probes{};
+    ProbeShares counts{};
+    float sum = 0;
+    bool any = false;  // some would, if walls did not stand before them
+};
+Seen sees(const ProbeBox& box, std::span<const Probe> probes, Int3 cube, const ProbeShares* shares) {
+    Seen seen;
+    for (std::size_t k = 0; k < 8; ++k) {
+        const int x = static_cast<int>(k & 1), y = static_cast<int>(k >> 1 & 1), z = static_cast<int>(k >> 2);
+        const Probe& one = probes[static_cast<std::size_t>(((cube.y + y) * box.counts.z + cube.z + z) * box.counts.x + cube.x + x)];
+        seen.probes[k] = &one, seen.any = seen.any || one.counts > 0;
+        seen.counts[k] = one.counts * (shares == nullptr ? 1 : (*shares)[k]), seen.sum += seen.counts[k];
+    }
+    return seen;
 }
 
 struct Found {
@@ -49,27 +67,24 @@ Found look_up(const ProbeBox& box, std::span<const Probe> probes, const ProbeWal
     const Vec3 part = held - Vec3{static_cast<float>(low.x), static_cast<float>(low.y), static_cast<float>(low.z)};
     const Vec3 before = at * (1 / box.apart) + normal * kBeside;
     const ProbeShares* const seen = walls == nullptr || walls->empty() ? nullptr : walls->shares(low, before - (held - part));
-    if (seen != nullptr && std::max({beyond(before.x, last.x), beyond(before.y, last.y), beyond(before.z, last.z)}) > ProbeWalls::kOutside) {
-        return {};  // on which side of the wall, nobody has looked
-    }
-    Found found;
-    float all = 0;
-    for (int corner = 0; corner < 8; ++corner) {
-        const int x = corner & 1, y = (corner >> 1) & 1, z = corner >> 2;
-        const Probe& one = probes[static_cast<std::size_t>(((low.y + y) * box.counts.z + low.z + z) * box.counts.x + low.x + x)];
-        const float near_by = (x != 0 ? part.x : 1 - part.x) * (y != 0 ? part.y : 1 - part.y) * (z != 0 ? part.z : 1 - part.z);
-        const float share = (seen == nullptr ? near_by : std::max(near_by, kAtLeast) * (*seen)[static_cast<std::size_t>(corner)]) * one.counts;
-        if (share > 0) {
-            found.light = found.light + on_side(one.light, normal) * share, all += share;
-        }
-    }
-    if (seen != nullptr && all == 0) {
-        return {.light = {}, .known = inside};  // walls all round, and no probe within them: no light gets there
-    }
-    if (seen == nullptr && all < 1.0F / 256) {
+    const Seen those = sees(box, probes, low, seen);
+    // So far out nobody has looked which side of a wall a point is on, and a probe that does not count lies in one.
+    const bool far_out = std::max({beyond(before.x, last.x), beyond(before.y, last.y), beyond(before.z, last.z)}) > ProbeWalls::kOutside;
+    if (!those.any || (far_out && those.sum < 8)) {
         return {};
     }
-    return {found.light * (1 / all), inside};
+    Found found{.light = {}, .known = inside};
+    const float in_all = those.sum > 0 && those.sum < 8 ? kAtLeast / those.sum : 0;  // where all eight count, as nearly everywhere, they need no such help
+    float all = in_all * those.sum;
+    for (std::size_t k = 0; k < 8 && those.sum > 0; ++k) {
+        const float near_by = ((k & 1) != 0 ? part.x : 1 - part.x) * ((k & 2) != 0 ? part.y : 1 - part.y) * ((k & 4) != 0 ? part.z : 1 - part.z);
+        all += near_by * those.counts[k];
+        if (const float share = (near_by + in_all) * those.counts[k]; share > 0) {
+            found.light = found.light + on_side(those.probes[k]->light, normal) * share;
+        }
+    }
+    found.light = found.light * (1 / std::max(all, kAtLeast));
+    return found;
 }
 
 Vec3 over(const Found& found, Vec3 round) { return found.known == 1 ? found.light : found.light * found.known + round * (1 - found.known); }
@@ -95,6 +110,28 @@ ProbeBox round_it(const ProbeBox& box) {
 }
 
 }  // namespace
+
+std::optional<std::array<Probe, 8>> as_seen(const ProbeBox& box, std::span<const Probe> probes, Int3 cube, const ProbeShares* shares) {
+    const Seen those = sees(box, probes, cube, shares);
+    if (!those.any) {
+        return {};
+    }
+    std::array<Probe, 8> eight;
+    std::ranges::fill(eight, Probe{.light = {}, .counts = kAtLeast});
+    for (std::size_t side = 0; side < 6 && those.sum > 0; ++side) {
+        Vec3 sum{};
+        for (std::size_t k = 0; k < 8; ++k) {
+            eight[k].light[side] = those.probes[k]->light[side] * those.counts[k], sum = sum + eight[k].light[side];
+        }
+        for (Probe& one : eight) {
+            one.light[side] = one.light[side] + sum * (kAtLeast / those.sum);
+        }
+    }
+    for (std::size_t k = 0; k < 8; ++k) {
+        eight[k].counts += those.counts[k];
+    }
+    return eight;
+}
 
 Vec3 light_on(const LightProbes& all, const Daylight& day, Place point, Vec3 normal) {
     return light_at(all, day, point - all.box.low, normal);
