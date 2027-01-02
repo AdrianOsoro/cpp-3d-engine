@@ -143,8 +143,9 @@ add_failing_test(street_life_test COMMAND street_life_test
 add_executable(moving_life_test tests/moving_life_test.cpp)
 target_link_libraries(moving_life_test PRIVATE life real)
 target_compile_definitions(moving_life_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+set(enough "(2\\.[5-9]|[3-9]\\.|[1-9][0-9]+\\.)[0-9]+")
 add_failing_test(moving_life_test COMMAND moving_life_test MAY_PASS
-  SAYS "failed: enough.*leg 2 on 8 trips: [^\n]* 2\\.[0-9]+ on average|leg 2 on 8 trips: [^\n]* 2\\.[0-9]+ on average.*failed: enough"
+  SAYS "leg 1 on 8 trips: vehicles within 48 blocks ${enough} on average[^\n]*\nleg 2 on 8 trips: vehicles within 48 blocks (2\\.[0-4]|[01]\\.)[0-9]+ on average[^\n]*\nleg 3 on 8 trips: vehicles within 48 blocks ${enough} on average[^\n]*\nleg 4 on 8 trips: vehicles within 48 blocks ${enough} on average.*failed: enough"
   REASON "vehicles near by on the second leg must be 2.5 on average over 8 trips; they are 2.9 over 64 (and were 2.8 over 40 before the doors and the people at the kerb were mended), but from 0.9 to 6.4 on a single one, so that one run in several comes out below")
 add_executable(crossing_life_test tests/crossing_life_test.cpp)
 target_link_libraries(crossing_life_test PRIVATE life real)
